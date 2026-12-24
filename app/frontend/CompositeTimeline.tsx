@@ -180,8 +180,8 @@ export function Layers({desk:d}:{desk:Desk}){
       <EdgeGrip panel="layers"/><strong>{t('レイヤー','Layers')}</strong>{divider}
       <Btn icon="title" tip={t('テキストを追加','Add text')} onClick={d.addTitle} disabled={layers.length>=maxLayers}>{t('テキスト','Text')}</Btn>
       <Btn icon="layers" tip={t('調整レイヤーを追加','Add adjustment layer')} onClick={d.add} disabled={layers.length>=maxLayers}>{t('調整レイヤー','Adjustment layer')}</Btn>
-      <Btn icon="up" tip={t('上に移動','Move up')} disabled={index<=0} onClick={()=>d.order(l.id,index-1)}/>
-      <Btn icon="down" tip={t('下に移動','Move down')} disabled={!l||index===layers.length-1} onClick={()=>d.order(l.id,index+1)}/>
+      <Btn icon="up" tip={t('前面へ（上に移動）','Bring forward')} disabled={d.above<0} onClick={()=>d.order(l.id,d.above)}/>
+      <Btn icon="down" tip={t('背面へ（下に移動）','Send backward')} disabled={d.below>=layers.length} onClick={()=>d.order(l.id,d.below)}/>
       <Btn icon="copy" tip={t('レイヤーを複製','Duplicate layer')} disabled={!l||layers.length>=maxLayers} onClick={()=>d.copy(l)}/>
       <Btn icon="delete" tip={t('レイヤーを削除','Delete layer')} disabled={!l} onClick={()=>d.remove(l)}/>
       <LayerCue desk={d}/>

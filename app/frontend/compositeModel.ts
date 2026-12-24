@@ -179,6 +179,16 @@ export function layerGroups(layers:Layer[]){
   }
   return groups
 }
+// Joined segments share a track. Moving just one would break its dissolve.
+export function moveTrack(layers:Layer[],id:number,destination:number){
+  const groups=layerGroups(layers)
+  const position=(key:number)=>groups.findIndex(g=>g.some(l=>l.id===key))
+  const from=position(id),to=position(destination)
+  if(from<0||to<0||from===to)return false
+  groups.splice(to,0,...groups.splice(from,1))
+  layers.splice(0,layers.length,...groups.flat())
+  return true
+}
 export function markers(l:Layer){
   return [...new Set(channels(l).flatMap(c=>c.keys.map(k=>k[0])))].sort((a,b)=>a-b)
 }

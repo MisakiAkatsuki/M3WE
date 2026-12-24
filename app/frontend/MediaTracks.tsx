@@ -3,7 +3,7 @@ import {useState} from 'react'
 import type {PointerEvent as PE} from 'react'
 import {useMedia,shots} from './Media'
 import {Btn,Icon,Menu,NumberBox,divider} from './widgets'
-import {drag} from './compositeEditor'
+import {drag,sortDrag} from './compositeEditor'
 import {at,bound,joinWidth,layerGroups,markers,maxLayers,moveGroup,roll,setValue,toggle,depthParams,effectParams,trim} from './compositeModel'
 import type {Property} from './Media'
 import type {Layer} from './compositeModel'
@@ -47,16 +47,13 @@ const owned=(l:Layer,n:number)=>n>=l.start&&n<=l.end
 export function mediaRows(s:Workspace,layers:Layer[],clips:boolean,open:Set<number>,keysOnly:boolean){
   const rows:Track[]=[]
   const cuts=Object.keys(s.rig.cuts).map(Number)
-  if(s.project.active===0)rows.push(row({type:'sequence',layers:[]},t('シーン','Scenes'),[]))
-  else if(clips||cuts.length)rows.push(row({type:'camera',layers:[]},clips?t('出力カメラ','Output camera'):t('カメラ切替','Camera cuts'),cuts))
   for(const group of layerGroups(layers)){
     const l=group[0],type=l.text?'text':'adjust'
     const fields=properties(group)
     const frames=group.flatMap(item=>markers(item).filter(n=>owned(item,n)))
     if(!clips&&keysOnly&&!frames.length)continue
     const expanded=open.has(l.id)
-    const name=l.text?t('テキスト','Text'):t('調整レイヤー','Adjustment layer')
-    rows.push(row({type,layers:group,open:expanded},clips?name:caption(l),frames))
+    rows.push(row({type,layers:group,open:expanded},caption(l),frames))
     if(expanded){
       for(const field of fields){
         const times=group.flatMap(a=>field.access(a)?.keys.map(k=>k[0]).filter(n=>owned(a,n))??[])
@@ -65,12 +62,15 @@ export function mediaRows(s:Workspace,layers:Layer[],clips:boolean,open:Set<numb
       }
     }
   }
+  // The output camera or the assembled scene is the base image.
+  if(s.project.active===0)rows.push(row({type:'sequence',layers:[]},t('シーン','Scenes'),[]))
+  else if(clips||cuts.length)rows.push(row({type:'camera',layers:[]},clips?t('出力カメラ','Output camera'):t('カメラ切替','Camera cuts'),cuts))
   return rows
 }
 function activeLayer(g:Layer[],id?:number){
   return g.find(a=>a.id===id)??g.find(a=>owned(a,Math.floor(playhead.get())))??g[0]
 }
-export function MediaName({lane:r,label,expand}:{lane:Lane,label:string,expand:(id:number)=>void}){
+export function MediaName({lane:r,label,clips,expand}:{lane:Lane,label:string,clips:boolean,expand:(id:number)=>void}){
   const m=useMedia()
   const frame=Math.floor(playhead.use())
   if(r.type==='sequence')return <SequenceTrackName s={m.desk.s}/>
@@ -87,10 +87,21 @@ export function MediaName({lane:r,label,expand}:{lane:Lane,label:string,expand:(
     <Btn icon="diamond" solid={c?.keys.some(k=>k[0]===frame)} disabled={!c||!owned(a,frame)} tip={t('現在位置のキーを登録・削除','Toggle key at playhead')}
       onClick={()=>{choose();m.desk.edit(a.id,l=>toggle(field.access(l)!,frame))}}/>
   </div>
-  return <div className="track-row media-name" data-type={r.type} aria-current={active}>
+  const move=(e:PE)=>{
+    if(!a||e.button!==0)return
+    const selector='.gutter .media-name[data-layer]'
+    const rows=Array.from(document.querySelectorAll<HTMLElement>(selector))
+    const start=rows.indexOf(e.currentTarget.parentElement!)
+    if(start<0)return
+    choose()
+    const ids=rows.map(el=>Number(el.dataset.layer))
+    sortDrag(e,selector,start,n=>m.desk.order(a.id,m.desk.layers.findIndex(l=>l.id===ids[n])))
+  }
+  return <div className="track-row media-name" data-type={r.type} aria-current={active} data-layer={clips?r.layers[0]?.id:undefined}>
+    {a&&clips&&<span className="track-grip" title={t('ドラッグして重なり順を変更。上のトラックほど手前に表示','Drag to reorder. Higher tracks appear in front.')} onPointerDown={move}><Icon name="reorder" size={14}/></span>}
     {a?<Btn icon={r.open?'down':'right'} size={12} tip={r.open?t('キーを折りたたむ','Collapse keys'):t('プロパティとキーを表示','Reveal properties and keys')} onClick={()=>expand(r.layers[0].id)}/>:<i/>}
     <button onClick={choose} title={a?caption(a):label}>
-      <Icon name={a?a.text?'title':'layers':'camera'} size={15}/><span className="text">{label}</span>
+      <Icon name={a?a.text?'title':'layers':'camera'} size={15}/><span className="text">{a?caption(a):label}</span>
     </button>
     {a&&<Btn icon={a.enabled?'visible':'hidden'} size={14}
       tip={caption(a)+(a.enabled?t(' を非表示',' · Hide'):t(' を表示',' · Show'))}
@@ -98,12 +109,12 @@ export function MediaName({lane:r,label,expand}:{lane:Lane,label:string,expand:(
   </div>
 }
 
-export function MediaTools({change,scroll}:{change:(v:Mode)=>void,scroll:()=>void}){
+export function MediaTools({change,scroll}:{change:(v:Mode)=>void,scroll:(base?:boolean)=>void}){
   const m=useMedia(),d=m.desk,s=d.s,l=m.layer,q=m.shot
   const f=bound(Math.floor(playhead.use()),0,s.end)
   const selected=!!l||!!q,full=d.layers.length>=maxLayers
   const menu=Array.from({length:s.rig.cameras},(_,source)=>({
-    label:cameraName(source),checked:s.rig.out===source,disabled:s.rig.out===source,run:()=>{scroll();m.place(f,source)}
+    label:cameraName(source),checked:s.rig.out===source,disabled:s.rig.out===source,run:()=>{scroll(true);m.place(f,source)}
   }))
   const active=shots(s)
   const next=q&&active.find(item=>item.start>q.start)
@@ -119,7 +130,7 @@ export function MediaTools({change,scroll}:{change:(v:Mode)=>void,scroll:()=>voi
   if(s.clips.conflict!=null)return <ClipToolbar s={s} change={change}/>
   return <>
     <div className="tl-group">
-      {s.project.active===0?<SequenceInsert s={s} scroll={scroll}/>:<Menu icon="camera" tip={t('現在位置で別のカメラに切り替え','Switch to another camera at playhead')}
+      {s.project.active===0?<SequenceInsert s={s} scroll={()=>scroll(true)}/>:<Menu icon="camera" tip={t('現在位置で別のカメラに切り替え','Switch to another camera at playhead')}
         items={[...menu,'',{icon:'plus',label:t('カメラを追加','Add camera'),run:()=>{m.close();return send('rig',{action:'AddCamera'})}}]}>
         {t('カメラ切替','Switch camera')}
       </Menu>}
@@ -141,6 +152,8 @@ export function MediaTools({change,scroll}:{change:(v:Mode)=>void,scroll:()=>voi
           t('カメラを切り替えるか、レイヤーを分割して境目を選択','Switch cameras or split a layer, then select the boundary')}
         disabled={!cam&&!link} onClick={toggleJoin}>{t('ディゾルブ','Dissolve')}{duration>0?' '+duration+' F':''}</Btn>
       {selected&&<>{divider}
+        {l&&<Btn icon="up" tip={t('前面へ（上に移動）','Bring forward')} disabled={d.above<0} onClick={()=>d.order(l.id,d.above)}/>}
+        {l&&<Btn icon="down" tip={t('背面へ（下に移動）','Send backward')} disabled={d.below>=d.layers.length} onClick={()=>d.order(l.id,d.below)}/>}
         {l&&<Btn icon="copy" tip={t('複製　Ctrl＋D','Duplicate  Ctrl+D')} disabled={full} onClick={()=>d.copy(l)}/>}
         <Btn icon="delete" tip={q?t('切り替えを削除','Remove cut'):t('レイヤーを削除','Remove layer')}
           disabled={q&&s.rig.cuts[q.start]==null} onClick={()=>l?d.remove(l):q&&m.cut(q.start)}/>

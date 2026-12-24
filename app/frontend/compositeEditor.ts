@@ -4,7 +4,7 @@ import {invoke} from '@tauri-apps/api/core'
 import {anticipateFrame,burst,clock,doc,error,playhead,send,t} from './store'
 import type {Workspace} from './store'
 import {ALL,STAGE,addLayer,bound,ids,makeEffect,markers,MISSING,names,preset,presetHints,setValue,toggle,
-  maxLayers,normalizeLayers,title,splitLayer,setDissolve} from './compositeModel'
+  layerGroups,maxLayers,moveTrack,normalizeLayers,title,splitLayer,setDissolve} from './compositeModel'
 import type {Channel,Kind,Layer,Preset,Stack} from './compositeModel'
 
 export type Compare='before'|'split'|'after'
@@ -34,6 +34,9 @@ export function useComposite(s:Workspace){
   const stack=draft??track
   const layers=stack.layers
   const current=layers.find(l=>l.id===selected)??layers[0]
+  const selectedTrack=useMemo(()=>layerGroups(layers).find(g=>g.includes(current)),[layers,current])
+  const above=selectedTrack?layers.indexOf(selectedTrack[0])-1:-1
+  const below=selectedTrack?layers.indexOf(selectedTrack.at(-1)!)+1:layers.length
   const gallery=s.compositeOpen&&(browsing||!current)
   const target=current?.target??ALL
   const maskable=target!==ALL&&target!==MISSING
@@ -161,18 +164,13 @@ export function useComposite(s:Workspace){
       const l=addLayer(id,base+n,to,caption?1:2,caption?[]:[makeEffect(uid(),'color',model)])
       l.start=from
       if(caption)l.text=title(t('テキスト','Text'),s.size)
-      // New titles sit above adjustments. An adjacent title can be joined
-      // directly to the selected one without manually reordering the stack.
+      // Newly added layers are in front of the selected track. Adjacent
+      // segments of one type can still be joined at their common boundary.
       const activeIndex=ls.findIndex(a=>a.id===current?.id)
       const active=ls[activeIndex]
-      let index=0
-      if(active&&!!active.text===caption&&!active.join&&active.end+1===from){
-        index=activeIndex+1
-      }else if(!caption){
-        const first=ls.findIndex(a=>!a.text)
-        index=active&&!active.text?activeIndex:first<0?ls.length:first
-      }
-      while(index>0&&ls[index-1].join)index--
+      let index=Math.max(0,activeIndex)
+      if(active&&!!active.text===caption&&!active.join&&active.end+1===from)index++
+      else while(index>0&&ls[index-1].join)index--
       ls.splice(index,0,l)
       setSelected(l.id)
       if(!caption)expand(prev=>({...prev,[l.id]:l.effects[0].id}))
@@ -205,7 +203,11 @@ export function useComposite(s:Workspace){
     ls.splice(i,1)
     if(current?.id===l.id)setSelected((ls[i]??ls[i-1])?.id??0)
   })
-  const order=(id:number,to:number)=>change(ls=>reorder(ls,id,to))
+  const order=(id:number,to:number)=>{
+    const destination=layers[to]
+    if(!destination||layerGroups(layers).some(g=>g.includes(destination)&&g.some(l=>l.id===id)))return
+    change(ls=>moveTrack(ls,id,destination.id))
+  }
   const open=(id:number)=>{if(current)expand(prev=>({...prev,[current.id]:id}))}
   const addEffect=(kind:Kind)=>change((ls,uid)=>{
     const l=ls.find(r=>r.id===current.id)
@@ -266,7 +268,7 @@ export function useComposite(s:Workspace){
     testing:trial?.key,resetPreview,clearLayers:()=>change(ls=>ls.splice(0)),
     setMask:()=>{if(!mask&&clock.get().playing)void send('play');setPicker(false);setMask(!mask)},
     setPicker:()=>{if(clock.get().playing)void send('play');setMask(false);setPicker(!picker)},
-    select:setSelected,renaming,rename,expanded,open,presetItem,edit,add,copy,order,remove,addEffect,duplicateEffect,
+    select:setSelected,renaming,rename,expanded,open,presetItem,edit,add,copy,above,below,order,remove,addEffect,duplicateEffect,
     key,setParam,cancel,jump,seek,pick,request,blendPreview,insert,addTitle,split,dissolve,change}
 }
 export type Desk=ReturnType<typeof useComposite>
