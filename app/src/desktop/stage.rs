@@ -217,6 +217,7 @@ impl Editor {
         self.last_frame=f;
         gpu.post.frame=f;
         gpu.post.analyze=comp&&!playing;
+        gpu.post.gallery=gpu.post.analyze&&self.composite.gallery;
         gpu.post.compare=if comp{self.composite.compare}else{Default::default()};
         gpu.post.picker=comp&&self.composite.picker;
         gpu.post.draft=self.composite.preview(d);

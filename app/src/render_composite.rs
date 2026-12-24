@@ -14,6 +14,7 @@ pub(crate) struct State {
     pub compare: Compare,
     pub picker: bool,
     pub analyze: bool,
+    pub gallery: bool,
     histogram: OnceLock<gpu::ComputePipeline>,
     pub work: bool,
     pub canvas: [f32;2],
@@ -120,7 +121,15 @@ impl MaskResolve {
     }
 }
 
+// A paused, ungraded frame. Both views are in output coordinates, without UI overlays.
+struct GalleryFrame {
+    image: gpu::TextureView,
+    matte: gpu::TextureView,
+    extent: gpu::Extent3d,
+}
+
 pub(super) struct Targets {
+    gallery: OnceLock<GalleryFrame>,
     last: AtomicUsize,
     colors: [OnceLock<gpu::TextureView>; 3],
     blur: OnceLock<gpu::TextureView>,
@@ -134,6 +143,7 @@ impl Targets {
     fn empty() -> Self {
         Self {
             last: AtomicUsize::new(3),
+            gallery: OnceLock::new(),
             colors: Default::default(),
             blur: OnceLock::new(),
             weighted: OnceLock::new(),
@@ -406,7 +416,7 @@ impl State {
         }
     }
     pub(super) fn needs_view(&self) -> bool {
-        !self.work && (self.picker || self.compare.mode == Mode::Mask || self.view_stack().active(self.frame))
+        !self.work && (self.gallery || self.picker || self.compare.mode == Mode::Mask || self.view_stack().active(self.frame))
     }
     fn configure(&mut self, job: &crate::export::Job, size: (u32, u32), gate: [f32; 2]) {
         self.gate = gate;
@@ -479,6 +489,14 @@ impl State {
         readback: bool,
         fix: bool,
     ) -> Result<()> {
+        self.encode_stack(r, out, poses, camera, enc, readback, fix, None)
+    }
+
+    fn encode_stack(
+        &self, r: &Renderer, out: &Output, poses: &[Pose], camera: &Camera,
+        enc: &mut gpu::CommandEncoder, readback: bool, fix: bool,
+        swatch: Option<(&Stack, &gpu::TextureView)>,
+    ) -> Result<()> {
         let final_out = readback || self.monitor;
         if !final_out && self.work {
             return Ok(());
@@ -488,7 +506,9 @@ impl State {
         } else {
             self.compare
         };
-        let stack = if final_out {
+        let stack = if let Some((recipe, _)) = swatch {
+            recipe
+        } else if final_out {
             &*self.stack
         } else {
             self.view_stack()
@@ -499,25 +519,30 @@ impl State {
         let mask = cmp.mode == Mode::Mask;
         let picker = !final_out && self.picker;
         let analysis = !final_out && self.analyze;
+        let gallery = analysis && self.gallery;
         let enabled = (analysis || (!mask && cmp.mode != Mode::Before)) && stack.active(self.frame);
-        if !enabled && !mask && !picker && !(analysis && self.background.is_some()) {
+        if !gallery && !enabled && !mask && !picker && !(analysis && self.background.is_some()) {
             return Ok(());
         }
         let t = out.post.get_or_init(Targets::empty);
         let view = |i| t.color(r, out, i);
-        let need_ids = mask
+        let need_ids = mask || (gallery && !poses.is_empty())
             || picker
             || stack.passes(self.frame).any(|pass| {
                 let targeted=|l:&Layer|l.target!=SCENE || l.effects.iter().any(|e|e.enabled && e.needs_geometry());
                 targeted(pass.first)||pass.second.is_some_and(|(b,_)|targeted(b))
             });
-        let geometry = if need_ids {
+        let geometry = if need_ids && swatch.is_none() {
             Some(self.encode_ids(r, out, poses, enc, t)?)
         } else {
             None
         };
-        let ids = geometry.map_or_else(|| view(3), |map| &map.view);
-        if !enabled && !mask && !(analysis && self.background.is_some()) {
+        let ids = if let Some((_, matte)) = swatch {
+            matte
+        } else {
+            geometry.map_or_else(|| view(3), |map| &map.view)
+        };
+        if !gallery && !enabled && !mask && !(analysis && self.background.is_some()) {
             return Ok(());
         }
         let kernel = self.kernel.get_or_init(|| Kernel::new(&r.device));
@@ -542,7 +567,7 @@ impl State {
             self.gate.map(|x| x.max(0.0001))
         };
         let mut current = 3;
-        if let Some(bg) = self.background {
+        if let Some(bg) = self.background.filter(|_| swatch.is_none()) {
             let img = |i: usize| self.images[i].as_ref().map_or(view(3), |v| &v.view);
             kernel.draw(
                 &r.device,
@@ -558,6 +583,28 @@ impl State {
                 None,
             );
             current = 0;
+        }
+        if gallery {
+            let thumbnail = t.gallery.get_or_init(|| {
+                let extent = gpu::Extent3d {
+                    width: 192,
+                    height: (192. * h as f32 * gh / (w as f32 * gw)).round().clamp(1., 384.) as u32,
+                    depth_or_array_layers: 1,
+                };
+                let image = || texture(&r.device, "Preset preview", extent, COLOR, 1,
+                    gpu::TextureUsages::TEXTURE_BINDING | gpu::TextureUsages::RENDER_ATTACHMENT)
+                    .create_view(&Default::default());
+                GalleryFrame { image: image(), matte: image(), extent }
+            });
+            for (dst, src, operation, fix_alpha) in [
+                (&thumbnail.image, view(current), 22, fix && current == 3),
+                (&thumbnail.matte, ids, if geometry.is_some() { 22 } else { 23 }, false),
+            ] {
+                kernel.draw(&r.device, enc, dst, [src; 4], Params {
+                    task: [operation, 0, 0, fix_alpha as i32],
+                    screen: [0., 0., gw, gh], ..Default::default()
+                }, None);
+            }
         }
         let process=|layer:&Layer,source:usize,enc:&mut gpu::CommandEncoder|->Result<usize>{
             let mut current=source;
@@ -609,6 +656,15 @@ impl State {
                 let a = view(current);
                 let depth = geometry.map_or(&kernel.empty_depth, |g| &g.depth);
                 let is_blur = matches!(e.kind, Kind::Blur | Kind::Focus);
+                if e.kind == Kind::Vignette {
+                    let tint = if values[0] < 0. { e.dark } else { e.light };
+                    params.bg[..3].copy_from_slice(&tint.map(|v| v as f32 / 255.));
+                } else if e.kind == Kind::Lut {
+                    if let Some((_, saturation)) = e.lut.ramp() {
+                        params.bg[0] = saturation;
+                        params.bg[1] = (e.lut.uses_subject() && (geometry.is_some() || swatch.is_some())) as u8 as f32;
+                    }
+                }
                 if is_blur {
                     params.values[6] = e.blur_mask_mode(layer.target);
                     if e.depth_map {
@@ -825,6 +881,50 @@ impl Renderer {
             .map(|bins| bins.to_vec())
             .collect())
     }
+    // Reuse the production stack at thumbnail resolution and map one sheet per pause.
+    pub(crate) fn composite_gallery(&self, stacks: &[Stack]) -> Result<Option<String>> {
+        use base64::{Engine as _, engine::general_purpose::STANDARD};
+        use image::ImageEncoder;
+        let Some(frame) = self.output.as_ref().and_then(|out| out.post.get())
+            .and_then(|t| t.gallery.get()) else { return Ok(None) };
+        let d = &self.device;
+        let kernel = self.post.kernel.get_or_init(|| Kernel::new(d));
+        let tiny = Output::new(d, &self.frame_layout, &self.sampler, frame.extent, 1, 1)?;
+        let stride = u64::from(tiny.pitch) * u64::from(frame.extent.height);
+        let buffer = Output::staging_buffer(d, stride * stacks.len() as u64);
+        let mut enc = d.create_command_encoder(&Default::default());
+        for (i, recipe) in stacks.iter().enumerate() {
+            kernel.draw(d, &mut enc, &tiny.target.resolved_view, [&frame.image; 4], Params::default(), None);
+            self.post.encode_stack(self, &tiny, &[], &Camera::default(), &mut enc, true, false,
+                Some((recipe, &frame.matte)))?;
+            enc.copy_texture_to_buffer(tiny.target.resolved.as_image_copy(), gpu::TexelCopyBufferInfo {
+                buffer: &buffer,
+                layout: gpu::TexelCopyBufferLayout {
+                    offset: stride * i as u64, bytes_per_row: Some(tiny.pitch), rows_per_image: None,
+                },
+            }, frame.extent);
+        }
+        self.queue.submit([enc.finish()]);
+        let slice = buffer.slice(..);
+        let (tx, rx) = mpsc::channel();
+        slice.map_async(gpu::MapMode::Read, move |v| { let _ = tx.send(v); });
+        let _ = d.poll(gpu::Maintain::Wait);
+        rx.recv()??;
+        let mut pixels = slice.get_mapped_range().to_vec();
+        for px in pixels.chunks_exact_mut(4) {
+            px.swap(0, 2);
+            if px[3] != 255 && px[3] != 0 {
+                let a = u32::from(px[3]);
+                for c in &mut px[..3] { *c = ((u32::from(*c) * 255 / a).min(255)) as u8; }
+            }
+        }
+        let mut bytes = Vec::new();
+        use image::codecs::png::{PngEncoder, CompressionType, FilterType};
+        PngEncoder::new_with_quality(&mut bytes, CompressionType::Fast, FilterType::NoFilter)
+            .write_image(&pixels, frame.extent.width, frame.extent.height * stacks.len() as u32,
+                image::ExtendedColorType::Rgba8)?;
+        Ok(Some(STANDARD.encode(bytes)))
+    }
     pub(super) fn composite_link(&mut self, job: &crate::export::Job, image: gpu::Texture) {
         let size = (image.width(), image.height());
         self.post.images = [Some(Backdrop::linked(image)), None];
@@ -886,4 +986,84 @@ impl Renderer {
             slot - 1
         })
     }
+}
+
+#[cfg(test)]
+fn gallery_test_frame() -> Result<Renderer> {
+    let mut r = Renderer::new()?;
+    let extent = gpu::Extent3d { width: 192, height: 108, depth_or_array_layers: 1 };
+    let output = Output::new(&r.device, &r.frame_layout, &r.sampler, extent, 1, 1)?;
+    r.post.gate = [1., 1.];
+    r.post.analyze = true;
+    r.post.gallery = true;
+    r.post.background = Some([0.55, 0.42, 0.30, 1.]);
+    let mut enc = r.device.create_command_encoder(&Default::default());
+    r.post.encode(&r, &output, &[], &Camera::default(), &mut enc, false, false)?;
+    r.queue.submit([enc.finish()]);
+    r.output = Some(output);
+    Ok(r)
+}
+
+#[cfg(test)]
+#[test]
+#[ignore = "requires a graphics adapter and Node.js with TypeScript support"]
+fn gallery_renders_editor_recipes() -> Result<()> {
+    use base64::{Engine as _, engine::general_purpose::STANDARD};
+    let recipes = std::process::Command::new("node")
+        .args(["--experimental-strip-types", "--input-type=module", "-e", r#"
+            import {preset,presetKeys} from './frontend/compositeModel.ts'
+            console.log(JSON.stringify(presetKeys.map(key=>preset(key,-1,300,42).stack)))
+        "#]).output()?;
+    ensure!(recipes.status.success(), "{}", String::from_utf8_lossy(&recipes.stderr));
+    let stacks: Vec<Stack> = serde_json::from_slice(&recipes.stdout)?;
+    assert_eq!(stacks.len(), 16);
+    for stack in &stacks {
+        stack.validate(0)?;
+        assert!(stack.active(0.) && stack.active(300.));
+    }
+    let r = gallery_test_frame()?;
+    let data = r.composite_gallery(&stacks)?.unwrap();
+    let sheet = image::load_from_memory(&STANDARD.decode(data)?)?.into_rgba8();
+    assert_eq!(sheet.dimensions(), (192, 108 * 16));
+    let mut colors = std::collections::HashSet::new();
+    for i in 0..16 {
+        let rgba = sheet.get_pixel(96, 108*i+54).0;
+        assert_eq!(rgba[3], 255);
+        assert!(colors.insert(rgba), "Repeated color for {:?}", stacks[i as usize].preset);
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+#[test]
+#[ignore = "requires a graphics adapter"]
+fn gallery_vignette_changes_corners_only() -> Result<()> {
+    use base64::{Engine as _, engine::general_purpose::STANDARD};
+    let r = gallery_test_frame()?;
+    let mut stacks = Vec::new();
+    for amount in [0, -80, 80] {
+        let s: Stack = serde_json::from_value(serde_json::json!({"layers":[{
+            "id":1,"enabled":true,"name":"Test","target":-1,"mode":"normal","start":0,"end":30,
+            "opacity":{"value":100},"effects":[
+                {"id":2,"kind":"lut","enabled":true,"lut":"teal","params":{"mix":{"value":100}}},
+                {"id":3,"kind":"vignette","enabled":amount!=0,"dark":[0,0,0],"light":[255,255,255],
+                 "params":{"amount":{"value":amount},"size":{"value":40},"soft":{"value":65},
+                     "roundness":{"value":0},"centerX":{"value":50},"centerY":{"value":50},"protect":{"value":0}}}
+            ]
+        }]}))?;
+        s.validate(0)?;
+        stacks.push(s);
+    }
+    let data = r.composite_gallery(&stacks)?.unwrap();
+    let sheet = image::load_from_memory(&STANDARD.decode(data)?)?.into_rgba8();
+    assert_eq!(sheet.dimensions(), (192, 324));
+    let original = sheet.get_pixel(96, 54);
+    assert_eq!(sheet.get_pixel(96, 162), original);
+    assert_eq!(sheet.get_pixel(96, 270), original);
+    assert_eq!(sheet.get_pixel(0, 0), original);
+    for (x, y) in [(0, 0), (191, 0), (0, 107), (191, 107)] {
+        assert!(sheet.get_pixel(x, y+108)[1] < original[1]);
+        assert!(sheet.get_pixel(x, y+216)[1] > original[1]);
+    }
+    Ok(())
 }
