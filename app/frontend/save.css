@@ -1,0 +1,16 @@
+.save-decision{width:min(428px,calc(100vw - 20px));max-height:calc(100dvh - 24px);padding:16px;margin:auto;border:1px solid var(--line);border-radius:var(--surface-radius);background:var(--panel);color:var(--text);font:inherit;box-shadow:0 10px 40px #0004}
+.save-decision[open]{display:flex;flex-direction:column;gap:12px}
+.save-decision::backdrop{background:#060c145c}
+.save-decision h2{margin:0;font-size:14px;line-height:1.5;font-weight:600}
+.save-decision p{margin:0}
+.save-items{display:flex;flex-direction:column;min-height:38px;overflow:auto;max-height:50vh;border-radius:4px;background:var(--base)}
+.save-decision>:not(.save-items){flex:none}
+.save-item{display:flex;flex:none;flex-direction:column;align-items:flex-start;gap:4px;padding:10px 12px;line-height:1.55;overflow-wrap:anywhere}
+.save-item>*{max-width:100%}
+.save-item label{display:flex;align-items:center;gap:7px;overflow-wrap:anywhere}
+.save-item+.save-item{border-top:1px solid var(--line)}
+.save-item span{color:var(--soft)}
+.save-decision .warn{color:var(--text);font-weight:600}
+.save-actions{display:flex;align-items:center;flex-wrap:wrap;gap:6px}
+.save-actions button{min-height:28px;padding-inline:10px}
+.save-actions button:focus-visible{outline:1px solid var(--accent);outline-offset:1px}

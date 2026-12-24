@@ -1,0 +1,76 @@
+use super::*;
+use crate::project;
+
+#[derive(Debug)]
+pub(super) struct Cancelled;
+impl std::fmt::Display for Cancelled{
+    fn fmt(&self,f:&mut std::fmt::Formatter<'_>)->std::fmt::Result{f.write_str("読み込みを中止しました")}
+}
+impl std::error::Error for Cancelled {}
+
+pub(super) fn notice(model:&crate::model::Model,en:bool,parent:&WebviewWindow)->Result<()> {
+    let title=model.label(en);
+    let primary=model.comment.trim();
+    let secondary=model.english_comment.trim();
+    let comment=if (en||primary.is_empty())&&!secondary.is_empty(){secondary}else{primary};
+    let mut notice=comment.lines().take(16).collect::<Vec<_>>().join("\n").chars().take(720).collect::<String>();
+    if comment.lines().count()>16 || comment.chars().count()>720{
+        notice.push_str(if en{"…\nOpen Asset information to read the full comment."}else{"…\n全文は読み込み後に「素材情報」で確認できます。"});
+    }
+    if let Some(detail)=model.import_notice(en){
+        if !notice.is_empty(){notice.push_str("\n\n")}
+        notice.extend(detail.chars().take(270));
+    }
+    let notice=notice.replace('\0',"�");
+    if rfd::MessageDialog::new().set_parent(parent).set_title(title)
+        .set_description(if notice.trim().is_empty(){title}else{&notice})
+        .set_buttons(rfd::MessageButtons::OkCancel).show()!=rfd::MessageDialogResult::Ok{
+        return Err(Cancelled.into());
+    }
+    Ok(())
+}
+impl Editor{
+    pub(super) fn jobs(&self)->Value{
+        json!({"opens":self.loading.len()+usize::from(self.change.reading.is_some()),"writes":self.saving.keys().map(ToString::to_string).collect::<Vec<_>>(),"capturing":self.capturing})
+    }
+    pub(super) fn pending_writes(&self)->bool{self.pmd.writing()||self.library.busy||!self.saving.is_empty()||self.capturing>0||self.exporting.is_some()}
+    pub(super) fn queue_save(&mut self,i:usize,copy:bool)->Result<bool>{
+        let d=&self.tabs[i];
+        let id=d.mcp_id;
+        ensure!(!self.saving.contains_key(&id),"この作品は保存中です");
+        let (path,existing)=if !copy && let Some(path)=&d.path {
+            (path.clone(),true)
+        }else{
+            let stem=Path::new(&d.name).file_stem().unwrap_or_default().to_string_lossy();
+            let Some(mut path)=self.picker(d,"project").add_filter("M3WE",&["m3we"])
+                .set_file_name(format!("{stem}.m3we")).save_file() else{return Ok(false)};
+            if path.extension().is_none(){path.set_extension("m3we");}
+            (path,false)
+        };
+        let path=project::local(&path,true)?;
+        ensure!(project::extension(&path)=="m3we","保存先の拡張子を .m3we にしてください");
+        let same=|x:&Path|x.as_os_str().eq_ignore_ascii_case(path.as_os_str());
+        ensure!(!self.tabs.iter().enumerate().any(|(j,d)|j!=i&&d.path.as_deref().is_some_and(same))
+            && !self.saving.values().any(|p|same(p)),"別のタブで使用中の作品です");
+        let d=&mut self.tabs[i];
+        if d.draft_count()>0{
+            d.validate_recording_drafts()?;
+            d.record_pose();
+            ensure!(d.draft_count()==0,"登録できなかった変更があります。対象を確認してください");
+        }
+        let d=&self.tabs[i];
+        let rev=d.changed;
+        let data=d.save_snapshot()?;
+        let tx=self.tx.clone();
+        let dest=path.clone();
+        std::thread::Builder::new().name("M3WE save".into()).spawn(move||{
+            let result=(||{
+                let policy=if existing{project::SaveTarget::Current}else{project::save_as_target(dest.clone())?.1};
+                data.write_to(&dest,policy)
+            })();
+            let _=tx.send(Mail::Saved{id,rev,result});
+        })?;
+        self.saving.insert(id,path);
+        Ok(true)
+    }
+}

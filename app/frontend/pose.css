@@ -1,0 +1,17 @@
+.scratch-scroll{overflow:auto;min-height:0;container-type:inline-size}
+.scratch-bank{display:flex;align-items:center;gap:4px;flex-wrap:wrap;margin:6px 8px}
+.scratch-bank .number{width:64px}
+.scratch-bank input:not(.number){flex:1;min-width:36px}
+.scratch-bank input[type=range]{width:100%;margin:1px 2px;accent-color:var(--accent)}
+.scratch-scroll p{margin:6px 9px 10px;line-height:1.5;overflow-wrap:anywhere}
+.scratch-list{display:flex;flex-direction:column;overflow:auto;max-height:144px;margin:5px 6px;gap:2px}
+.scratch-list button{justify-content:flex-start;gap:6px;flex:none}
+.scratch-list .text{flex:1;text-align:left}
+.scratch-header{margin:10px 0 6px;padding:6px 8px;border-block:1px solid var(--edge);background:var(--layer)}
+.scratch-header .switch{display:flex;flex:1;min-width:0;flex-wrap:wrap}
+.scratch-header .switch button{flex:1}
+.scratch-scroll details{border-block:1px solid var(--edge);margin:4px 0}
+.scratch-scroll summary{padding:5px 9px;cursor:pointer;color:var(--soft)}
+.scratch-scroll summary:hover{background:var(--hover)}
+.scratch-scroll details p{max-height:90px;overflow:auto}
+@container (max-width:226px){.scratch-bank{gap:2px;margin-inline:4px}.scratch-list button{padding-inline:3px}.scratch-list button svg{display:none}}

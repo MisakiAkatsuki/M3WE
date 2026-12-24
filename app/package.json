@@ -1,0 +1,24 @@
+{
+  "name": "m3we",
+  "version": "0.2.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "scripts": {
+    "dev": "vite frontend --host 127.0.0.1 --port 1420 --strictPort",
+    "check": "tsc -p frontend --noEmit",
+    "build": "npm run check && vite build frontend --outDir ../dist --emptyOutDir",
+    "desktop": "npm run build && cargo build --release --locked"
+  },
+  "dependencies": {
+    "@tauri-apps/api": "^2.9.1",
+    "react": "^19.2.3",
+    "react-dom": "^19.2.3"
+  },
+  "devDependencies": {
+    "@types/react": "^19.2.0",
+    "@types/react-dom": "^19.2.0",
+    "typescript": "~5.9.3",
+    "vite": "^7.3.0"
+  }
+}

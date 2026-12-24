@@ -1,0 +1,11 @@
+.rig-camera,.rig-status,.cut-points button:not(.btn){display:flex;align-items:center;gap:4px}
+.rig-camera{gap:1px}
+.rig-info{display:flex;flex-direction:column;gap:3px;margin:0 7px 6px;background:var(--layer);padding:4px;border:1px solid var(--line);border-radius:5px}
+.rig-info .strip{min-height:24px;padding:0;gap:3px;flex-wrap:wrap}
+.rig-info .strip .btn{min-height:23px;padding-inline:6px}
+.rig-status{margin:0 5px;color:var(--soft);font-size:11px;min-height:20px}
+.cut-points{max-height:100px;overflow:auto;border-top:1px solid var(--line);padding-top:2px}
+.cut-points button:first-child{display:flex;align-items:center;flex:1;height:23px;padding:0 5px}
+.axis-values{display:flex;align-items:center;gap:6px}
+.axis-values label{flex:1;min-width:0}
+.axis-values .number{flex:1;min-width:0}

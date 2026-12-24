@@ -1,0 +1,459 @@
+//! Tauri owns the native windows. Documents, history, the animation clock
+//! and the renderer have one owner; the webview only sends editing intents.
+use crate::{edit::Document, render::{Renderer, LiveQuality, PreviewDevice, present::{Display,Rect}}, track::Target};
+use anyhow::{Result, Context, ensure};
+use futures_channel::oneshot;
+use serde::Deserialize;
+use serde_json::{json,Value};
+use std::{path::{Path,PathBuf}, sync::{Arc,mpsc, atomic::{AtomicBool,Ordering}}, time::{Instant,Duration}};
+use tauri::{Manager, Emitter, WebviewWindow};
+mod commands;
+mod sequence;
+mod composite;
+mod native_menu;
+mod access;
+mod handles;
+mod objects;
+mod attachment;
+mod bakes;
+mod forces;
+mod time;
+mod clock;
+mod library;
+mod assets;
+mod relocation;
+mod pmd;
+mod keyframes;
+mod audio;
+mod backdrop;
+mod capture;
+mod output;
+mod model_add;
+#[path = "../playback_prepare.rs"]
+mod preparation;
+mod bench;
+pub(crate) use bench::{benchmark,capture_expressions,measure_ui};
+mod tasks;
+mod closing;
+mod snapshot;
+mod stage;
+mod uploads;
+pub(crate) mod startup;
+mod quality;
+mod layout;
+mod screen;
+use commands::Action;
+
+type Reply=oneshot::Sender<std::result::Result<Value,String>>;
+enum Mail {
+    Screen(screen::Event),
+    Client, Activity(String,bool),
+    Edit { tab:Option<String>, action:Action, basis:Option<u64>, reply:Reply },
+    Dock(layout::Panel),
+    Files(Vec<PathBuf>),
+    File {batch:assets::Batch,result:Result<assets::Item>},
+    ModelCard(model_add::Ready),
+    Review {tab:u64,ticket:crate::transfer::ReviewTicket,result:Result<crate::transfer::Plan>},
+    Saved {id:u64,rev:u64,result:Result<()>},
+    Audio {id:u64,ticket:u64,path:PathBuf,assign:bool,result:Result<crate::sound::Prepared>},
+    Background{tab:u64,ready:Result<crate::ui::output_tools::ReadyBackdrop>},
+    Captured(Result<capture::Ready>),
+    Catalog(Result<library::ResultSet>),
+    Exported(Result<output::Finished>),
+    Baked(bakes::Done),
+    ChangedModel(relocation::Ready),
+    Pmd(pmd::Response),
+    FootChecked,
+    Preview(uploads::Ready),
+    Quality(Result<Box<quality::Prepared>>),
+    Shutdown,
+    Quit,
+}
+
+#[derive(Clone)]
+struct Bridge {
+    tx:clock::Inbox,
+}
+
+#[tauri::command]
+async fn perform(bridge:tauri::State<'_,Bridge>, tab:Option<String>, action:Action, basis:Option<u64>) -> std::result::Result<Value,String> {
+    let seek=matches!(action,Action::Seek{..});
+    let expression=matches!(action,Action::Expression{..});
+    if expression{startup::mark("expression-request");}
+    if seek{startup::mark("seek-request");}
+    let (reply,answer)=oneshot::channel();
+    bridge.tx.send(Mail::Edit{tab,action,basis,reply}).map_err(|_|"編集処理は終了しました")?;
+    let result=answer.await.map_err(|_|"編集結果を受け取れませんでした")?;
+    if seek{startup::mark("seek-reply");}
+    if expression{startup::mark("expression-reply");}
+    result
+}
+
+#[tauri::command]
+async fn remember(bridge:tauri::State<'_,Bridge>,tab:String)->std::result::Result<tauri::ipc::Response,String>{
+    // The only preview image sent over IPC is an explicitly requested still.
+    let (tx,rx)=oneshot::channel();
+    let action=Action::Capture{method:capture::Method::Reference(tx)};
+    perform(bridge,Some(tab),action,None).await?;
+    let bytes=rx.await.map_err(|_|"比較画像を作成できませんでした")?;
+    Ok(tauri::ipc::Response::new(bytes))
+}
+
+
+pub(crate) fn run(paths:Vec<PathBuf>, theme:usize, windowed:bool, toon:Option<PathBuf>) -> Result<()> {
+    run_engine(paths,theme,windowed,toon,None)
+}
+fn run_engine(paths:Vec<PathBuf>, theme:usize, windowed:bool, toon:Option<PathBuf>,bench:Option<bench::Session>) -> Result<()> {
+    startup::begin();
+    let (tx,rx)=clock::channel();
+    let prefs=if bench.is_some(){stage::Prefs{theme,..Default::default()}}else{stage::Prefs::load(theme, windowed)};
+    // Neither the adapter nor a local project needs a WebView or HWND.
+    // Start both before Tauri waits for the browser and its render process.
+    let device=quality::Device::specified().unwrap_or(prefs.preview_device);
+    let (host,receiver)=mpsc::channel();
+    let initial_device=uploads::start_device(device,prefs.quality,tx.clone(),Some(receiver));
+    let project=assets::preload(&paths);
+    startup::mark("runtime");
+    let bridge=Bridge {tx};
+    let diagnostic=bench.is_some();
+    let application=tauri::Builder::default()
+        .manage(bridge.clone())
+        .manage(native_menu::Bar::default())
+        .invoke_handler(tauri::generate_handler![perform,remember,native_menu::sync_menu,access::editing])
+        .setup(move |app|{
+            let window=app.get_webview_window("main").context("ウィンドウを初期化できません")?;
+            if !windowed {prefs.restore(&window)?;}
+            let size=window.inner_size()?;
+            if !prefs.layout.detached.contains(&layout::Panel::View) && size.width>=2 && size.height>=2 {
+                let _=host.send((window.clone(),size));
+            }
+            drop(host);
+            native_menu::listen(&window);
+            let copy=window.clone();
+            let app_handle=app.handle().clone();
+            startup::mark("window");
+            let tx=bridge.tx.clone();
+            let worker=std::thread::Builder::new().name("M3WE editor".into()).spawn(move || {
+                let mut editor=Editor::new(copy,prefs,tx);
+                editor.tabs[0].mmd_keys=editor.prefs.mmd_keys;
+                editor.tabs[0].english_names=editor.prefs.english_names;
+                editor.tabs[0].english_ui=editor.prefs.english();
+                editor.toon=toon;
+                editor.live.device=device;
+                match initial_device {
+                    Ok(())=>editor.residency.starting=true,
+                    Err(e)=>editor.messages.push(format!("{e:#}")),
+                }
+                editor.restore_panels();
+                editor.target_image=bench.as_ref().and_then(bench::Session::resolution);
+                let mut bench=bench;
+                if let Some(job)=bench.as_mut(){job.attach(&mut editor);}
+                editor.bench=bench;
+                if !paths.is_empty() && let Err(e)=editor.open_batch(paths,project){editor.messages.push(format!("{e:#}"))}
+                editor.run(rx);
+            })?;
+            app.manage(std::sync::Mutex::new(Some(worker)));
+            window.on_window_event(move |e|{
+                match e {
+                    tauri::WindowEvent::DragDrop(tauri::DragDropEvent::Drop{paths,..})=>{
+                        let _=bridge.tx.send(Mail::Files(paths.clone()));
+                    }
+                    tauri::WindowEvent::CloseRequested{api,..}=>{
+                        if bridge.tx.send(Mail::Quit).is_ok(){api.prevent_close();}
+                    }
+                    tauri::WindowEvent::Destroyed=>{let _=bridge.tx.send(Mail::Shutdown);app_handle.exit(0);},
+                    _=>{}
+                }
+            });
+            window.show()?;
+            startup::mark("shown");
+            Ok(())
+        })
+        .build(tauri::generate_context!())?;
+    if diagnostic {
+        // Diagnostics still have to finish and publish their reports after close.
+        let status=application.run_return(|_,_|{});
+        ensure!(status==0,"検証画面が終了しました（{status}）");
+    } else {
+        application.run(|_,_|{});
+    }
+    Ok(())
+}
+
+struct Play {
+    origin:u32,
+    resume_zero:bool,
+    until:Option<u32>,
+    epoch:Instant,
+    from:f32,
+    next:Instant,
+    next_ui:Instant,
+    visibility_check:Instant,
+    minimized:bool,
+}
+
+struct Editor {
+    sequence_player:crate::export::sequence_render::Player,
+    access:access::Access,
+    decision:Option<closing::Plan>,
+    after_write:Option<closing::AfterWrite>,
+    handles:handles::Handles,
+    calculating:bakes::Jobs,
+    change:relocation::Change,
+    pmd:pmd::Pmd,
+    expression:bool,
+    expression_return:Option<u64>,
+    composite:composite::Session,
+    library:library::Library,
+    face_lens:u8,
+    last_png:Option<PathBuf>,
+    exporting:Option<output::Active>,
+    render_dirs:std::collections::BTreeMap<u64,PathBuf>,
+    last_render:Option<Value>,
+    rendered:Option<(u64,crate::export::PreviewFrame)>,
+    shot:Option<capture::Shot>,
+    capturing:u32,
+    plate:crate::export::Plate,
+    recompose:bool,
+    bench:Option<bench::Session>,
+    target_image:Option<(u32,u32)>,
+    audio:audio::Audio,
+    tx:clock::Inbox,
+    saving:std::collections::BTreeMap<u64,PathBuf>,
+    loading:std::collections::BTreeSet<u64>,
+    models:model_add::Session,
+    ticket:u64,
+    shutdown:bool,
+    window: WebviewWindow,
+    panel_names:std::collections::BTreeMap<layout::Panel,String>,
+    tabs:Vec<Document>,
+    index:usize,
+    starter:bool,
+    play:Option<Play>,
+    rect:Rect,
+    display:Option<Display>,
+    display_detached:bool,
+    gpu:Option<Renderer>,
+    owner:Option<u64>,
+    residency:uploads::Residency,
+    start_preparation:Option<preparation::Pending>,
+    prefetched:Option<u32>,
+    live:quality::Live,
+    messages:Vec<String>,
+    prefs:stage::Prefs,
+    toon:Option<PathBuf>,
+    clipboard:Option<crate::sheet::Clipboard>,
+    serial:u64,
+    selection_source:Option<(u64,u64,u64,u32)>,
+    connected:bool,
+    last_frame:f32,
+    rate:screen::Rate,
+    monitor:Option<screen::Monitor>,
+    last_title:String,
+}
+
+impl Editor {
+    fn new(window:WebviewWindow,prefs:stage::Prefs,tx:clock::Inbox)->Self{
+        let live=quality::Live::from_prefs(&prefs);
+        Self{window,prefs,tx,plate:Default::default(),sequence_player:Default::default(),recompose:false,bench:None,target_image:None,audio:Default::default(),saving:Default::default(),loading:Default::default(),models:Default::default(),ticket:0,shutdown:false,
+             rate:Default::default(),monitor:None,
+             handles:Default::default(),
+             access:Default::default(),
+             decision:None,after_write:None,
+             panel_names:Default::default(),
+             residency:Default::default(),
+             last_png:None,
+             start_preparation:None,prefetched:None,
+             live,
+             calculating:Default::default(),
+             change:Default::default(),
+             pmd:Default::default(),
+            composite:Default::default(),
+             expression:false,expression_return:None,face_lens:0,shot:None,capturing:0,
+             library:Default::default(),
+             exporting:None,rendered:None,render_dirs:Default::default(),last_render:None,
+             tabs:vec![Document::new_blank()],index:0,starter:true,play:None,rect:Rect::default(),
+             display:None,display_detached:false,gpu:None,owner:None,messages:vec![],toon:None,clipboard:None,serial:0,selection_source:None,connected:false,last_frame:0.,last_title:String::new()}
+    }
+    fn d(&self)->&Document{&self.tabs[self.index]}
+    fn dm(&mut self)->&mut Document{&mut self.tabs[self.index]}
+    fn add(&mut self,mut tab:Document) {
+        self.cancel_grab();
+        self.end_library_preview();
+        self.play=None;
+        self.residency.play=None;
+        if let Some(path)=self.toon.as_ref(){tab.output.shared_toon=Some(path.clone());}
+        tab.english_ui=self.prefs.english();
+        tab.english_names=self.prefs.english_names;
+        tab.mmd_keys=self.prefs.mmd_keys;
+        tab.timeline.mode=crate::sheet::Mode::Graph;
+        self.messages.extend(tab.import_notices());
+        if self.starter && !self.d().dirty(){
+            self.invalidate_preview(self.d().mcp_id,true);
+            self.tabs[self.index]=tab;
+        }
+        else{self.index=self.tabs.len();self.tabs.push(tab);}
+        self.starter=false;
+        self.refresh_audio();
+    }
+    fn update_title(&mut self){
+        let title=format!("{}{}  —  M3WE",self.d().name,if self.d().dirty(){" *"}else{""});
+        if self.last_title!=title {let _=self.window.set_title(&title);self.last_title=title;}
+        self.panel_titles();
+        self.monitor_title();
+    }
+    fn send_state(&mut self){
+        // Keep import notices until an actual subscriber requests its initial
+        // state. Early device/file completions are part of that first reply.
+        if !self.connected {return}
+        self.update_title();
+        let state=self.snapshot();
+        let _=self.window.emit("workspace",&state);
+    }
+    fn problem(&mut self,e:anyhow::Error){
+        self.play=None;
+        self.residency.play=None;
+        self.sync_audio();
+        let _=self.window.emit("problem",format!("{e:#}"));
+    }
+    fn handle(&mut self,msg:Mail) {
+        if matches!(msg,Mail::Files(_)|Mail::File{..}|Mail::Audio{..}|Mail::Quit){self.cancel_grab();}
+        match msg {
+            Mail::Edit{tab,action,basis,reply}=>{
+                let detached=!self.prefs.layout.detached.is_empty()||self.monitor.is_some();
+                let active=self.d().mcp_id.to_string();
+                let result=if tab.as_ref().is_some_and(|t|t!=&active){
+                    Err(anyhow::anyhow!("操作した作品のタブを選択し直してください"))
+                }else{self.act_from(action,basis.filter(|v|!detached && *v==self.serial && self.connected))};
+                self.update_title();
+                if (detached || self.monitor.is_some() || !self.prefs.layout.detached.is_empty()) && let Ok(value)=&result{
+                    if value.get("v").is_some() && value.get("tabs").is_some(){
+                        let _=self.window.emit("workspace",value);
+                    }else if let Some(tick)=value.get("tick"){
+                        let _=self.window.emit("tick",tick);
+                    }
+                }
+                let _=reply.send(result.map_err(|e|format!("{e:#}")));
+            }
+            Mail::Screen(e)=>self.screen_event(e),
+            Mail::Dock(panel)=>{
+                if !self.prefs.layout.detached.contains(&panel){return}
+                if let Err(e)=self.edit_layout(layout::Change::Return{panel}){self.problem(e);}
+                self.send_state();
+            }
+            Mail::Files(paths)=>{
+                if self.decision.is_some(){let _=self.window.set_focus();return}
+                if self.pmd.open(){self.problem(anyhow::anyhow!("PMDの編集画面を閉じてから素材を追加してください"));return;}
+                self.play=None;self.residency.play=None;self.sync_audio();
+                if let Err(e)=self.queue_files(paths){self.problem(e);}
+                self.send_state();
+            }
+            Mail::File{batch,result}=>{
+                self.loaded(batch,result);
+                self.send_state();
+            }
+            Mail::ModelCard(ready)=>self.receive_model_card(ready),
+            Mail::Review{tab,ticket,result}=>{
+                if let Some(d)=self.tabs.iter_mut().find(|d|d.mcp_id==tab){
+                    if let Err(e)=ticket.finish(d,result){self.messages.push(format!("{e:#}"));}
+                    self.send_state();
+                }
+            }
+            Mail::Saved{id,rev,result}=>{
+                let ok=result.is_ok();
+                if let Some(path)=self.saving.remove(&id){
+                    match result{
+                        Ok(())=>if let Some(d)=self.tabs.iter_mut().find(|d|d.mcp_id==id){d.did_save(path,rev)},
+                        Err(e)=>self.messages.push(format!("{e:#}"))
+                    }
+                }
+                if let Err(e)=self.try_close(Some((id,ok))){self.problem(e);}
+                if !self.shutdown{self.send_state();}
+            }
+            Mail::Shutdown=>self.shutdown=true,
+            Mail::Captured(result)=>self.finish_capture(result),
+            Mail::Catalog(result)=>self.catalog_result(result),
+            Mail::Exported(result)=>self.export_done(result),
+            Mail::Baked(done)=>self.receive_bake(done),
+            Mail::ChangedModel(done)=>self.change_received(done),
+            Mail::Pmd(done)=>self.receive_pmd(done),
+            Mail::FootChecked=>self.send_state(),
+            Mail::Client=>self.process_client(),
+            Mail::Activity(label,busy)=>self.access.update_activity(label,busy),
+            Mail::Preview(event)=>self.received_preview(event),
+            Mail::Quality(result)=>self.quality_ready(result),
+            Mail::Background{tab,ready}=>{
+                if let Some(i)=self.tabs.iter().position(|d|d.mcp_id==tab){
+                    let active=i==self.index;
+                    let outcome=ready.and_then(|r|self.tabs[i].accept_background(r,active.then_some(&mut self.plate)))
+                        .and_then(|_|if active{self.display_current()}else{Ok(())});
+                    if let Err(e)=outcome{self.messages.push(format!("{e:#}"))}
+                    else{if active{self.starter=false;}self.refresh_media_review(tab);}
+                    self.send_state();
+                }
+            }
+            Mail::Audio{id,ticket,path,assign,result}=>self.audio_ready(id,ticket,path,assign,result),
+            Mail::Quit=>{
+                self.play=None;
+                self.residency.play=None;
+                self.sync_audio();
+                if self.decision.is_some(){let _=self.window.set_focus();return}
+                if let Err(e)=self.prepare_save(closing::Goal::Quit){self.problem(e);}
+                if !self.shutdown{self.send_state();}
+            }
+        }
+    }
+    fn run(&mut self,rx:mpsc::Receiver<Mail>){
+        let timer=clock::Clock::new();
+        while !self.shutdown {
+            if self.bench.is_some()&&self.play.is_none(){
+                self.check_bench();
+                if self.shutdown{break}
+            }
+            let idle = if self.play.is_none() { self.prepare_playback_if_idle() } else { None };
+            if let Some(p)=&self.play {
+                let now=Instant::now();
+                if now>=p.next {
+                    if let Err(e)=self.advance(){self.problem(e); self.send_state();}
+                    // Give the transport and editing commands a chance even when late.
+                    match rx.try_recv(){
+                        Ok(msg)=>self.handle(msg),
+                        Err(mpsc::TryRecvError::Disconnected)=>break,
+                        _=>{}
+                    }
+                    continue;
+                }
+                match timer.receive(&self.tx,&rx,p.next){
+                    Ok(msg)=>self.handle(msg),
+                    Err(mpsc::RecvTimeoutError::Timeout)=>continue,
+                    Err(mpsc::RecvTimeoutError::Disconnected)=>break
+                }
+            } else if let Some(wait)=self.preset_wait(){
+                match rx.recv_timeout(wait){
+                    Ok(msg)=>self.handle(msg),
+                    Err(mpsc::RecvTimeoutError::Disconnected)=>break,
+                    _=>if let Err(e)=self.tick_preset(){self.end_library_preview();self.problem(e);self.send_state();}
+                }
+            } else if self.recompose{
+                match rx.recv_timeout(Duration::from_millis(8)){
+                    Ok(msg)=>self.handle(msg),
+                    Err(mpsc::RecvTimeoutError::Disconnected)=>break,
+                    _=>{
+                        let was_waiting=self.shot.is_none();
+                        if let Err(e)=self.display_current().and_then(|_|self.try_deferred_play()){self.problem(e);}
+                        if was_waiting&&self.shot.is_some(){self.send_state();}
+                    }
+                }
+            } else if let Some(wait)=if self.bench.is_some() {
+                Some(idle.unwrap_or(Duration::MAX).min(Duration::from_millis(30)))
+            }else{idle}{
+                match rx.recv_timeout(wait){
+                    Ok(msg)=>self.handle(msg),
+                    Err(mpsc::RecvTimeoutError::Disconnected)=>break,
+                    _=>{}
+                }
+            } else if let Ok(msg)=rx.recv(){self.handle(msg)}
+            else{break;}
+        }
+    }
+}

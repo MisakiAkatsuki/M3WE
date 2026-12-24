@@ -1,0 +1,150 @@
+import {DisplayOptions} from './Projector'
+import {Panel} from './Panel'
+import {Btn,Menu,Switch,NumberBox} from './widgets'
+import {send,t,pane} from './store'
+import {physicsSection,usePreviewToggle} from './Physics'
+import {enlarged} from './Dock'
+import type {Workspace,Args} from './store'
+
+type Filter='BaseLevel'|'Trilinear'|'Anisotropic'
+type Api='auto'|'dx12'|'vulkan'|'software'
+type Dxr={reflections:boolean,strength:number,target:'floor'|'stage'|'all',spread:number,samples:number}
+export const looks=()=>[
+  {look:'mmd',label:t('MMD標準','MMD standard'),hint:t('モデルのトゥーンと輪郭線を生かします','Retain the model’s toon colors and outlines')},
+  {look:'soft',label:t('ソフト','Soft'),hint:t('影の境目をぼかし、輪郭を淡くします','Soften shadow transitions and outlines')},
+  {look:'realistic',label:t('リアル','Realistic'),hint:t('光の方向と面の向きに合わせて立体感を出します','Emphasize depth with directional shading and highlights')}]
+export function LookSwitch({s}:{s:Workspace}){
+  return <div className="strip"><span>{t('描画スタイル','Style')}</span><span className="spring"/>
+    <Switch options={looks().map(({look,label})=>[look,label])} value={s.drawing.look} change={look=>send('look',{look})}/>
+  </div>
+}
+export const shadowTypes=()=>[
+  ['scene',t('シーン設定','Scene')],['off',t('影なし','No shadows')],['floor',t('接地影','Ground shadows')],
+  ['soft',t('柔らかい影','Soft shadows')],['dxr',t('レイトレーシング','Ray tracing')]]
+export type QualityState={
+  dxrAvailable:boolean,dxr:Dxr,
+  device:Api,busy:boolean,toon:string|null,
+  deform:boolean,models:number,accelerated:number,
+  support:{msaa:boolean,aniso:boolean,active:{msaa:boolean,filter:Filter}}|null
+  springs:boolean,preparingSprings:boolean,gpuBake:boolean,springCount:number,springUpdates:number,springStatus:string,
+  rays:boolean,rayModels:number,rayTriangles:number,
+}
+function update(kind:string,args:Args={}){return send('quality',{change:{kind,...args}})}
+export function Quality({s}:{s:Workspace}){
+  const q=s.quality,p=s.preview,a=q.support?.active
+  const {pending,toggle}=usePreviewToggle(s)
+  const openSolver=()=>{pane.set(null);enlarged.set(null);physicsSection.set('options')}
+  const lock=q.busy||!p.ready||!q.support
+  const dxr=q.dxr,shadow=s.shadows==='dxr',shades=shadowTypes()
+  const rays=(changes:Partial<Dxr>)=>update('dxr',{style:{...dxr,...changes}})
+  const devices:[Api,string][]=[['auto',t('自動','Auto')],['dx12','DirectX 12'],['vulkan','Vulkan'],['software','CPU']]
+  const filters:[Filter,string,string][]=[
+    ['BaseLevel',t('なし','None'),t('原寸の画像を使います','Use original texture size')],
+    ['Trilinear',t('標準','Trilinear'),t('遠くにある模様のちらつきを抑えます','Interpolate between texture levels to reduce shimmer')],
+    ['Anisotropic',t('異方性 16×','Anisotropic 16×'),t('斜めに見える床などの模様を鮮明にします','Sharpen textures seen at an angle')]]
+  return <Panel title={t('プレビューの画質','Preview quality')} width={338}>
+    <LookSwitch s={s}/>
+    <p>{t('スタイルは作品に保存され、書き出しにも反映されます。','Saved with the project and used for export.')}</p>
+    <div className="strip"><b className="section-title">{t('描画方式','Renderer')}</b>
+      <span className="spring"/><span>{q.busy&&!q.preparingSprings?t('変更中…','Updating…'):s.info?.backend==='Dx12'?'DirectX 12':s.info?.backend}</span></div>
+    <div className="strip">{devices.map(([device,name])=><Btn key={device} disabled={q.busy}
+      tip={device==='software'?t('CPUによる描画を試します','Use software rendering'):name} active={q.device===device}
+      onClick={()=>update('device',{device})}>{name}</Btn>)}</div>
+    <p>{s.info?.gpu}<br/>{t('選んだ方式を記憶し、使えない場合は自動で切り替えます。','Your selection is saved. If unavailable, the renderer is selected automatically.')}</p>
+    <section>
+      <label><input type="checkbox" checked={!!a?.msaa} disabled={lock||!q.support?.msaa}
+        onChange={e=>update('msaa',{enable:e.target.checked})}/>{t('輪郭を滑らかに','Smooth edges')}　MSAA 4×</label>
+      <label><input type="checkbox" checked={q.deform&&q.models>0} disabled={lock||!q.models}
+        onChange={e=>update('deform',{enable:e.target.checked})}/>{t('GPUでモデルを変形','GPU deformation')}
+        <span>{q.models>0?t('使用中','Active')+' '+q.accelerated+' / '+q.models:
+          q.device==='software'?t('CPU描画中','Software rendering'):
+          s.actors.length?t('対応モデルなし','No supported model'):t('モデルなし','No model')}</span></label>
+      {q.deform&&q.models>q.accelerated&&<p>{t('この環境では接地影を使う一部のモデルをCPUで変形します。','This device uses CPU deformation for some ground shadow casters.')}</p>}
+      <b className="section-title">{t('テクスチャの縮小補間','Texture filtering')}</b>
+      <div className="strip">{filters.map(([filter,label,tip])=><Btn key={filter} disabled={lock||(filter==='Anisotropic'&&!q.support?.aniso)}
+        tip={tip} onClick={()=>update('filter',{filter})} active={a?.filter===filter}>{label}</Btn>)}</div>
+      <b className="section-title">{t('描画する長辺の上限','Longest preview edge')}</b>
+      <div className="strip">{[960,1440,1920,4096,0].map(pixels=>
+        <Btn key={pixels} active={s.prefs.previewCap===pixels} disabled={lock}
+          tip={pixels===960?t('省電力プレビュー（長辺960 px）','Power saver (960 px)'):pixels?pixels+' px':t('表示欄と同じ解像度で描画','Render at native resolution')}
+          onClick={()=>update('cap',{pixels})}>{pixels||t('等倍','Native')}</Btn>)}</div>
+      <p>{t('ここまでの設定はプレビューだけに反映されます。','These options affect the preview only.')}</p>
+    </section>
+    <section>
+      <b className="section-title">{t('試験機能','Experiments')}</b>
+      <label aria-busy={pending?.kind==='springs'}><input type="checkbox" checked={pending?.kind==='springs'?pending.enable:q.springs} disabled={lock||!!pending||!q.springs&&(!q.deform||!q.accelerated)}
+        onChange={e=>void toggle('springs',e.target.checked)}/>{t('髪と衣装のGPU物理演算','GPU hair and clothing physics')}
+        {pending?.kind==='springs'?<span>{t('切り替え中…','Switching…')}</span>:q.springs&&q.springStatus==='active'&&<span>{q.springCount+t(' 本',' bones')}</span>}</label>
+      <label aria-busy={pending?.kind==='rays'}><input type="checkbox" checked={pending?.kind==='rays'?pending.enable:q.rays} disabled={lock||!!pending||!q.rays&&(!q.deform||!q.accelerated)}
+        onChange={e=>void toggle('rays',e.target.checked)}/>{t('モデル内の陰影','Model occlusion')}
+        {pending?.kind==='rays'?<span>{t('切り替え中…','Switching…')}</span>:q.rays&&q.rayModels>0&&<span>{q.rayModels+t(' 体',' models')}</span>}</label>
+      {!q.deform||!q.accelerated
+        ? <p>{!q.deform?t('「GPUでモデルを変形」をオンにすると使えます。','Enable GPU deformation to use these options.'):
+          t('GPU変形に対応したモデルを開くと使えます。','Open a model that supports GPU deformation.')}</p>
+        : <>
+          {q.springs&&<p>{q.springStatus==='unsupported'?t('このシーンの物理演算には通常方式を使います。','This scene uses the regular physics solver.'):
+            q.springStatus==='authored'?(s.forces.frozen?t('固定した範囲では保存済みの動きを使います。','Saved motion plays within the baked range.'):t('物理キーがあるため、通常の物理演算を使います。','Physics keys use the regular solver.')):
+            q.springStatus==='preparing'?t('GPUの準備中も通常方式で再生できます。','You can play with regular physics while the GPU is preparing.'):
+            q.springStatus==='next'?t('今回の再生は通常方式で続け、次の再生からGPUを使います。','Regular physics will continue until playback stops. GPU physics will start next time.'):
+            q.springStatus==='edit'?t('ポーズの編集中は通常方式を使います。','Uses regular physics while editing poses.'):
+            q.springStatus==='paused'?(s.physics==='Playback'?t('再生中にGPUで計算します。','GPU physics runs during playback.'):
+            t('シーンの物理演算が無効です。「計算のタイミング」で有効にできます。','Scene physics is off. Choose when to run it in Simulation.')):
+            t('物理パネルで動きを固定すると、作品の保存や映像出力に反映されます。','Bake a range in Physics to save and export GPU motion.')}</p>}
+          {q.springs&&!s.dialogue&&!s.library&&!s.shelf&&<div className="strip">
+            <Btn tip={t('物理パネルで計算のタイミングと固定範囲を設定','Set simulation timing and bake range in Physics')} onClick={openSolver}>{t('物理設定・固定範囲','Physics and bake range')}</Btn>
+          </div>}
+          {q.rays&&<p>{!q.rayModels?t('モデル内の陰影に対応したモデルがありません。','No model supports this occlusion mode.'):
+            t('モデル内の陰影はプレビューにだけ反映されます。','Model occlusion applies to the preview only.')}</p>}
+        </>}
+    </section>
+    <section>
+      <div className="strip"><b className="section-title">{t('レイトレーシング','Ray tracing')}</b><span className="spring"/>{q.dxrAvailable?'DXR 1.1':t('プレビュー不可','Preview unavailable')}</div>
+      <div className="strip">{t('影の方式','Shadow mode')}<span className="spring"/>
+        <Menu tip={t('影の方式','Shadow mode')} items={shades.map(([style,label])=>({
+          label,checked:style===s.shadows,disabled:lock||style==='dxr'&&!q.dxrAvailable,run:()=>send('shadows',{style})}))}>
+          {shades.find(([style])=>s.shadows===style)?.[1]}</Menu>
+      </div>
+      {shadow&&q.dxrAvailable&&<>
+        <div className="strip">{t('影の縁','Edges')}<span className="spring"/>
+          <Switch value={dxr.spread<=0?'hard':dxr.spread<.03?'normal':'soft'}
+            options={[[ 'hard',t('くっきり','Hard')],['normal',t('標準','Medium')],['soft',t('柔らかめ','Soft')]]}
+            change={v=>rays({spread:v==='hard'?0:v==='normal' ? 0.015 : 0.045})}/>
+        </div>
+        {dxr.spread>0&&<div className="strip">{t('出力時のサンプル数','Export samples')}<span className="spring"/>
+          <Switch value={String(dxr.samples)} options={[['2','2'],['4','4'],['8','8'],['16','16']]}
+            change={v=>rays({samples:Number(v)})}/></div>}
+      </>}
+      <label><input type="checkbox" checked={dxr.reflections} disabled={lock||!q.dxrAvailable&&!dxr.reflections}
+        onChange={e=>rays({reflections:e.target.checked})}/>{t('反射','Reflections')}</label>
+      {dxr.reflections&&q.dxrAvailable&&<>
+        <div className="strip">{(['floor','stage','all'] as const).map((target,i)=>
+          <Btn key={target} disabled={lock} active={target===dxr.target}
+            tip={[t('ステージの上向きの面','Upward-facing stage surfaces'),t('壁などを含むステージ全体','All stage surfaces, including walls'),t('モデルの表面も含む','Include model surfaces')][i]}
+            onClick={()=>rays({target})}>
+            {[t('床面','Floor'),t('ステージ全体','Stage'),t('すべての面','All surfaces')][i]}</Btn>)}</div>
+        <div className="strip">{t('反射の強さ','Strength')}<span className="spring"/>
+          <NumberBox label={t('反射の強さ','Strength')} v={Math.round(dxr.strength*100)} min={0} max={100} onSet={n=>rays({strength:n/100})}/>%
+        </div>
+        {dxr.target==='floor'&&<p>{t('ステージの上向きの面に映り込みます。','Reflections appear on upward-facing stage surfaces.')}</p>}
+      </>}
+      <p>{!q.support||q.busy?t('描画方式を確認中…','Checking renderer…'):q.dxrAvailable?t('作品に保存され、プレビューと書き出しに反映されます。','Saved in the project. Used for preview and export.'):
+        shadow||dxr.reflections?t('プレビューでは通常の描画に切り替えています。DXR 1.1 対応のGPUで DirectX 12 を選択してください。','Preview is using rasterization. Choose DirectX 12 on a DXR 1.1 GPU.'):
+        t('プレビューには DirectX 12 と DXR 1.1 対応のGPUが必要です。','Preview requires DirectX 12 and a DXR 1.1 GPU.')}</p>
+    </section>
+    <DisplayOptions s={s}/>
+    <section>
+      <b className="section-title">{t('作品の共通トゥーン','Project toon textures')}</b>
+      <div title={q.toon??''} className="text">{q.toon??t('フォルダー未指定','No folder selected')}</div>
+      <div className="strip">
+        <Btn icon="open" disabled={lock} tip={t('toon01.bmp などのあるフォルダーを選択','Locate a folder containing toon01.bmp and related files')} onClick={()=>update('toon')}>{t('フォルダー…','Folder…')}</Btn>
+        <Btn tip={t('共通トゥーンを読み直す','Reload toon textures')} disabled={lock||!q.toon} onClick={()=>update('refresh')}>{t('再読込','Reload')}</Btn>
+        <Btn tip={t('共通トゥーンの指定を解除','Clear toon folder')} disabled={lock||!q.toon} onClick={()=>update('clear')}>{t('解除','Clear')}</Btn>
+      </div>
+    </section>
+    {p.ms!=null&&<section>
+      <div className="strip"><b className="section-title">{t('初回の描画まで','First draw')}</b>
+        <span className="spring"/><span>{p.ms.toFixed(1)} ms</span></div>
+      <p>{p.reused?t('前回の表示データを再利用','Reused the previous scene on the GPU'):t('表示データを準備して描画','Prepared the scene on the GPU')}</p>
+    </section>}
+  </Panel>
+}

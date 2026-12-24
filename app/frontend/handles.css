@@ -1,0 +1,21 @@
+.object-handles{position:absolute;inset:0;width:100%;height:100%;overflow:hidden}
+.object-handles [data-axis]{cursor:grab}
+.object-handles [data-axis]:hover path:nth-child(2),.object-handles .dragging path:nth-child(2){stroke:#ffd073;stroke-width:3px}
+.rig-line{fill:none;stroke:#7cb8fc9e;stroke-width:1.15}
+.rig-line.rig-1{stroke:#ffc060;stroke-width:1.6}
+.rig-line.rig-2{stroke:#93deffcc;stroke-dasharray:4 2}
+.point-hint{padding:2px 7px;pointer-events:none;max-width:156px;overflow-wrap:anywhere}
+.joint-choice{display:grid;grid-auto-rows:max-content;grid-template-columns:minmax(0,1fr);max-height:120px;max-width:160px;padding:4px;overflow:auto;z-index:4}
+.joint-choice>button{justify-content:start}
+.stage .edit-bar{top:12px;left:50%;transform:translateX(-50%);width:max-content;max-width:calc(100% - 116px);padding:3px;white-space:nowrap}
+.edit-bar :is(.command-strip,.command-area,.edit-commands){background:transparent}
+.edit-bar .edit-commands{padding:0;gap:2px}
+.edit-commands>span{font-size:var(--small);color:var(--soft);padding:0 4px}
+.edit-bar .bring-in{color:var(--hot)}
+.edit-bar button{flex:none}
+.pose-tools{display:grid;gap:3px;padding:0 8px 7px}
+.pose-tools .strip{min-width:0;padding:0;overflow:auto;scrollbar-width:none;display:flex;gap:3px}
+.pose-tools .strip .set-list,.pose-tools .strip input{flex:1;min-width:0;justify-content:space-between}
+.pose-tools button.icon{flex:none}
+.pose-tools .strip>span:not(.spring){color:var(--hot);white-space:nowrap}
+.tree button[data-included=true]:not([aria-current=true]){background:color-mix(in srgb,var(--chosen) 62%,transparent);color:var(--accent)}

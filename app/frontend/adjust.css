@@ -1,0 +1,6 @@
+.adjust-grid{display:grid;grid-template-columns:minmax(64px,1fr) 70px 78px minmax(140px,auto);gap:5px;align-items:center}
+.adjust-grid>div{display:contents}
+.adjust-grid>div span:last-child{text-align:right;font-variant-numeric:tabular-nums}
+.adjust-grid>b{padding-block:4px;color:var(--soft);font-weight:500}
+.adjust-grid .number{width:100%}
+.adjust-error{color:var(--orange,var(--text))}

@@ -1,0 +1,100 @@
+.speech-model,.speech-pick,.percent,.reading,.note-jog,.mouth h3,.phrase-quick,.phrase-quick label,.phrase-timing label,.reading label{display:flex;align-items:center;gap:var(--gap)}
+.speech-model,.speech-score{padding:8px 10px;flex:none}
+.speech-model{border-bottom:1px solid var(--line);color:var(--soft)}
+.speech-model select,.speech-pick select,.speech-score select{flex:1;color:var(--text)}
+.speech-empty{padding:12px;line-height:1.7;color:var(--soft)}
+.phrases{flex:1;overflow:auto;padding:4px;background:var(--base)}
+.phrase{border:1px solid transparent;border-radius:var(--radius);display:flex;flex-wrap:wrap;align-items:center;padding:4px;gap:3px;margin-bottom:2px}
+.phrase:hover{background:var(--hover)}
+.phrase[aria-current=true]{background:var(--chosen);color:var(--chosen-text)}
+.phrase>button:not(.icon){display:flex;flex-flow:column;align-items:stretch;text-align:left;flex:1;gap:4px;height:auto;background:transparent;padding:3px 2px}
+.phrase small{display:flex;justify-content:space-between;font-size:11px;opacity:.82;font-variant-numeric:tabular-nums}
+[data-muted=true]{opacity:.52}
+.phrase-quick{flex:0 0 100%;border-top:1px solid color-mix(in srgb,currentColor 16%,transparent);padding-top:4px}
+.phrase-quick label{padding-left:4px;font-size:var(--small)}
+.phrase-quick .number,.phrase-timing .number{width:56px;color:var(--text);font-size:12px}
+.phrase-timing{gap:8px;color:var(--soft)}
+.phrase-timing strong{color:var(--text)}
+.phrase-seconds{font-size:var(--small);font-variant-numeric:tabular-nums;white-space:nowrap}
+.speech-score{border-top:1px solid var(--line)}
+.speech-score .strip{padding:2px 0}
+.speech-score button{width:100%;margin-top:6px}
+.mouth>.switch{flex:none;margin:8px 9px 0}
+.mouth>.switch button{flex:1;padding:0 4px}
+.mouth>.ins-content{padding:4px 10px 12px}
+.mouth .strip{padding:0;min-height:29px;gap:4px}
+.mouth .note-jog{height:38px;border-bottom:1px solid var(--line);margin-bottom:3px}
+.note-jog b{font-size:16px;line-height:1.3;color:var(--hot)}
+.mouth h3{background:var(--layer);font-size:12px;font-weight:600;padding:5px 10px;margin:7px -10px;min-height:26px}
+.mouth :is(h3,.strip) label,.mouth-map>label{display:flex;align-items:center;font-weight:400;gap:6px}
+.mouth .vowels{display:grid;grid-template-columns:repeat(6,1fr);gap:3px}
+.mouth .vowels button{padding-inline:2px}
+.mouth details{margin:5px 0}
+.mouth summary{color:var(--soft);line-height:24px;cursor:pointer;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.mouth summary:hover{color:var(--accent)}
+.percent{gap:4px;min-height:30px}
+.percent>span:first-child,.speech-pick{color:var(--soft)}
+.percent>span:first-child,.speech-pick>span:first-child{width:62px;flex:none}
+.percent .number{width:43px}
+.percent input[type=range]{flex:1;padding:0;accent-color:var(--accent);margin:0}
+.speech-pick{margin:5px 0}
+.speech-pick .mouth-curve{flex:1;min-width:0;justify-content:flex-start}
+.mouth-curve svg:first-child{color:var(--accent)}
+.mouth-curve .text{flex:1;text-align:left}
+.reading-row[data-box=true] .pron-lane :is(i,button),.reading-row[data-box=true] .pron-lane{cursor:crosshair}
+.speech-pick select{max-width:74%;margin-left:auto}
+.vowel-map{display:grid;gap:2px}
+.vowel-map button{display:flex;justify-content:start;gap:10px}
+.morph-palette{height:142px;overflow:auto;background:var(--base);margin:4px 0 7px;border:1px solid var(--line);border-radius:var(--radius);padding:3px}
+.morph-palette .strip{gap:3px;min-height:24px}
+.morph-palette .strip>button:first-child{flex:1;justify-content:start}
+.morph-palette button:not([aria-pressed=true]):not(:hover){background:transparent}
+.tl-tools .reading{color:var(--soft);flex:0 1 420px;min-width:252px;margin:0 4px;gap:6px}
+.reading label{flex:1;white-space:nowrap}
+.reading input{flex:1;color:var(--text)}
+.reading button.prominent:disabled{background:var(--layer);color:var(--soft)}
+@container (width<1560px){.phrase-seconds{display:none}.phrase-timing{gap:4px}.tl-tools .reading{margin:0;min-width:211px}}
+.lanes[data-expression=true]{position:relative}
+.lanes[data-expression=true] .playhead{z-index:6}
+.voice-track{position:absolute;inset:27px 0 0;display:flex;flex-direction:column;touch-action:none}
+.pron-row{flex:none;display:grid;grid-template-columns:min(232px,21vw) minmax(0,1fr);border-bottom:1px solid var(--line)}
+.pron-label{background:var(--panel);display:flex;align-items:center;padding-inline:12px;gap:8px;border-right:1px solid var(--edge);color:var(--soft)}
+.pron-label small{font-size:11px;color:var(--faint)}
+.pron-label strong{color:var(--hot)}
+.pron-lane{position:relative;overflow:hidden}
+.phrase-bars{height:36px;background:color-mix(in srgb,var(--base) 44%,transparent)}
+.phrase-bars>.pron-lane,.pron-intro{cursor:crosshair}
+.speech-bar{position:absolute;display:flex;align-items:center;gap:4px;top:4px;bottom:4px;overflow:hidden;border-radius:4px;border:1px solid var(--line);background:var(--layer);cursor:grab;padding:0 9px;white-space:nowrap}
+.speech-bar[aria-current=true]{border-color:var(--accent);background:var(--chosen);color:var(--chosen-text);z-index:2}
+.speech-bar.draft{border-style:dashed;background:color-mix(in srgb,var(--chosen) 50%,transparent)}
+.speech-bar:active{cursor:grabbing}
+.speech-bar button{background:transparent;padding:0;height:20px;width:18px;color:inherit}
+.speech-bar small{opacity:.82;font-size:11px;font-variant-numeric:tabular-nums}
+.speech-bar i,.blend-note i{position:absolute;top:0;bottom:0;width:8px;cursor:ew-resize;left:0}
+.speech-bar i:last-child,.blend-note i.end{left:auto;right:0}
+.speech-bar i:after,.blend-note i:after{content:"";position:absolute;top:24%;bottom:24%;left:3px;width:2px;background:var(--accent);border-radius:2px}
+.speech-bar i:hover,.blend-note i:hover,.note-edge:hover{background:color-mix(in srgb,var(--accent) 38%,transparent)}
+.pron-intro{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;color:var(--soft)}
+.pron-intro>strong,.pron-intro>span{position:relative;z-index:7;max-width:100%;padding:1px 6px;background:var(--track);text-align:center}
+.pron-intro strong{color:var(--text)}
+.sound-lines{flex:1;overflow-y:auto;overflow-x:hidden}
+.reading-row .pron-lane>button{position:absolute;top:0;bottom:0;border:none;height:auto;display:flex;flex-flow:column;gap:3px;padding:0;border-radius:0;background:color-mix(in srgb,var(--layer) 60%,transparent);overflow:hidden;font-size:14px}
+.reading-row .pron-lane>button:hover{background:var(--hover)}
+.reading-row .pron-lane>button[aria-current=true]{background:var(--chosen);color:var(--chosen-text);box-shadow:inset 0 2px var(--hot)}
+.reading-row small{font-size:11px;opacity:.78}
+.note-edge{position:absolute;top:0;bottom:0;transform:translateX(-50%);width:10px;cursor:ew-resize}
+.note-edge:before,.note-edge:after{content:"";position:absolute;inset:0 4px 0 5px;background:var(--faint)}
+.note-edge:after{inset:16px 3px;border-radius:3px}
+.note-edge[data-chosen=true]{z-index:2}
+.note-edge[data-chosen=true]:before,.note-edge[data-chosen=true]:after{background:var(--hot)}
+.pron-box{position:absolute;top:0;bottom:0;border:1px solid var(--accent);background:color-mix(in srgb,var(--accent) 15%,transparent)}
+.opening .pron-lane{background:linear-gradient(to bottom,transparent calc(50% - 1px),var(--grid) 50%,transparent calc(50% + 1px))}
+.pron-active{position:absolute;inset-block:0;background:color-mix(in srgb,var(--chosen) 32%,transparent)}
+.opening .pron-lane svg{position:relative;pointer-events:none}
+.opening .open-point{position:absolute;height:11px;width:11px;padding:0;border:2px solid var(--hot);border-radius:50%;background:var(--track);cursor:ns-resize;transform:translate(-50%,-50%)}
+.opening .open-point[aria-current=true],.opening .open-point:hover{background:var(--hot);outline:2px solid var(--track);z-index:1}
+.opening .open-point.join{border-radius:2px;height:8px;width:8px;border:1px solid var(--accent);transform:translate(-50%,-50%) rotate(45deg)}
+.blend-note{position:absolute;top:2px;bottom:2px;min-width:1px;background:color-mix(in srgb,var(--accent) 12%,transparent);border-radius:3px;cursor:pointer}
+.blend-note svg{pointer-events:none}
+.blend-note path{stroke:var(--accent);fill:color-mix(in srgb,var(--accent) 32%,transparent)}
+.blend-note[aria-current=true]{z-index:1;outline:1px solid var(--accent)}

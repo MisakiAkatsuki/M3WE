@@ -1,0 +1,463 @@
+//! Display-only GPU path. A swap chain belongs to a window, not to a model
+//! or a project tab. No web page ever receives a preview image.
+use super::*;
+use serde::Deserialize;
+use std::time::Instant;
+
+#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq)]
+#[serde(rename_all="camelCase")]
+pub(crate) struct Rect {
+    pub x: u32, pub y: u32, pub w: u32, pub h: u32,
+    pub client_w: u32, pub client_h: u32,
+    #[serde(default)]
+    pub light: bool,
+    #[serde(default)]
+    pub monitor: Option<[u32;4]>,
+}
+impl Rect {
+    pub(crate) fn valid(self) -> bool {
+        self.w >= 2 && self.h >= 2 && self.x.saturating_add(self.w) <= self.client_w
+            && self.y.saturating_add(self.h) <= self.client_h
+            && self.client_w <= 16384 && self.client_h <= 16384
+            && self.monitor.is_none_or(|[x,y,w,h]| w>=2 && h>=2 && x>=self.x && y>=self.y
+                && x.saturating_add(w)<=self.x+self.w && y.saturating_add(h)<=self.y+self.h)
+    }
+}
+
+// Pace a DX12 window on the output carrying it, rather than filling
+// DXGI's FIFO and waiting for a free buffer. Mailbox never requests
+// tearing. Other adapters and simultaneous outputs keep their own FIFO.
+#[cfg(windows)]
+#[derive(Default)]
+struct Refresh {
+    hwnd:isize,
+    screen:isize,
+    output:Option<windows::Win32::Graphics::Dxgi::IDXGIOutput>,
+    last:Option<Instant>,
+    streaming:bool,
+}
+
+#[cfg(windows)]
+impl Refresh {
+    fn select(&mut self,gpu:&Renderer)->bool {
+        use windows::Win32::{Foundation::HWND,Graphics::Gdi::{MonitorFromWindow,MONITOR_DEFAULTTONULL}};
+        if self.hwnd==0 || gpu.backend!=gpu::Backend::Dx12 {return false;}
+        // The surface retains the window. HMONITOR is borrowed and never freed here.
+        let screen=unsafe{MonitorFromWindow(HWND(self.hwnd as *mut _),MONITOR_DEFAULTTONULL)};
+        if self.screen!=screen.0 as isize {
+            self.screen=screen.0 as isize;
+            self.output=None;
+            self.last=None;
+            self.streaming=false;
+            if self.screen!=0 && let Some(adapter)=&gpu.memory_adapter {
+                for index in 0.. {
+                    let Ok(output)=(unsafe{adapter.EnumOutputs(index)}) else {break;};
+                    if let Ok(desc)=unsafe{output.GetDesc()} && desc.AttachedToDesktop.as_bool() && desc.Monitor==screen {
+                        self.output=Some(output);
+                        break;
+                    }
+                }
+            }
+        }
+        self.output.is_some()
+    }
+
+    fn pace(&mut self, streaming:bool){
+        // Scrubbing, pausing and the first pose after pressing Play are
+        // already event-driven. Only pace subsequent playback frames.
+        let previous=std::mem::replace(&mut self.streaming,streaming);
+        if !streaming || !previous {self.last=None;return;}
+        let Some(output)=&self.output else{return};
+        // A removed/remote output can fail or report success immediately.
+        // On the next draw use FIFO in either case, never a free-running loop.
+        let waited=unsafe{output.WaitForVBlank()}.is_ok();
+        let now=Instant::now();
+        if !waited || self.last.is_some_and(|t|now.duration_since(t).as_micros()<500) {
+            self.output=None;
+        }
+        self.last=Some(now);
+    }
+}
+
+pub(crate) struct Display {
+    #[cfg(windows)]
+    refresh:Refresh,
+    surface: gpu::Surface<'static>,
+    config: gpu::SurfaceConfiguration,
+    pipeline: gpu::RenderPipeline,
+    bindings: gpu::BindGroupLayout,
+    sampler: gpu::Sampler,
+    frame: gpu::Buffer,
+    monitor_frame:gpu::Buffer,
+    images:[Option<Backdrop>;2],
+    blank: Option<gpu::TextureView>,
+    pub(crate) frames: u64,
+    pub(crate) latest_submit: Option<Instant>,
+    // Benchmark only. No fence, readback or per-frame I/O in this path.
+    pub(crate) pacing: Option<(Instant,[f64;6])>,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, Pod, Zeroable)]
+struct SurfaceInfo {
+    background: [f32; 4],
+    flags: [u32; 4],
+    eye:[f32;4],
+    right:[f32;4],
+    up:[f32;4],
+    forward:[f32;4],
+    primary:[f32;4],
+    still:[f32;4],
+    plate:[f32;4],
+    gate:[f32;4],
+}
+
+#[derive(Clone)]
+pub(super) struct Backdrop {
+    texture:gpu::Texture,
+    pub(super) view:gpu::TextureView,
+    key:(usize,Option<i64>),
+}
+impl Backdrop {
+    pub(super) fn linked(texture: gpu::Texture) -> Self {
+        let view = texture.create_view(&Default::default());
+        Self { texture, view, key: (0, None) }
+    }
+}
+pub(super) fn upload(slots:&mut [Option<Backdrop>;2],device:&gpu::Device,queue:&gpu::Queue,images:[(Option<i64>,Option<&image::RgbaImage>);2])->Result<()>{
+        for (slot,(stamp,image)) in slots.iter_mut().zip(images){
+            let Some(image)=image else{*slot=None;continue};
+            let key=(image.as_ptr() as usize,stamp);
+            let (width,height)=image.dimensions();
+            ensure!(width.max(height)<=device.limits().max_texture_dimension_2d,"背景がGPUのサイズ上限を超えています");
+            let size=gpu::Extent3d{width,height,depth_or_array_layers:1};
+            if slot.as_ref().is_none_or(|p|p.texture.size()!=size || p.key.0 == 0){
+                let texture=device.create_texture(&gpu::TextureDescriptor{
+                    label:Some("Stage background"),size,mip_level_count:1,sample_count:1,
+                    dimension:gpu::TextureDimension::D2,format:gpu::TextureFormat::Bgra8Unorm,
+                    usage:gpu::TextureUsages::COPY_DST|gpu::TextureUsages::TEXTURE_BINDING,view_formats:&[]
+                });
+                let view=texture.create_view(&Default::default());
+                *slot=Some(Backdrop{texture,view,key:(0,None)});
+            }
+            let item=slot.as_mut().unwrap();
+            if item.key!=key{
+                queue.write_texture(item.texture.as_image_copy(),image.as_raw(),
+                    gpu::TexelCopyBufferLayout{offset:0,bytes_per_row:Some(width*4),rows_per_image:None},size);
+                item.key=key;
+            }
+        }
+        Ok(())
+    }
+pub(super) fn placement(layers:&[Option<Backdrop>;2],job:&crate::export::Job,size:(u32,u32),gate:[f32;2])->[[f32;4];3]{
+    let mut info=SurfaceInfo::zeroed();
+    info.gate[..2].copy_from_slice(&gate);
+    info.plate[2]=job.still_on_top as u8 as f32;
+    for (i,slot) in layers.iter().enumerate(){
+        if let Some(item)=slot{info.place(i,&item.texture,job,size);}
+    }
+    [info.primary,info.still,info.plate]
+}
+pub(crate) struct View<'a>{
+    pub preview_hz:u32,
+    #[cfg(windows)]
+    pub playing:bool,
+    pub job:&'a crate::export::Job,
+    pub gate:[f32;2],
+    pub grid:bool,
+    pub mask:bool,
+    pub monitor:Option<Camera>,
+    pub hidden:&'a [usize],
+    pub fade:Option<(usize,f32)>,
+}
+
+impl SurfaceInfo {
+    fn new(camera:&Camera,view:&View<'_>,r:Rect,size:(u32,u32),monitor:bool,fix:bool,srgb:bool)->Self{
+        let (w,h)=(size.0 as f32,size.1 as f32);
+        let grid=view.grid&&!monitor;
+        let rads=-camera.rotation;
+        let rot=Quat::from_euler(EulerRot::YXZ,rads.y,rads.x,rads.z);
+        let forward=rot*Vec3::Z;
+        let eye=camera.target+forward*camera.distance;
+        let len=(camera.fov.clamp(0.1,179.)*0.5).to_radians().tan()*
+            if camera.perspective{1.}else{camera.distance.abs().max(0.1)};
+        let bg=if view.job.use_plate{let [a,b,c]=view.job.background.map(|v|v as f32/255.);[a,b,c,1.]}
+            else if r.light{[0.84,0.85,0.86,1.]}else{[0.175,0.182,0.191,1.]};
+        let [gw,gh]=if monitor{[w,h]}else{view.gate};
+        let mut params=Self {
+            background:bg,flags:[srgb as u32,fix as u32,grid as u32,r.light as u32],
+            eye:eye.extend(camera.perspective as u8 as f32).to_array(),
+            right:(rot*Vec3::X*(len*w/h)).extend(0.).to_array(),
+            up:(rot*Vec3::Y*len).extend(0.).to_array(),forward:forward.extend(0.).to_array(),
+            gate:[gw/w,gh/h,view.mask as u8 as f32,monitor as u8 as f32],
+            ..Self::zeroed()
+        };
+        params.plate[2]=view.job.still_on_top as u8 as f32;
+        params
+    }
+    fn place(&mut self,i:usize,tex:&gpu::Texture,job:&crate::export::Job,size:(u32,u32)){
+        let (x,y,scale,cover,flip,opacity)=if i==0{(job.plate_x,job.plate_y,job.plate_scale,job.plate_cover,job.plate_flip,job.plate_opacity)}
+            else if let Some(p)=&job.still_plate{(p.x,p.y,p.scale,p.cover,p.flip,p.opacity)}else{return};
+        let (w,h)=(size.0 as f32,size.1 as f32);
+        let (gw,gh)=(self.gate[0]*w,self.gate[1]*h);
+        let (sw,sh)=(tex.width() as f32,tex.height() as f32);
+        let ratio=if cover{(gw/sw).max(gh/sh)}else{(gw/sw).min(gh/sh)}*scale.clamp(0.01,100.);
+        let base=|i:usize,fallback:u32|if job.plate_base[i]>0{job.plate_base[i] as f32}else{fallback.max(1) as f32};
+        let loc=[0.5+x as f32*self.gate[0]/base(0,job.width),0.5+y as f32*self.gate[1]/base(1,job.height),
+                 w/(sw*ratio)*if flip{-1.}else{1.},h/(sh*ratio)];
+        if i==0{self.primary=loc;}else{self.still=loc;}
+        self.plate[i]=opacity.clamp(0.,1.);
+    }
+}
+impl Renderer {
+    /// Drain submitted presentation work once before binding a new device to
+    /// the same native windows. No wait is added to normal frame submission.
+    pub(crate) fn finish_presenting(&self) {
+        let _ = self.device.poll(gpu::Maintain::Wait);
+    }
+}
+
+impl Display {
+    pub(crate) fn open(window: tauri::WebviewWindow, gpu: &Renderer, r: Rect) -> Result<Self> {
+        Self::prepare(window,gpu,r)()
+    }
+
+    pub(crate) fn prepare(window:tauri::WebviewWindow, gpu:&Renderer, r:Rect)
+        -> impl FnOnce()->Result<Self> + Send + 'static + use<> {
+        let (instance,adapter,device)=(gpu.instance.clone(),gpu.adapter.clone(),gpu.device.clone());
+        move || Self::open_surface(window,&instance,&adapter,&device,r)
+    }
+
+    fn open_surface(window:tauri::WebviewWindow, instance:&gpu::Instance, adapter:&gpu::Adapter,
+                    device:&gpu::Device, r:Rect)->Result<Self>{
+        ensure!(r.valid(), "プレビューの大きさを確認してください");
+        crate::desktop::startup::mark("surface-start");
+        #[cfg(windows)]
+        let hwnd=match raw_window_handle::HasWindowHandle::window_handle(&window).map(|h|h.as_raw()){
+            Ok(raw_window_handle::RawWindowHandle::Win32(h))=>h.hwnd.get(),
+            _=>0,
+        };
+        let surface=instance.create_surface(window)?;
+        crate::desktop::startup::mark("surface-created");
+        // get_default_config also performs a full capabilities query. Pick
+        // the same fallback format in one pass over the driver's answer.
+        let caps = surface.get_capabilities(adapter);
+        let format = caps.formats.iter().copied().find(|fmt| !fmt.is_srgb())
+            .or_else(||caps.formats.first().copied())
+            .context("このGPUではウィンドウに直接描画できません")?;
+        #[cfg(windows)]
+        let refresh=if caps.present_modes.contains(&gpu::PresentMode::Mailbox) {
+            Refresh{hwnd,..Default::default()}
+        }else{Refresh::default()};
+        let config = gpu::SurfaceConfiguration {
+            format, usage:gpu::TextureUsages::RENDER_ATTACHMENT,
+            width:r.client_w, height:r.client_h,
+            present_mode:gpu::PresentMode::AutoVsync, desired_maximum_frame_latency:2,
+            alpha_mode:gpu::CompositeAlphaMode::Auto, view_formats:vec![],
+        };
+        crate::desktop::startup::mark("surface-format");
+        let lim = device.limits().max_texture_dimension_2d;
+        ensure!(r.client_w.max(r.client_h) <= lim, "GPUの表示サイズ上限を超えています");
+        surface.configure(device, &config);
+        crate::desktop::startup::mark("surface-configured");
+        let shader = device.create_shader_module(gpu::ShaderModuleDescriptor {
+            label:Some("Viewport composition"), source:gpu::ShaderSource::Wgsl(include_str!("present.wgsl").into())
+        });
+        let pipeline = device.create_render_pipeline(&gpu::RenderPipelineDescriptor {
+            label:Some("Viewport composite"), layout:None,
+            vertex:gpu::VertexState {module:&shader,entry_point:Some("vs"),buffers:&[],compilation_options:Default::default()},
+            fragment:Some(gpu::FragmentState {module:&shader,entry_point:Some("fs"),
+                targets:&[Some(gpu::ColorTargetState {format:config.format, blend:None, write_mask:gpu::ColorWrites::ALL})],
+                compilation_options:Default::default()}),
+            primitive:Default::default(),depth_stencil:None,multisample:Default::default(),multiview:None,cache:None
+        });
+        let bindings = pipeline.get_bind_group_layout(0);
+        let sampler = device.create_sampler(&gpu::SamplerDescriptor {
+            label:Some("Viewport samples"), min_filter:gpu::FilterMode::Linear,mag_filter:gpu::FilterMode::Linear,
+            ..Default::default()
+        });
+        let frame = device.create_buffer(&gpu::BufferDescriptor {
+            label:Some("Viewport options"),size:size_of::<SurfaceInfo>() as u64, mapped_at_creation:false,
+            usage:gpu::BufferUsages::UNIFORM | gpu::BufferUsages::COPY_DST,
+        });
+        let monitor_frame=device.create_buffer(&gpu::BufferDescriptor{
+            label:Some("Monitor options"),size:size_of::<SurfaceInfo>() as u64,mapped_at_creation:false,
+            usage:gpu::BufferUsages::UNIFORM|gpu::BufferUsages::COPY_DST,
+        });
+        crate::desktop::startup::mark("surface-ready");
+        Ok(Self {
+            #[cfg(windows)]
+            refresh,
+            surface,config,pipeline,bindings,sampler,frame,monitor_frame,blank:None,
+            images:[None,None],frames:0,latest_submit:None,pacing:None,
+        })
+    }
+
+    pub(crate) fn presentation(&self)->gpu::PresentMode{self.config.present_mode}
+    fn acquire(&mut self, device:&gpu::Device, r:Rect,mode:gpu::PresentMode) -> Result<Option<gpu::SurfaceTexture>> {
+        ensure!(r.valid(),"表示領域が無効です");
+        if (r.client_w,r.client_h) != (self.config.width,self.config.height)||self.config.present_mode!=mode {
+            self.config.present_mode=mode;
+            ensure!(r.client_w.max(r.client_h) <= device.limits().max_texture_dimension_2d,"GPUの表示サイズ上限を超えています");
+            self.config.width=r.client_w;
+            self.config.height=r.client_h;
+            self.surface.configure(device,&self.config);
+        }
+        match self.surface.get_current_texture(){
+            Ok(t)=>Ok(Some(t)),
+            Err(gpu::SurfaceError::Timeout)=>Ok(None),
+            Err(gpu::SurfaceError::Lost|gpu::SurfaceError::Outdated)=>{
+                self.surface.configure(device,&self.config);
+                Ok(Some(self.surface.get_current_texture()?))
+            }
+            Err(e)=>Err(e.into())
+        }
+    }
+
+    pub(crate) fn upload_images(&mut self,gpu:&Renderer,images:[(Option<i64>,Option<&image::RgbaImage>);2])->Result<()>{
+        upload(&mut self.images,&gpu.device,&gpu.queue,images)
+    }
+    fn bind(&self,gpu:&Renderer,texture:&gpu::TextureView,mut params:SurfaceInfo,uniform:&gpu::Buffer,
+        options:&View<'_>,size:(u32,u32),layers:&[Option<Backdrop>;2])->gpu::BindGroup{
+        for (i,layer) in layers.iter().enumerate(){
+            if let Some(layer)=layer{params.place(i,&layer.texture,options.job,size);}
+        }
+        gpu.queue.write_buffer(uniform,0,bytemuck::bytes_of(&params));
+        let source=|i:usize|layers[i].as_ref().map(|img|&img.view).unwrap_or(texture);
+        gpu.device.create_bind_group(&gpu::BindGroupDescriptor{
+            layout:&self.bindings,label:Some("Stage textures"),
+            entries:&[
+                gpu::BindGroupEntry{binding:0,resource:gpu::BindingResource::TextureView(texture)},
+                gpu::BindGroupEntry{binding:1,resource:gpu::BindingResource::Sampler(&self.sampler)},
+                gpu::BindGroupEntry{binding:2,resource:uniform.as_entire_binding()},
+                gpu::BindGroupEntry{binding:3,resource:gpu::BindingResource::TextureView(source(0))},
+                gpu::BindGroupEntry{binding:4,resource:gpu::BindingResource::TextureView(source(1))},
+            ],
+        })
+    }
+
+    pub(crate) fn draw(&mut self, gpu:&mut Renderer, r:Rect, size:(u32,u32),
+        poses:&mut [Pose], camera:&Camera, wire:WireView, options:View<'_>,
+        external:Option<(&mut Display,Rect,(u32,u32))>) -> Result<bool> {
+        let timed=gpu.timing.is_some();
+        let stamp=||timed.then(Instant::now);
+        let start=stamp();
+        let sync=options.preview_hz==crate::edit::MONITOR_SYNC;
+        let mode=if sync {gpu::PresentMode::Fifo}else{gpu::PresentMode::AutoVsync};
+        #[cfg(windows)]
+        let mode=if sync && external.is_none() && self.refresh.select(gpu) {gpu::PresentMode::Mailbox}else{mode};
+        let Some(frame)=self.acquire(&gpu.device,r,mode)? else {return Ok(false)};
+        let srgb=self.config.format.is_srgb();
+        let second=if let Some((output,area,dims))=external{
+            output.acquire(&gpu.device,area,mode)?.map(|swap|(output,area,dims,swap))
+        }else{None};
+        let scene_start=stamp();
+        let feed=second.as_ref().map(|(_,area,size,_)|(*area,*size))
+            .or_else(||r.monitor.map(|[x,y,w,h]|(Rect{x,y,w,h,..r},(w,h))));
+        let mut graph=graph::Graph::default();
+        // The output monitor must see all visible actors, including those
+        // temporarily hidden in the work view. Its pose buffers seed both passes.
+        let feed_group=if let (Some((target,(w,h))),Some(lens))=(feed,options.monitor){
+            std::mem::swap(&mut gpu.output,&mut gpu.monitor_output);
+            let transparent=gpu.style.transparent;
+            gpu.style.transparent=options.job.use_plate;
+            gpu.post.set_view(options.job,&self.images,(w,h),[1.,1.],true);
+            let result=gpu.submit_pass(poses,&lens,(w,h),1,true,WireView::default(),false,super::Destination::Preview,&mut graph);
+            std::mem::swap(&mut gpu.output,&mut gpu.monitor_output);
+            gpu.style.transparent=transparent;
+            let submitted=result?;
+            let output=second.as_ref().map(|s|&*s.0).unwrap_or(self);
+            let params=SurfaceInfo::new(&lens,&options,target,(w,h),true,submitted.fix_alpha,output.config.format.is_srgb());
+            let source=&gpu.monitor_output.as_ref().context("カメラ小窓を描画できません")?.target.resolved_view;
+            Some((target,output.bind(gpu,source,params,&output.monitor_frame,&options,(w,h),&self.images)))
+        }else{
+            gpu.release_monitor();
+            None
+        };
+        if !options.hidden.is_empty()||options.fade.is_some(){graph.invalidate_visibility();}
+        if let Some((i,alpha))=options.fade && let Some(pose)=poses.get_mut(i){
+            pose.opacity*=alpha;
+            if feed_group.is_some(){gpu.update_work_alpha(i,pose)?;}
+        }
+        for &i in options.hidden{poses[i].opacity=0.;}
+        // The background, floor, plates, framing and masks are all drawn by
+        // this compositor. Without geometry a full-size transparent scene
+        // (including MSAA, depth and shadow buffers) would add no pixels.
+        gpu.post.set_view(options.job,&self.images,size,[options.gate[0]/size.0 as f32,options.gate[1]/size.1 as f32],false);
+        let (source,fix_alpha)=if poses.is_empty() && gpu.meshes.is_empty()
+            && gpu.style.transparent && feed_group.is_none() && !gpu.post.needs_view() {
+            gpu.output=None;
+            let clear=self.blank.get_or_insert_with(||{
+                let t=texture(&gpu.device,"Empty viewport",
+                    gpu::Extent3d{width:1,height:1,depth_or_array_layers:1},
+                    COLOR,1,gpu::TextureUsages::TEXTURE_BINDING|gpu::TextureUsages::COPY_DST);
+                gpu.queue.write_texture(t.as_image_copy(),&[0;4],
+                    gpu::TexelCopyBufferLayout::default(),t.size());
+                t.create_view(&Default::default())
+            });
+            (clear.clone(),false)
+        }else{
+            let pass=gpu.submit_pass(poses,camera,size,1,feed_group.is_none(),wire,false,super::Destination::Preview,&mut graph)?;
+            (gpu.output.as_ref().context("描画先がありません")?.target.resolved_view.clone(),pass.fix_alpha)
+        };
+        let params=SurfaceInfo::new(camera,&options,r,size,false,fix_alpha,srgb);
+        let group=self.bind(gpu,&source,params,&self.frame,&options,size,&self.images);
+        let mut enc=gpu.device.create_command_encoder(&gpu::CommandEncoderDescriptor{label:Some("Composite")});
+        let scene_done=stamp();
+        let view=frame.texture.create_view(&Default::default());
+        {
+            let mut pass=enc.begin_render_pass(&gpu::RenderPassDescriptor {
+                label:Some("Viewport"),color_attachments:&[Some(gpu::RenderPassColorAttachment{
+                    view:&view,resolve_target:None,
+                    ops:gpu::Operations{load:gpu::LoadOp::Clear(gpu::Color::BLACK),store:gpu::StoreOp::Store}
+                })],depth_stencil_attachment:None,timestamp_writes:None,occlusion_query_set:None,
+            });
+            pass.set_pipeline(&self.pipeline);
+            pass.set_viewport(r.x as f32,r.y as f32,r.w as f32,r.h as f32,0.,1.);
+            pass.set_bind_group(0,&group,&[]);
+            pass.draw(0..3,0..1);
+            if second.is_none() && let Some((Rect{x,y,w,h,..},group))=&feed_group{
+                pass.set_viewport(*x as f32,*y as f32,*w as f32,*h as f32,0.,1.);
+                pass.set_bind_group(0,group,&[]);
+                pass.draw(0..3,0..1);
+            }
+        }
+        if let Some((output,area,_,swap))=&second && let Some((_,group))=&feed_group{
+            let view=swap.texture.create_view(&Default::default());
+            let mut pass=enc.begin_render_pass(&gpu::RenderPassDescriptor{
+                label:Some("Output monitor"),color_attachments:&[Some(gpu::RenderPassColorAttachment{
+                    view:&view,resolve_target:None,
+                    ops:gpu::Operations{load:gpu::LoadOp::Clear(gpu::Color::BLACK),store:gpu::StoreOp::Store}
+                })],depth_stencil_attachment:None,timestamp_writes:None,occlusion_query_set:None,
+            });
+            pass.set_pipeline(&output.pipeline);
+            pass.set_viewport(area.x as f32,area.y as f32,area.w as f32,area.h as f32,0.,1.);
+            pass.set_bind_group(0,group,&[]);
+            pass.draw(0..3,0..1);
+        }
+        let encoded=stamp();
+        gpu.queue.submit([enc.finish()]);
+        let submitted=stamp();
+        #[cfg(windows)]
+        self.refresh.pace(mode==gpu::PresentMode::Mailbox && options.playing);
+        let synced=stamp();
+        frame.present();
+        if let Some((_,_,_,swap))=second{
+            swap.present();
+            gpu.graph_counts.composites+=1;
+        }
+        gpu.graph_counts.frames+=1;
+        gpu.graph_counts.composites+=1;
+        self.frames+=1;
+        self.latest_submit=Some(Instant::now());
+        self.pacing=start.and_then(|start|{
+            let ms=|a:Instant,b:Instant|b.duration_since(a).as_secs_f64()*1e3;
+            Some((start,[
+                ms(start,scene_start?),ms(scene_start?,scene_done?),
+                ms(scene_done?,encoded?),ms(encoded?,submitted?),
+                ms(submitted?,synced?),ms(synced?,self.latest_submit?),
+            ]))
+        });
+        Ok(true)
+    }
+}

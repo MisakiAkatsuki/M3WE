@@ -1,0 +1,66 @@
+.gutter{position:relative;--ruler-width:48px}
+/* Rows share the key grid's baseline without contributing to their height. */
+.gutter .track-row::after,.tree .actor-row::after{
+  content:"";position:absolute;bottom:0;left:0;right:0;height:1px;background:var(--row-rule);pointer-events:none
+}
+.gutter .graph-channels>button,.tree :is(.track-list,.scene-wrap)>button.scene-row{border-bottom-color:var(--row-rule)}
+.tree .actor-row{position:relative}
+.tree .actor-row::after{left:4px;right:4px}
+
+/* The work area stays inside the ruler. The canvas owns pointer capture. */
+.work-area{position:absolute;inset-inline:0;background:var(--base);pointer-events:none;overflow:hidden}
+.work-area>span{position:absolute;inset-block:1px;background:var(--range-bar)}
+.work-area>i{position:absolute;inset-block:0;display:grid;place-items:center;background:var(--accent)}
+.work-area>.in-grip{border-radius:2px 0 0 2px}
+.work-area>.out-grip{border-radius:0 2px 2px 0}
+.work-area>i::after{content:"";height:6px;width:2px;border-inline:1px solid var(--base)}
+.keys canvas[data-area=range]+.work-area:not([data-drag])>span,
+.work-area[data-drag=range]>span{background:color-mix(in srgb,var(--range-bar),var(--accent) 52%)}
+.keys canvas[data-area=start]+.work-area:not([data-drag])>.in-grip,
+.keys canvas[data-area=end]+.work-area:not([data-drag])>.out-grip,
+.work-area[data-drag=start]>.in-grip,.work-area[data-drag=end]>.out-grip{background:var(--text)}
+.keys canvas[data-area=range]:active{cursor:grabbing!important}
+.graph-channels{position:relative;overflow-y:auto;overscroll-behavior:contain;min-height:0}
+.gutter>.graph-channels{position:absolute;inset:34px var(--ruler-width) 0 0}
+.gutter>.value-ruler{position:absolute;right:0;width:var(--ruler-width);background:var(--track);border-left:1px solid var(--line);pointer-events:none}
+.graph-channels button{font-variant-numeric:tabular-nums}
+.graph-channels .swatch{flex:none}
+.gutter .track-row{display:flex;align-items:center;min-width:0;position:relative;height:22px}
+.gutter .track-row[aria-current=true]{background:var(--chosen);color:var(--chosen-text)}
+.gutter .track-row:hover{background:var(--hover)}
+.gutter .track-row>button{min-width:0;color:inherit}
+.gutter .track-row>button:not(.icon){flex:1;padding-right:4px}
+.gutter .track-row>button.icon{width:23px;justify-content:center;padding:0;border-radius:3px;flex:none}
+.gutter .track-row .icon+button:not(.icon){padding-left:0}
+.gutter .track-row>.icon.reveal-graph{visibility:hidden}
+.gutter .track-row:is(:hover,:focus-within,[aria-current=true])>.icon.reveal-graph{visibility:visible}
+.gutter .track-row:is(:hover,:focus-within,[aria-current=true]) button svg{color:currentColor}
+.gutter .track-row.child{padding-left:20px}
+.gutter .track-row.child.front{color:var(--accent)}
+.gutter .track-row.child.base:not([aria-current=true]){color:var(--soft)}
+.inline-axes{position:absolute;left:0;right:var(--ruler-width);bottom:0;border-top:1px solid var(--line);display:flex;flex-direction:column;overflow:hidden;background:var(--panel)}
+.inline-axes .strip{flex:none;padding:0 5px 0 10px;gap:3px;height:25px;background:var(--layer)}
+.inline-axes .strip button.icon{width:21px;justify-content:center;padding:0}
+.tl-tools input.clip-name{width:150px;padding:0 6px;height:23px}
+.tl-tools>.number{width:54px}
+.tl-tools>.text{max-width:152px}
+.graph-hud{max-width:calc(100% - 48px);white-space:nowrap;overflow:hidden;position:absolute;left:42px;bottom:8px;height:24px;padding-inline:8px;border-radius:3px;background:color-mix(in srgb,var(--panel) 90%,transparent);display:flex;align-items:center;gap:6px;font-size:11px;pointer-events:none}
+.graph-hud span{color:var(--hot);font-variant-numeric:tabular-nums}
+/* Keep the timeline controls in place across track and draft changes. */
+.tl-group{display:flex;align-items:center;gap:var(--gap);flex:none}
+.tl-group+.tl-group::before,.timeline-range::before{content:"";height:16px;width:1px;background:var(--line);margin:0 5px}
+.record-now{min-width:80px;padding-inline:6px;font-variant-numeric:tabular-nums}
+.record-group .record-options{width:28px;gap:1px;padding:0;font-variant-numeric:tabular-nums}
+.record-group .record-options:disabled{cursor:default}
+button.icon.locate-frame{position:absolute;z-index:4;top:0;width:18px;height:18px;background:var(--hot);color:var(--desk);border-radius:3px}
+button.icon.locate-frame:hover:enabled{background:var(--hot);outline:1px solid var(--text)}
+.locate-frame.left{left:0}
+.locate-frame.right{right:0}
+.empty-clips{position:absolute;top:calc(50% + 13px);left:50%;transform:translate(-50%,-50%);max-width:100%;width:max-content;
+  display:flex;flex-direction:column;justify-content:center;align-items:center;gap:6px;pointer-events:none;
+  padding:8px 12px;border-radius:var(--radius);background:var(--track);text-align:center}
+.empty-clips>span{color:var(--soft)}
+.empty-clips>div{display:flex;gap:8px;margin-top:4px}
+.empty-clips button{pointer-events:auto}
+@container (height < 154px){.empty-clips>span,.empty-clips>strong{display:none}}
+.pending-count{color:var(--hot);white-space:nowrap}

@@ -1,0 +1,92 @@
+/* Keep every split on the same four-pixel rule. The named container measures
+   available panel space, including windows on a second or rotated display. */
+main{grid-template-rows:32px minmax(0,1fr) 22px}
+main.fallback{grid-template-rows:30px 32px minmax(0,1fr) 22px}
+.quick-actions{display:flex;align-items:center;gap:2px;flex-shrink:0}
+@media(max-width:1024px){.tabs{gap:2px}.quick-actions{gap:0}}
+.desk-grid{position:relative;min-width:0;min-height:0;overflow:hidden}
+.dock-cell{position:relative;container:dock / size;display:grid;grid-template:100% / 100%;overflow:hidden}
+.dock-hint:not([hidden]){z-index:32;position:absolute;pointer-events:none;
+  display:grid;place-items:center;background:color-mix(in srgb,var(--chosen) 82%,transparent);
+  color:var(--chosen-text);border:2px solid var(--accent);font-weight:600}
+.solo-desk{display:grid;height:100%;grid-template-rows:32px minmax(0,1fr)}
+.panel-bar{background:var(--base);gap:8px}
+.panel-bar>span.text{flex:1;min-width:0;color:var(--soft)}
+.panel-bar>button{flex:none}
+@media(max-width:380px){
+  .panel-bar .return-panel{width:var(--row);padding:0}
+  .panel-bar .return-panel>span{display:none}
+}
+.tabs .focus-panel{max-width:148px;overflow:hidden;color:var(--soft);text-overflow:ellipsis}
+.splitter{position:relative;z-index:2}
+.splitter:focus-visible{outline:none;background:var(--accent)}
+.splitter::before{content:"";position:absolute;inset:0 -2px}
+.splitter.horizontal::before{inset:-2px 0}
+.dock-cell :is(.heading,.media-head){padding-inline-start:0;gap:4px}
+.command-strip,.command-area{display:flex;align-items:center;min-width:0;background:var(--panel)}
+.command-area{flex:1;height:100%}
+.command-window{flex:1;overflow-x:auto;overflow-y:hidden;scrollbar-width:none;height:100%}
+.command-window>.strip{width:max-content;min-width:100%;height:100%;overflow:visible}
+.command-strip:has(>button.grip) .command-window>.strip{padding-inline-start:4px;gap:4px}
+.command-area>button.icon{color:var(--soft)}
+.command-area>button.icon:disabled{color:var(--faint)}
+.command-strip:has(.comp-toolbar){border-bottom:1px solid var(--edge)}
+button.grip,.drag-mark{position:sticky;left:0;top:0;z-index:1;display:inline-flex;align-items:center;flex:none;min-width:20px;width:20px;height:100%;max-height:32px;margin:0;justify-content:center;padding:0;
+  color:var(--faint);background:transparent;cursor:grab;touch-action:none;border-radius:var(--radius)}
+:where(.heading,.command-strip,.media-head,.comp-layers-bar,.comp-selection,.comp-fx-bar,.workflow-title)>button.grip{background:inherit}
+button.grip:hover,button.grip[aria-expanded=true],.drag-mark:hover{background:var(--hover);color:var(--text)}
+button.grip:active,.drag-mark:active{cursor:grabbing}
+.edge-drag-label{position:fixed;z-index:120;pointer-events:none;color:var(--chosen-text);background:var(--chosen);padding:4px 8px;border-radius:var(--radius);white-space:nowrap}
+.timeline .mode{padding:0;gap:0}
+.timeline .mode nav{display:flex;flex-direction:inherit;min-height:0;min-width:0;overflow:auto;scrollbar-width:none;gap:2px;padding:0 0 4px 4px}
+.timeline .mode nav button{flex:none}
+.dock-cell .mode .grip{width:20px;height:32px;align-self:flex-start}
+.dock-cell .heading .switch{flex-shrink:0}
+.dock-cell .inspector-head>.switch{flex:1 1 0;width:auto;min-width:0;overflow:auto;scrollbar-width:none}
+.dock-cell .inspector-head>.switch>button{flex:1 0 auto;padding-inline:3px;min-width:max-content}
+@container dock (max-width:248px){
+  .dock-cell .inspector-head{height:auto;padding-block:4px}
+  .dock-cell .inspector-head>button.grip{align-self:start;height:32px;margin-top:-4px}
+  .dock-cell .inspector-head>.switch{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+.inspector-head,.transport{overflow:auto;scrollbar-width:none}
+.inspector-head .faint{flex:none}
+@container dock (max-width:318px){
+  .inspector-head>.faint{display:none}
+  .inspector-head .switch>button{padding-inline:5px}
+}
+@container dock (orientation:portrait){
+  .timeline{flex-direction:column}
+  .timeline .mode{flex-direction:row;width:100%;height:32px;align-items:center;gap:4px}
+  .timeline .mode nav{padding:4px 4px 0 0}
+  .timeline .mode button[role=tab]{height:28px;border-radius:var(--radius) var(--radius) 0 0;padding-inline:8px}
+}
+@container dock (orientation:landscape) and (min-width:545px){
+  .inspector{display:grid;grid-template-columns:100px minmax(0,1fr);grid-template-rows:minmax(0,1fr)}
+  .inspector>.inspector-head{flex-direction:column;height:100%;padding:0;gap:0;background:var(--base)}
+  .inspector-head .switch{display:flex;flex-direction:column;align-self:stretch;gap:2px;background:transparent}
+  .dock-cell .inspector-head>.switch{flex:1 1 auto;width:100%;padding:0 0 4px 4px;min-height:0}
+  .dock-cell .inspector-head>.switch>button{flex:none;padding-inline:9px}
+  .inspector-head .switch button{background:transparent;height:30px;justify-content:start;padding-inline:9px;border-radius:4px 0 0 4px}
+  .inspector-head .switch button:hover{background:var(--hover)}
+  .inspector-head .switch button[aria-pressed=true]{background:var(--panel);color:var(--accent);font-weight:600}
+  .dock-cell .inspector-head button.grip{width:20px;height:32px;align-self:flex-start}
+}
+@container dock (max-width:610px){
+  .viewer .transport{display:flex;overflow:auto}
+  .viewer .transport>*{flex-shrink:0}
+  .stage .start{max-width:calc(100% - 16px);display:flex;flex-wrap:wrap;justify-content:center}
+  .tl-main{min-width:350px}
+  .timeline{overflow:auto}
+}
+
+.layout-map{height:162px;min-height:100px;position:relative;background:var(--base);border-radius:var(--radius);overflow:hidden}
+.layout-map>span{position:absolute;display:grid;place-items:center;grid-template-columns:minmax(0,1fr);padding:3px;
+  background:var(--layer);border:1px solid var(--base);font-size:13px}
+.layout-map>span[data-primary=true]{background:var(--chosen);color:var(--chosen-text)}
+.layout-map small{max-width:100%}
+.layout-list{display:flex;flex-direction:column;background:var(--base);padding:3px;overflow:auto;max-height:144px;min-height:34px;border-radius:var(--radius)}
+.layout-list button{flex:none;justify-content:space-between;height:28px}
+.layout-list button:not([aria-pressed=true]):not(:hover){background:transparent}
+.layout-list small{color:var(--soft);font-size:11px}
+.layout-name input{flex:1;min-width:0}

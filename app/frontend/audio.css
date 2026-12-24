@@ -1,0 +1,14 @@
+.sound-track{display:grid;grid-template-columns:min(232px,21vw) 1fr;background:var(--base);border-top:1px solid var(--edge);--wave:#77cba8}
+[data-theme=light] .sound-track{--wave:#197856}
+.sound-row{height:25px;display:flex;align-items:center;padding-inline:5px;gap:1px;border-right:1px solid var(--edge)}
+.sound-track.loaded .sound-row{height:32px}
+.sound-row .source{padding-inline:5px;flex:1;justify-content:start;gap:6px;background:transparent}
+.sound-row .source svg{color:var(--wave)}
+.wave{position:relative;overflow:hidden;color:var(--soft);font-size:11px}
+.wave canvas{position:absolute;inset:0;width:100%;height:100%;cursor:grab;touch-action:none}
+.wave canvas:active{cursor:grabbing}
+.wave .faint{line-height:24px;margin-left:14px}
+.wave-time{position:absolute;left:0;top:0;bottom:0;width:1px;background:var(--hot);pointer-events:none}
+.wave .badge{position:absolute;left:12px;background:var(--panel);padding:2px 4px;color:var(--hot);pointer-events:none}
+.sound-controls{grid-column:1/-1;gap:7px;overflow:auto;white-space:nowrap}
+.sound-controls input[type=range]{padding:0;accent-color:var(--accent)}

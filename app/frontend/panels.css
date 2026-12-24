@@ -1,0 +1,21 @@
+.tool-panel{position:fixed;top:86px;left:calc(100vw - 350px);z-index:50;display:flex;flex-direction:column;background:var(--panel);color:var(--text);border:1px solid var(--line);border-radius:var(--surface-radius);box-shadow:0 6px 24px #0003;max-width:calc(100vw - 8px);max-height:calc(100dvh - 8px);overflow:hidden;outline:0}
+.tool-panel>header{display:flex;flex:none;gap:4px;align-items:center;height:var(--bar);background:var(--layer);padding-right:5px;cursor:move;touch-action:none;border-bottom:1px solid var(--line)}
+.tool-content{display:flex;flex-direction:column;gap:8px;min-height:0;padding:12px;overflow:auto;overscroll-behavior:contain;scrollbar-gutter:stable;overflow-anchor:none}
+.tool-content>*{flex-shrink:0}
+.tool-content .strip{gap:5px;padding:0;flex-wrap:wrap}
+.tool-panel .strip>*{min-width:0}
+.tool-panel section{border-top:1px solid var(--line);padding-top:8px;display:flex;flex-direction:column;gap:6px}
+.tool-panel .section-title{font-weight:600;font-size:12px}
+.tool-panel label{display:flex;align-items:center;gap:6px}
+.tool-panel input[type=color]{width:45px;height:24px;border-radius:4px;border:1px solid var(--line);background:var(--base)}
+.tool-panel .number{width:68px}
+.tool-panel .picker{max-height:24vh;overflow:auto;padding:4px 5px;border-radius:4px;background:var(--base);overscroll-behavior:contain}
+.tool-panel .picker label{min-height:25px;cursor:pointer;padding:0 4px}
+.tool-panel .picker label:hover{background:var(--layer)}
+.tool-panel p{margin:2px 0;color:var(--soft);line-height:1.65;white-space:pre-line;overflow-wrap:anywhere}
+.tool-panel .pair{display:grid;gap:5px 8px;grid-template-columns:1fr 1fr}
+.tool-panel .pair label{justify-content:space-between}
+.tool-panel .accent{color:var(--accent)}
+.tool-panel .path{display:block;overflow-wrap:anywhere;user-select:text;white-space:pre-wrap}
+.tool-panel pre{white-space:pre-wrap;overflow-wrap:anywhere;user-select:text;font-family:inherit;max-height:250px;overflow:auto;background:var(--base);padding:8px;border-radius:4px}
+.tool-panel header strong{font-weight:600}

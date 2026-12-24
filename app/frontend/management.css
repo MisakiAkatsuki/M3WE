@@ -1,0 +1,13 @@
+.overlay-guard{position:fixed;inset:0;z-index:60;background:#11172245}
+.assignment-cols{display:grid;grid-template-columns:1fr 1fr;gap:9px}
+.assignment-cols section{min-width:0}
+.assignment-cols .picker,.inventory.picker{display:flex;flex-direction:column;min-height:100px;max-height:33vh;gap:2px}
+.assignment-cols button,.inventory button{justify-content:start;gap:6px;width:100%;font-size:12px}
+.tool-panel .asset-comment{max-height:21vh;margin:3px 0;line-height:1.65}
+.credit-body{height:148px;min-height:76px;padding:6px 9px;resize:vertical;line-height:1.65}
+.tool-panel .caution{color:var(--hot)}
+.tool-panel .vmd-tracks{max-height:32vh;overflow:auto;display:flex;flex-direction:column;gap:2px}
+.tool-panel .vmd-tracks label{display:grid;flex:none;align-items:center;grid-template-columns:16px minmax(52px,max-content) minmax(0,1fr) auto auto;gap:8px;padding:4px 6px;cursor:pointer;border-radius:3px}
+.tool-panel .vmd-tracks label:not(.blocked):hover{background:var(--hover)}
+.tool-panel .vmd-tracks .blocked{cursor:default}
+.tool-panel .vmd-tracks small{grid-column:2/-1;color:var(--hot);white-space:normal;overflow-wrap:anywhere}

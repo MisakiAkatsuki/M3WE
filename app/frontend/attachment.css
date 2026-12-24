@@ -1,0 +1,7 @@
+.parent-controls .relation{color:var(--accent);font-size:var(--small)}
+.parent-controls label:not(.find){display:flex;align-items:center;gap:6px;min-height:20px;cursor:pointer;color:var(--soft)}
+.parent-controls select,.parent-controls .find,.parent-controls input{min-width:0}
+.parent-controls select{width:100%;padding-inline:5px}
+.parent-controls .asset-line button{flex:1}
+.parent-controls .find input{flex:1}
+.ins-content summary .tag{color:var(--accent);font-size:var(--small)}

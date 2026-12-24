@@ -1,0 +1,122 @@
+/* Project, source scene and sequence stay separate from the document tabs. */
+.project-nav,.project-pair,.project-details>div,.project-panel h3,.cut-summary,.instance-look,.instance-layer>div,.project-rename>div{
+  display:flex;align-items:center;gap:4px;min-width:0}
+.file-tabs,.workspace-actions{display:flex;gap:6px;align-items:center;height:100%}
+.tabs .file-tabs{min-width:120px;flex:1 0 min(188px,19vw);overflow:hidden}
+.file-tabs>.docs{min-width:0}
+.file-tabs>button{flex:none}
+.workspace-actions{flex:0 1 auto;gap:6px;margin-left:10px}
+.workspace-actions>.command-strip{flex:0 1 auto;min-width:84px}
+.workspace-actions :is(.command-strip,.command-area,.workspace-options){background:transparent}
+.command-window>.workspace-options{padding:0;gap:6px}
+.workspace-options>.layout-switch>svg:first-child{display:none}
+.tabs .comp-toggle.switch{flex:none;gap:2px;padding:2px;border-radius:var(--radius);background:var(--base);height:28px;border:0}
+.tabs .comp-toggle.switch button{height:24px}
+.project-nav{gap:6px;flex:none;--name-width:clamp(138px,9vw,194px)}
+.scope-current,.scope-destination{display:flex;align-items:center;flex:none}
+.scope-current{width:calc(126px + var(--name-width));height:var(--row);background:var(--chosen);color:var(--chosen-text);border-radius:var(--radius)}
+.scope-current .scope-title{padding-inline:8px}
+.scope-current .scope-name{flex:1;min-width:0;padding:0 6px 0 0;background:transparent;color:inherit}
+.scope-current .scope-name:is(:hover,[aria-expanded=true]){background:color-mix(in srgb,var(--chosen-text) 10%,var(--chosen))}
+.scope-destination{width:144px;gap:1px;background:var(--line);border-radius:var(--radius)}
+.scope-destination button.scope-go{flex:1;min-width:0;font-weight:500;gap:6px}
+.scope-go>.text{display:none;color:var(--soft);font-weight:400;text-align:left}
+.scope-destination .scope-go:not(:only-child){border-radius:var(--radius) 0 0 var(--radius)}
+.scope-destination button.scope-options.drop{width:var(--row);padding:0;border-radius:0 var(--radius) var(--radius) 0;background:var(--layer)}
+.scope-destination button.scope-options.drop:is(:hover,[aria-expanded=true]){background:var(--hover)}
+@media(min-width:1560px){
+  .scope-destination{width:clamp(216px,13vw,272px)}
+  .scope-go>.text{display:block;flex:1}
+}
+.preview-source{max-width:min(31cqw,360px)}
+.scope-name .text,.project-row .text,.project-occurrence .text,.cut-summary .text,.instance-layer .text{flex:1;min-width:0;text-align:start}
+.project-rename{width:min(336px,94vw);padding:16px;background:var(--panel);color:var(--text);border:1px solid var(--line);border-radius:var(--surface-radius);margin:auto}
+.project-rename::backdrop{background:#0005}
+.project-rename label{display:grid;gap:8px;font-weight:600}
+.project-rename input{width:100%;font-weight:400}
+.project-rename>div{justify-content:end;gap:8px;margin-top:16px}
+.project-rename>div button{min-width:72px}
+.project-rename p{padding-top:6px;color:var(--danger)}
+.project-panel{display:flex;flex-direction:column;min-width:0;min-height:0;background:var(--panel)}
+.project-panel>.heading{padding-right:6px}
+.project-list,.cut-properties{flex:1;min-height:0;overflow:auto;padding-bottom:12px}
+.project-list h3,.cut-properties h3{margin:0;min-height:30px;padding:3px 8px;font-weight:600;font-size:12px;gap:6px;background:var(--layer);border-block:1px solid var(--edge)}
+.project-list h3:first-child{border-top:none}
+.project-list h3>span:not(.spring){color:var(--soft);font-weight:400}
+.project-row{margin:0 4px;display:flex;align-items:center;border-bottom:1px solid var(--row-rule);padding-block:2px}
+.project-list .usage-header,.project-row .usage{width:52px;text-align:center;flex:none}
+.project-list .usage-header{margin-inline-end:20px}
+.project-row>button:last-child{width:24px;padding:0}
+.project-row>button:first-child,.project-list button.project-occurrence{min-width:0;height:28px;gap:6px;justify-content:flex-start}
+.project-row>button:first-child{flex:1;touch-action:none;cursor:grab;padding-inline-end:0}
+.project-row>button:first-child:active{cursor:grabbing}
+.project-row>button:first-child:not(:hover):not([aria-current=true]),.project-list button.project-occurrence:not(:hover):not([aria-current=true]){background:transparent}
+.project-row .usage,.project-details>span,.cut-summary .project-pair span,.project-note{color:var(--soft)}
+.project-row [aria-current=true] .usage{color:inherit}
+.project-details,.cut-summary{padding:8px;display:flex;flex-flow:column;align-items:stretch;gap:4px}
+.project-details .text{min-width:0}
+.project-pair{gap:6px;margin-block:4px}
+.project-pair>button{min-width:0;flex:1;padding-inline:4px;overflow:hidden}
+.cut-summary .project-pair{margin:0;justify-content:space-between;flex-wrap:wrap}
+.cut-summary .project-pair>button{flex:none;padding-inline:7px}
+.project-list button.project-occurrence{margin:2px 4px;width:calc(100% - 8px)}
+.project-note{font-size:12px;line-height:1.6;padding:8px 10px;overflow-wrap:anywhere;white-space:normal}
+.cut-fields,.instance-layer{display:grid;gap:4px;padding:8px}
+.cut-fields label,.instance-layer label{display:grid;align-items:center;grid-template-columns:minmax(0,1fr) minmax(56px,35%) 12px;gap:6px;min-height:24px}
+.cut-fields input,.instance-layer input{min-width:0;width:100%}
+.cut-properties>.project-pair{padding:0 8px 8px;margin-top:0}
+.instance-look{justify-content:space-between;gap:8px;padding:8px}
+.instance-look .drop{min-width:0;justify-content:space-between;flex:0 1 65%}
+.instance-layer{border-top:1px solid var(--edge);padding:6px 8px}
+.instance-layer>div .number{width:44px}
+.instance-layer details>summary{padding-block:4px;cursor:pointer;color:var(--soft)}
+.instance-layer summary:hover{color:var(--text)}
+.instance-layer details[open]{display:grid;gap:4px}
+@container dock (max-width:244px){
+  .project-panel .project-pair{flex-direction:column;align-items:stretch}
+  .project-panel .project-pair>button{flex:none}
+  .instance-look{align-items:stretch;flex-direction:column}
+  .instance-look .drop{flex:none}
+}
+.assembly-row{position:absolute;inset:0;overflow:hidden;pointer-events:auto;touch-action:none}
+.assembly-row>.project-note{display:block;line-height:16px}
+.assembly-cut{position:absolute;top:2px;bottom:3px;display:flex;overflow:hidden;isolation:isolate}
+.assembly-cut .assembly-main{flex:1;min-width:0;height:100%;padding:0 6px;overflow:hidden;justify-content:flex-start;
+  background:color-mix(in srgb,var(--tint) 23%,var(--layer));border:1px solid color-mix(in srgb,var(--tint) 55%,var(--layer));
+  color:var(--text);border-radius:var(--radius);cursor:grab}
+.assembly-cut .assembly-main:hover{background:color-mix(in srgb,var(--tint) 34%,var(--layer))}
+.assembly-cut .assembly-main:active{cursor:grabbing}
+.assembly-cut[data-selected=true] .assembly-main{border-color:var(--hot)}
+.assembly-main>span{display:flex;align-items:center;gap:10px;min-width:0;overflow:hidden}
+.assembly-main strong{min-width:0;font-weight:500}
+.assembly-main>span>span{font-variant-numeric:tabular-nums;font-size:11px;color:var(--soft);flex:none}
+.assembly-cut button.assembly-edge,.assembly-cut button.assembly-join{position:absolute;top:0;bottom:0;height:auto;cursor:ew-resize;padding:0;min-width:0;
+  border-radius:0;overflow:hidden;display:grid;place-items:center}
+.assembly-cut button.assembly-edge{width:8px;background:transparent}
+.assembly-edge.first,.assembly-join{left:0}
+.assembly-edge.last{right:0}
+.assembly-cut:hover .assembly-edge::after,.assembly-cut[data-selected=true] .assembly-edge::after{content:'';width:2px;height:12px;background:var(--soft);border-radius:1px}
+.assembly-cut button.assembly-edge:hover::after{background:var(--hot)}
+.assembly-cut .assembly-join{background:color-mix(in srgb,var(--tint) 42%,var(--layer));color:var(--text)}
+.assembly-cut .assembly-join:hover{background:var(--chosen);color:var(--chosen-text)}
+.assembly-ghost{position:fixed;max-width:156px;pointer-events:none;z-index:90;background:var(--chosen);color:var(--chosen-text);border-radius:var(--radius);
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding:6px 10px;border:1px solid var(--accent)}
+.assembly-row[data-drop=true]::after,.assembly-marker{content:'';pointer-events:none;position:absolute;inset-block:0;width:2px;background:var(--hot);left:var(--insert)}
+.assembly-marker span{position:absolute;top:4px;background:var(--field);padding:2px 5px;max-width:128px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+@media(max-width:1240px){
+  .workspace-actions,.command-window>.workspace-options{gap:3px;margin-left:0}
+  .workspace-actions .divide{margin:0 2px}
+  .project-nav{--name-width:90px;gap:4px}
+  .workspace-options>.layout-switch>svg:first-child{display:block}
+  .workspace-options>:is(.theme-switch,.layout-switch,.restore-panel){width:var(--row);padding:0}
+  .workspace-options>:is(.theme-switch,.layout-switch,.restore-panel)>span,
+  .workspace-options>:is(.theme-switch,.layout-switch)>svg:last-child{display:none}
+}
+@media(max-width:1110px){
+  .tabs .file-tabs{flex-basis:146px}
+  .file-tabs .tab{max-width:100%}
+  .file-tabs .tab>button:first-child{min-width:0}
+  .project-nav{--name-width:66px;gap:4px}
+  .tabs .workspace-actions button.render-launch{width:var(--row);padding:0}
+  .workspace-actions .render-launch>span{display:none}
+}

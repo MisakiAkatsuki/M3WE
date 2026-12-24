@@ -1,0 +1,179 @@
+import {navigation} from './store'
+import {useState,useMemo,useEffect,useRef} from 'react'
+import {Grip} from './Dock'
+import {pane,clock,t,send,equal} from './store'
+import type {Workspace} from './store'
+import {SearchBox,Btn,NumberBox,Icon,Menu,Switch,divider} from './widgets'
+import type {SymbolName} from './widgets'
+import {RigDetails,createItems} from './Rig'
+import {Parent} from './Attachment'
+import {EasePanel,easeOpen} from './Curves'
+import {BoneControls,editValue,pose} from './Handles'
+import {ObjectPanel,Models,objectPanel,addAssetItems} from './Objects'
+import {Physics,Compass,physicsSection} from './Physics'
+import {RecordButton} from './SceneTracks'
+export function Scene({s}:{s:Workspace}){
+  const [q,search]=useState('')
+  const [filter,set]=useState('all')
+  const {labels,index}=s.display
+  const display=(i:number,select=false)=>send('displayFrame',{index:i,actor:s.actor,select},s.tab)
+  const chooseFrame=(i:number)=>{
+    if(i!==index)void display(i)
+    search('');set('all')
+    if(part.current)part.current.scrollTop=0
+  }
+  const memberCount=s.display.rows.filter(i=>s.treeRows[i]?.kind==='bone').length
+  useEffect(()=>{search('');set('all')},[s.tab,s.actor,index])
+  const [expanded,toggle]=useState(true)
+  const [modelOpen,toggleModels]=useState(true)
+  const part=useRef<HTMLDivElement>(null)
+  const rows=useMemo(()=>{
+    const normal=(v:string)=>v.normalize('NFKC').toLocaleLowerCase()
+    const text=normal(q.trim())
+    const list=index?s.display.rows.map(i=>s.treeRows[i]).filter(Boolean):s.treeRows.slice(3)
+    return list.filter(r=>(filter==='all'||filter===r.kind||filter==='keyed'&&r.frames.length>0)
+      &&(!text||normal(r.name).includes(text)||typeof r.target==='object'&&
+        normal('Bone' in r.target?r.target.Bone[1]:'Face' in r.target?r.target.Face[1]:'').includes(text)))
+  },[filter,q,s.treeRows,s.display,index])
+  const selected=JSON.stringify(s.target)
+  useEffect(()=>{part.current?.querySelector('[aria-current="true"]')?.scrollIntoView({block:'nearest'})},[selected,filter,expanded])
+  const intent=navigation.use()
+  const lastIntent=useRef(intent)
+  const searchBox=useRef<HTMLInputElement>(null)
+  useEffect(()=>{
+    if(!intent||intent===lastIntent.current)return
+    lastIntent.current=intent
+    if(intent.action!=='find')return
+    toggle(true)
+    if(!s.dialogue){
+      if(index)chooseFrame(0)
+      else set('all')
+    }
+    requestAnimationFrame(()=>{searchBox.current?.focus();searchBox.current?.select()})
+  },[intent])
+  const render=(row:Workspace['treeRows'][number],n:number)=>{
+    const active=!s.events.active&&equal(row.target,s.target)
+    const bone=typeof row.target==='object'&&'Bone' in row.target?row.target.Bone[1]:null
+    return <button key={n} className={'scene-row '+row.kind} aria-current={active}
+      data-included={bone&&s.handles.picked.includes(bone)||undefined}
+      title={row.name} onClick={e=>{
+        if(bone&&!s.dialogue&&(e.shiftKey||e.ctrlKey)){
+          const list=rows.filter(row=>row.kind==='bone'),a=list.findIndex(r=>equal(r.target,s.target)),b=list.indexOf(row)
+          const names=e.shiftKey&&a>=0&&b>=0?list.slice(Math.min(a,b),Math.max(a,b)+1).flatMap(r=>typeof r.target==='object'&&'Bone' in r.target?[r.target.Bone[1]]:[]):[bone]
+          void pose('pick',{actor:s.actor,names,extend:e.shiftKey,toggle:e.ctrlKey})
+        }else void send('choose',{target:row.target})
+      }}>
+      <Icon name={row.kind} size={15}/><span className="text">{row.name}</span>
+      {row.frames.length>0&&<span className="count" title={t('キー数','Keys')}>{row.frames.length}</span>}
+    </button>
+  }
+  // All model rows may stay mounted for scrolling and keyboard search.
+  // Selection on a frame, without a track change, leaves their DOM intact.
+  const entries=useMemo(()=>rows.map(render),[rows,s.actor,s.target,!!s.events.active,s.handles.picked,!!s.dialogue,s.english])
+  return <section className="tree panel">
+    <header className="heading"><Grip panel="scene"/>{t('シーン','Scene')}<span className="spring"/>
+      <Menu className="scene-create" icon="plus" tip={t('シーンに追加','Add to scene')} items={[
+        ...addAssetItems(),{label:t('モーションを読み込む…','Import motion…'),icon:'clip',shortcut:'Ctrl+I',run:()=>send('pickMotion')},
+        '',...createItems(s)
+      ]}>{t('追加','Add')}</Menu>
+      <Btn tip={t('ファイルを開く  Ctrl＋O','Open file  Ctrl+O')} icon="open" onClick={()=>send('open')}/>
+    </header>
+    <div className="scene-wrap">
+      {s.treeRows.slice(0,3).map(render)}
+      <div className="models-heading">
+        <button className="subhead" aria-expanded={modelOpen} title={t('モデルとアクセサリ','Models & accessories')} onClick={()=>toggleModels(!modelOpen)}>
+          <Icon name={modelOpen?'down':'right'} size={13}/><span className="text">{t('モデルとアクセサリ','Models & accessories')}</span>
+          <span className="count">{s.actors.length}</span>
+        </button>
+        <Btn tip={t('モデルを追加…','Add model…')} icon="plus" className="add-model" size={13} onClick={()=>send('openModels')}><span>{t('モデル','Model')}</span></Btn>
+      </div>
+      {modelOpen&&<Models s={s}/>}
+    </div>
+    {s.actors[s.actor]&&<>
+      <button className="subhead" title={s.actors[s.actor].name} onClick={()=>toggle(!expanded)}>
+        <Icon name={expanded?'down':'right'} size={13}/><span className="text">{s.actors[s.actor].name}</span><span className="count">{rows.length}</span></button>
+      {expanded&&<>
+        <div className="tree-filter">
+          {labels.length>0&&!s.dialogue&&<div className="display-frame">
+            <Menu tip={index?labels[index-1]||'#'+index:t('すべての表示枠','All display frames')} items={[
+              {label:t('すべての表示枠','All display frames'),checked:!index,run:()=>chooseFrame(0)},'',
+              ...labels.map((label,i)=>({label:label||'#'+(i+1),checked:index===i+1,run:()=>chooseFrame(i+1)}))
+            ]}><span className="text">{index?labels[index-1]||'#'+index:t('表示枠・すべて','All display frames')}</span></Menu>
+            <Btn tip={t('前の表示枠','Previous display frame')} icon="left" onClick={()=>chooseFrame(index?index-1:labels.length)}/>
+            <Btn tip={t('次の表示枠','Next display frame')} icon="right" onClick={()=>chooseFrame((index+1)%(labels.length+1))}/>
+            <Btn disabled={!memberCount} tip={t('枠内の全ボーンを選択','Select all bones in this display frame')+'  ·  '+memberCount}
+              onClick={()=>display(index,true)}>{t('枠内選択','Select')}</Btn>
+          </div>}
+          <SearchBox field={searchBox} label={t('ボーン・モーフを検索','Find a bone or morph')} value={q} change={search}
+            onEnter={rows[0]?()=>void send('choose',{target:rows[0].target}):undefined}/>
+          <Switch options={[[ 'all',t('すべて','All')],['bone',t('ボーン','Bones')],['morph',t('モーフ','Morphs')],['keyed',t('キーあり','Keyed')]]} value={filter} change={set}/>
+        </div>
+        <div className="track-list" ref={part}>{entries}{!rows.length&&<p className="empty">{t('該当する項目なし','No matches')}</p>}</div>
+      </>}
+    </>}
+  </section>
+}
+
+export function Inspector({s}:{s:Workspace}){
+  const tick=clock.use()
+  const [byteColor,displayBytes]=useState(false)
+  const curves=easeOpen.use()
+  const modelOpen=objectPanel.use()
+  useEffect(()=>{if(curves)objectPanel.set(false)},[curves])
+  const physics=physicsSection.use()
+  useEffect(()=>{if(physics){objectPanel.set(false);easeOpen.set(false)}},[physics])
+  useEffect(()=>{if(curves||modelOpen)physicsSection.set(null)},[curves,modelOpen])
+  const kind=s.rows.find(r=>equal(r.target,s.target))?.kind??'camera'
+  const shape=kind==='morph',light=kind==='light',wind=kind==='wind',camera=kind==='camera'
+  const type=s.rig.lights[s.rig.light]?.kind
+  const groups=shape?[[t('モーフ','Morph'),0,1] as const]:
+    [[light&&type==='Point'?t('位置','Position'):light||wind?t('方向','Direction'):camera?t('注視点','Target'):t('移動','Position'),0,3] as const,
+    [wind?t('風','Wind'):light?t('色','Color'):t('回転  °','Rotation  °'),3,wind?4:6] as const,
+    [camera?t('レンズ','Lens'):t('表示','Display'),6,8] as const]
+  const frame=Math.floor(tick.at)
+  const registered=s.graph.some(k=>k.f===frame)
+  return <section className="inspector panel">
+    <header className="heading inspector-head"><Grip panel="properties"/><Switch options={[[ 'properties',t('プロパティ','Properties')],['curves',t('補間','Curves')],...(s.object?[[ 'model',t('モデル','Model')] as [string,string]]:[]),['physics',t('物理','Physics')]]} value={physics?'physics':curves?'curves':modelOpen&&s.object?'model':'properties'}
+        change={v=>{easeOpen.set(v==='curves');objectPanel.set(v==='model');physicsSection.set(v==='physics'?'options':null)}}/><span className="spring"/>
+      <span className="faint">{frame} F</span>
+    </header>
+    {physics?<Physics key={s.tab+physics} part={physics} s={s}/>:curves?<EasePanel s={s}/>:modelOpen&&s.object?<ObjectPanel key={s.tab+'-'+s.actor} s={s} o={s.object}/>:<div className="ins-content">
+      <div className="ins-title"><Icon name={kind}/><strong className="text" title={s.title}>{s.title}</strong>
+        <span className="spring"/>
+        {s.events.active?
+          <Btn icon="diamond" className="key-action" tip={t('このプロパティのトラックだけにキーを登録','Key only this property track')}
+            onClick={()=>send('key',{axis:s.axis},s.tab)}>{t('この行のみ','This row only')}</Btn>:
+          <RecordButton s={s}/>}</div>
+      {kind==='bone'&&!s.dialogue&&<BoneControls key={s.tab+'-'+s.actor} s={s}/>}
+      {(light||camera)&&<RigDetails s={s} light={light} frame={frame}/>}
+      {s.attachment&&!s.dialogue&&<Parent s={s}/>}
+      {groups.map(([label,from,to])=>from<s.labels.length&&!(light&&type==='Ambient'&&from===0)&&<details open key={from}>
+        <summary>{label}</summary>
+        {light&&from===3&&<div className="strip"><span className="spring"/><Switch value={byteColor?'byte':'ratio'} options={[['ratio','0 – 1'],['byte','0 – 255']]} change={id=>displayBytes(id==='byte')}/></div>}
+        <div className="axis-group">{s.labels.slice(from,to).map((name,n)=>{
+          const axis=from+n
+          const v=tick.values[axis]??0
+          const xyz=to-from===3&&!light||light&&from===0
+          const rgb=light&&from===3
+          const short=xyz?'XYZ'[n]:rgb?'RGB'[n]:name
+          const fov=camera&&axis===7
+          const byte=rgb&&byteColor
+          const min=fov?1:shape||rgb?0:-1e6,max=fov?179:byte?255:shape||rgb?1:1e6
+          return <div key={axis} className={'axis '+(xyz||rgb?'ch'+n:'')} aria-current={s.axis===axis}>
+            <button title={name} onClick={()=>send('choose',{target:s.target,axis})}>{short}</button>
+            {(shape||rgb||camera&&axis===7)&&<input aria-label={name} type="range" value={v} min={camera?1:0} max={camera?179:1} step={camera?1:.01}
+              onChange={e=>send('property',{target:s.target,axis,value:Number(e.target.value)})}/>}
+            <NumberBox label={name} v={byte?Math.round(v*255):v} step={byte?1:shape||rgb?.01:.1} precision={byte?0:3} min={min} max={max} onSet={value=>editValue(s,axis,byte?value/255:value)}/>
+            <Btn tip={s.title+' · '+name+'　'+t('プロパティのキーを登録','Key property track')} size={14} icon="diamond" solid={registered} className={registered?'has-key':''} onClick={()=>send('key',{axis})}/>
+          </div>
+        })}</div>
+        {shape&&<button onClick={()=>pane.set('batch')}>{t('表情キーの一括編集…','Batch edit morph keys…')}</button>}
+        {from===0&&(light&&type==='Directional'||wind)&&<Compass s={s} kind={wind?'wind':'light'} vector={tick.values.slice(0,3)}/>}
+      </details>)}
+      {!camera&&!light&&!wind&&s.actors[s.actor]&&<details open className="model-info"><summary>{t('モデル情報','Model details')}</summary>
+        <dl>{([[t('名前','Name'),'name'],[t('ボーン','Bones'),'bones'],[t('モーフ','Morphs'),'morphs'],[t('材質','Materials'),'materials'],[t('頂点','Vertices'),'vertices']] as const).map(([k,v])=>
+          <div key={v}><dt>{k}</dt><dd>{s.actors[s.actor][v].toLocaleString()}</dd></div>)}</dl>
+      </details>}
+    </div>}
+  </section>
+}

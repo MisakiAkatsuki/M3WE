@@ -1,0 +1,167 @@
+import {useEffect,useState} from 'react'
+import {invoke} from '@tauri-apps/api/core'
+import {error,pane,t,send,textCopy} from './store'
+import type {Workspace} from './store'
+import {SearchBox,Btn,Switch} from './widgets'
+import {Panel} from './Panel'
+import './management.css'
+
+type Row=[number,string,number,number,number]
+type Inventory={sources:Row[],targets:string[][]}
+type ModelNote={missing:string[],linked:number,name:string,en:string,comment:string,enComment:string,source:string,credit:string,pending:number}
+type RecordSet={info:ModelNote|null,public:string,private:string,assets:[string,string][]}
+export type Review={missing:string[],available:string[],token:number,from:string,to:string,assigned:number,pending:number,switches:number,released:boolean,tracks:Row[]}
+const kind=(n:number)=>[t('ボーン','Bone'),t('モーフ','Morph'),'IK'][n]
+const close=()=>pane.set(null)
+export function ReviewModel({s,plan:p}:{s:Workspace,plan:Review}){
+  const [linkToken,setLinkToken]=useState<number|null>(null)
+  const images=linkToken===p.token
+  const remaining=p.missing.filter(name=>!images||!p.available.includes(name))
+  const decide=(apply:boolean)=>send('confirmModel',{token:p.token,apply,images},s.tab)
+  return <div className="overlay-guard">
+    <Panel title={t('差し替え内容の確認','Review replacement')} center width={440} close={()=>void decide(false)}>
+      <strong className="path">{p.from}　→　{p.to}</strong>
+      <section>
+        <p>{t('引き継ぐキー','Matched keys')}　{p.assigned}</p>
+        {!!p.tracks.length&&<>
+          <strong>{t('未割り当て','Unassigned')}　{p.pending} {t('キー','keys')} / IK {p.switches}</strong>
+          <div className="picker">{p.tracks.map(([type,n,count,a,b],i)=>
+            <div className="strip" key={i}><span>{kind(type)}</span><span className="text" title={n}>{n}</span>
+              <span className="spring"/><span>{a} – {b} F　{count}</span></div>)}</div>
+          <p>{t('未割り当てのキーは作品に残ります。「モデル」メニューから移動先を選べます。','Unmatched keys stay in the project. Assign them later in the Model menu.')}</p>
+        </>}
+        {!!p.available.length&&<><label className="strip"><input type="checkbox" checked={images} onChange={e=>setLinkToken(e.target.checked?p.token:null)}/>
+          {t('元のテクスチャを参照','Link matching textures from original')}　{p.available.length} {t('件','files')}</label>
+          <p className="faint">{t('参照先をこの作品に保存します。元の画像も引き続き必要です。','Links stay in this project. Keep the original image files available.')}</p></>}
+        {!!remaining.length&&<p className="caution path">{t('見つからないテクスチャ','Missing textures')}　{remaining.length}<br/>{remaining.slice(0,4).join('、')}{remaining.length>4&&'…'}</p>}
+        {p.released&&<p className="caution">{t('固定した物理演算は解除されます。','The current simulation bake will be released.')}</p>}
+        <p>{t('差し替えると元に戻す履歴が消えます。素材ファイルは変更しません。','Replacing the asset clears the undo history. Source files stay intact.')}</p>
+      </section>
+      <div className="strip"><span className="spring"/>
+        <button onClick={()=>void decide(false)}>{t('キャンセル','Cancel')}</button>
+        <button className="prominent" onClick={()=>void decide(true)}>{t('差し替え','Replace')}</button></div>
+    </Panel>
+  </div>
+}
+
+function useData<T>(s:Workspace,op:string){
+  const [data,update]=useState<T|null>(null)
+  useEffect(()=>{
+    let valid=true
+    invoke<T>('perform',{tab:s.tab,action:{op}}).then(v=>{if(valid)update(v)},e=>{if(valid)error(e)})
+    return ()=>{valid=false}
+  },[s.tab,s.actor,s.revision,s.english,op])
+  return data
+}
+export function Assign({s}:{s:Workspace}){
+  const data=useData<Inventory>(s,'readAssignment')
+  const [selected,choose]=useState(-1),[dest,set]=useState('')
+  const [q,search]=useState(''),[r,find]=useState('')
+  const actor=s.actors[s.actor]
+  const rows=data?.sources??[]
+  const from=rows[selected]
+  const options=from?data?.targets[from[0]]??[]:[]
+  const matches=(s:string,q:string)=>s.toLowerCase().includes(q.trim().toLowerCase())
+  async function apply(){
+    if(await send('assign',{actor:s.actor,version:s.version,kind:from[0],name:from[1],to:dest},s.tab)){
+      choose(-1);set('');search('');find('')
+    }
+  }
+  return <Panel title={t('モーションの割り当て','Assign motion')} width={480}>
+    <strong className="text">{actor?.name}</strong>
+    {!rows.length?<p>{t('未割り当てのトラックはありません。','All tracks have been assigned.')}</p>:<>
+      <p>{t('モデルにない名前のキーを、同じ種類の空きトラックに移します。','Move unmatched keys to an empty track of the same kind.')}</p>
+      <div className="assignment-cols">
+        <section><span>{t('移動元','Source')} · {rows.length}</span>
+          <SearchBox label={t('移動元を検索','Filter sources')} value={q} change={v=>{search(v);choose(-1);set('')}}/>
+          <div className="picker">{rows.map(([type,name,count,a,b],i)=>!matches(name,q)?null:
+            <Btn key={i} active={i===selected} tip={kind(type)+'  '+name+'  '+a+' – '+b+' F'}
+              onClick={()=>{choose(i);set('');find('')}}>
+              <span className="faint">{kind(type)}</span><span className="text">{name}</span><span className="spring"/>{count}
+            </Btn>)}</div></section>
+        <section><span>{t('移動先','Destination')} · {options.length}</span>
+          <SearchBox label={t('移動先を検索','Filter targets')} value={r} change={v=>{find(v);set('')}}/>
+          <div className="picker">{options.filter(x=>matches(x,r)).map(x=><Btn key={x} active={dest===x} onClick={()=>set(x)} tip={x}><span className="text">{x}</span></Btn>)}
+            {!from&&<p>{t('移動元を選択','Select a source')}</p>}
+            {from&&!options.length&&<p>{t('空きトラックがありません','No empty tracks')}</p>}</div></section>
+      </div>
+      {from&&<span className="path">{from[1]}　{from[3]} – {from[4]} F　→　{dest||'…'}</span>}
+      <div className="strip"><span className="spring"/><button className="prominent" disabled={!from||!dest||!options.includes(dest)} onClick={apply}>{t('割り当て','Assign')}</button></div>
+    </>}
+  </Panel>
+}
+
+function NoteField({s,slot,content,labels}:{s:Workspace,slot:number,content:string,labels:string[]}){
+  const [value,write]=useState(content)
+  const apply=()=>send('writeNotes',{actor:s.actor,slot,value,previous:content},s.tab)
+  const changed=value!==content
+  const add=()=>{
+    const unique=new Set(value.split(/\r?\n/))
+    const more=Array.from(new Set(labels)).filter(x=>!unique.has(x))
+    if(more.length)write((value&&!value.endsWith('\n')?value+'\n':value)+more.join('\n'))
+  }
+  const label=[t('公開用クレジット','Public credits'),t('作品の作業メモ','Project notes'),t('素材のメモ','Asset note')][slot]
+  return <section>
+    <div className="strip">
+      <strong>{label}</strong>
+      <span className="spring"/>
+      {slot===0&&<Btn disabled={!labels.length} tip={t('素材名だけを末尾に追加','Append asset names only')} onClick={add}>{t('素材名を挿入','Insert names')}</Btn>}
+      <Btn tip={t('内容をコピー','Copy text')} disabled={!value} icon="copy" onClick={()=>textCopy(value)}/>
+    </div>
+    <textarea aria-label={label} placeholder={slot===0?t('公開する表記を入力するか、「素材名を挿入」を選んでください。反映後にTXTで書き出せます。','Type your public credits or insert the asset names. Choose Apply to enable TXT export.'):undefined} maxLength={32000} className="credit-body" value={value} onChange={e=>write(e.target.value)}
+      onKeyDown={e=>{if(e.ctrlKey&&e.key==='Enter'&&!e.nativeEvent.isComposing){e.preventDefault();void apply()}}}/>
+    <div className="strip">
+      {slot===0?<Btn disabled={changed||!value.trim()} tip={t('公開用の内容だけをテキストに書き出す','Export only the public credit text')} onClick={()=>send('saveAsset',{kind:'credits'})}>{t('TXT書き出し…','Export TXT…')}</Btn>
+        :<span className="faint">{t('TXT出力の対象外','Excluded from TXT')}</span>}
+      <span className="spring"/>
+      <button disabled={!changed} onClick={()=>write(content)}>{t('取り消す','Revert')}</button>
+      <Btn tip={t('作品に反映  Ctrl＋Enter','Apply to project  Ctrl+Enter')} disabled={!changed||value.length>32000} className="prominent" onClick={apply}>{t('反映','Apply')}</Btn>
+    </div>
+  </section>
+}
+export function Notes({s,initial}:{s:Workspace,initial:string}){
+  const data=useData<RecordSet>(s,'readNotes')
+  const [section,select]=useState(initial),[english,lang]=useState(false)
+  useEffect(()=>select(initial),[initial])
+  useEffect(()=>{
+    const show=()=>select('public')
+    window.addEventListener('m3we-edit-credits',show)
+    return ()=>window.removeEventListener('m3we-edit-credits',show)
+  },[])
+  const [q,search]=useState(''),[pos,asset]=useState(0)
+  const info=data?.info
+  const labels=data?.assets.map(row=>row[0])??[]
+  const active=info&&(english&&info.en||info.name)
+  const key=s.tab+'-'+s.actor
+  return <Panel title={t('素材情報とクレジット','Assets and credits')} width={422}>
+    <Switch value={section} options={[[ 'info',t('モデル','Model')],['inventory',t('素材一覧','Assets')],['public',t('クレジット','Credits')],['notes',t('作業メモ','Notes')]]}
+      change={select}/>
+    {data&&<>
+      {section==='info'&&(!info?<p>{t('モデルを選択してください。','Select a model.')}</p>:<>
+        <div className="strip">
+          <strong className="text" title={active??''}>{s.actor+1} · {active}</strong><span className="spring"/>
+          {!!(info.en||info.enComment)&&<Switch options={[[ 'ja',t('原文','Original')],['en',t('英語欄','English')]]} value={english?'en':'ja'} change={v=>lang(v==='en')}/>}</div>
+        <div className="path">{info.source.replace(/^\\\\\?\\/,'')}</div>
+        {!!info.linked&&<p>{t('元のテクスチャを参照中','Linked textures')}　{info.linked}</p>}
+        {!!info.missing.length&&<details><summary className="caution">{t('見つからないテクスチャ','Missing textures')}　{info.missing.length}</summary>
+          <pre className="asset-comment">{info.missing.join('\n')}</pre></details>}
+        <pre className="asset-comment">{english?info.enComment:info.comment}</pre>
+        <div className="strip">
+          {info.pending>0&&<button onClick={()=>pane.set('assign')}>{t('未割り当て','Unassigned')} {info.pending}…</button>}
+          <span className="spring"/>
+          <button disabled={!!s.dialogue||!!s.library} onClick={()=>{close();void send('changeModel')}}>{t('差し替え…','Replace…')}</button>
+        </div>
+      </>)}
+      {section==='inventory'&&<>
+        <SearchBox label={t('素材名で検索','Find asset')} value={q} change={v=>{search(v);asset(-1)}}/>
+        <div className="picker inventory">{data.assets.map(([title],i)=>title.toLowerCase().includes(q.toLowerCase())?
+          <Btn key={i} tip={title} active={i===pos} onClick={()=>asset(i)}><span className="faint">{i+1} ·</span><span className="text">{title}</span></Btn>:null)}</div>
+        {data.assets[pos]&&<pre>{data.assets[pos][1]}</pre>}
+      </>}
+      {([['public',data.public],['notes',data.private],['info',info?.credit??'']] as const).map(([id,content],slot)=>
+        <div key={id} hidden={section!==id||id==='info'&&!info}>
+          <NoteField s={s} slot={slot} key={(slot===2?key:s.tab)+content} content={content} labels={labels}/>
+        </div>)}
+    </>}
+  </Panel>
+}

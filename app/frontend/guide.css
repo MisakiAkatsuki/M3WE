@@ -1,0 +1,10 @@
+.guide-keys{height:clamp(150px,47vh,490px);min-height:120px;overflow-y:auto;scrollbar-gutter:stable;overscroll-behavior:contain}
+.guide-keys h4{position:sticky;top:0;background:var(--layer);color:var(--soft);font-size:12px;padding:6px 8px;margin:0;text-align:left}
+.guide-keys>div>div{min-height:28px;display:flex;align-items:center;gap:10px;justify-content:space-between;padding:3px 8px;border-bottom:1px solid var(--edge)}
+.guide-keys span:last-child{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:4px}
+.guide-keys kbd{padding:2px 5px;border-radius:var(--radius);color:var(--text);background:var(--field);border:1px solid var(--line);font:inherit;white-space:nowrap}
+.guide-copy section{padding:10px 0;gap:3px}
+.guide-copy section:last-child{padding-bottom:0}
+.guide-copy p{line-height:1.6}
+.menus{overflow-x:auto;scrollbar-width:none}
+@media(max-width:610px){.tool-panel .tool-content>.switch{flex-wrap:wrap}}
