@@ -14,7 +14,27 @@ function positionPanel(view:HTMLElement,x:number,y:number){
   view.style.maxHeight=`calc(100dvh - ${top+4}px)`
 }
 
-export function Panel({children,title,width=328,close=()=>pane.set(null),center=false}:{children:ReactNode,title:string,width?:number,close?:()=>void,center?:boolean}){
+type Tabs={prefix:string,value:string,options:[string,string][],change:(key:string)=>void}
+
+export function PanelTabs({label,prefix,value,options,change,className=''}:Tabs&{label:string,className?:string}){
+  return <div className={'panel-tabs '+className} role="tablist" aria-label={label} onKeyDown={e=>{
+    if(composing(e)||e.altKey||e.ctrlKey||e.metaKey||e.shiftKey)return
+    const index=options.findIndex(([id])=>id===value),n=options.length
+    const next=e.key==='Home'?0:e.key==='End'?n-1:e.key==='ArrowLeft'?(index+n-1)%n:e.key==='ArrowRight'?(index+1)%n:-1
+    if(next<0)return
+    e.preventDefault();e.stopPropagation()
+    if(next!==index)change(options[next][0])
+    e.currentTarget.querySelectorAll<HTMLButtonElement>('[role=tab]')[next]?.focus({preventScroll:true})
+  }}>
+    {options.map(([key,text])=><button type="button" key={key} id={prefix+'-'+key} role="tab"
+      aria-selected={value===key} aria-controls={prefix+'-options'} tabIndex={value===key?0:-1}
+      onClick={()=>change(key)}>{text}</button>)}
+  </div>
+}
+
+export function Panel({children,title,width=328,close=()=>pane.set(null),center=false,tabs}:{
+  children:ReactNode,title:string,width?:number,close?:()=>void,center?:boolean,tabs?:Tabs
+}){
   const el=useRef<HTMLElement>(null)
   const start=useRef({x:0,y:0})
   useLayoutEffect(()=>{
@@ -27,7 +47,8 @@ export function Panel({children,title,width=328,close=()=>pane.set(null),center=
     }
     positionPanel(view,center?(innerWidth-view.offsetWidth)/2:innerWidth-view.offsetWidth-15,
       center?(innerHeight-view.offsetHeight)/2:view.offsetTop)
-    view.focus({preventScroll:true})
+    const selected=view.querySelector<HTMLElement>(':scope > .panel-tabs [aria-selected=true]')
+    ;(selected??view).focus({preventScroll:true})
     addEventListener('resize',resize)
     return ()=>{
       removeEventListener('resize',resize)
@@ -55,6 +76,8 @@ export function Panel({children,title,width=328,close=()=>pane.set(null),center=
       <strong className="text">{title}</strong><span className="spring"/>
       <Btn tip={t('閉じる  Esc','Close  Esc')} icon="close" onClick={close}/>
     </header>
-    <div className="tool-content">{children}</div>
+    {tabs&&<PanelTabs label={title} {...tabs}/>}
+    <div className="tool-content" key={tabs?.value} role={tabs?'tabpanel':undefined}
+      id={tabs?tabs.prefix+'-options':undefined} aria-labelledby={tabs?tabs.prefix+'-'+tabs.value:undefined}>{children}</div>
   </aside>
 }
