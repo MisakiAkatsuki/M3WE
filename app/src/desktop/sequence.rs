@@ -14,6 +14,10 @@ pub(super) enum Command {
     Insert { scene:u32, before:Option<u32> },
     Move { id:u32, before:Option<u32> },
     Duplicate { id:u32 },
+    Detach { id:u32 },
+    Replace { id:u32, scene:u32 },
+    Focus { id:u32 },
+    Review { id:u32 },
     Split { id:u32, at:u32 },
     Trim { id:u32, offset:u32, length:Option<u32> },
     Dissolve { id:u32, frames:u32 },
@@ -37,7 +41,7 @@ impl Document{
         }).collect();
         let active=b.active;
         let cuts:Vec<_>=spans.iter().map(|s|json!({"id":s.cut.id,"scene":s.cut.scene,
-            "offset":s.offset,"length":s.len,"start":s.start,"blend":s.blend,"follow":s.cut.length.is_none(),
+            "offset":s.offset,"length":s.len,"sourceLength":s.source_len,"start":s.start,"blend":s.blend,"follow":s.cut.length.is_none(),
             "effects":s.cut.effects})).collect();
         json!({"active":active,"lastScene":b.last_scene,"scenes":scenes,"name":b.sequence,
             "selected":b.edit.selected,"cuts":cuts,"end":spans.last().map_or(0,assembly::Span::end)})
@@ -69,6 +73,34 @@ impl Document{
         b.next_id+=1;
         b.modified=true;
         Ok(id)
+    }
+    fn used_cut(&self,key:u32)->Result<(Vec<assembly::Span>,usize)>{
+        let book=self.book.as_ref().context("シーケンスがありません")?;
+        let spans=self.spans(&book.meta.edit.cuts)?;
+        let index=spans.iter().position(|c|c.cut.id==key&&c.cut.scene==book.meta.active)
+            .context("このシーンを使う区間を選んでください")?;
+        Ok((spans,index))
+    }
+    fn detach_cut(&mut self,mut edit:assembly::EditList,i:usize)->Result<()>{
+        let original=edit.cuts[i].scene;
+        ensure!(edit.cuts.iter().filter(|c|c.scene==original).count()>1,"このシーンはほかの区間で使用されていません");
+        let name=self.scene_name_for(original)?;
+        let copy=self.scene_slot(original).context("元シーンがありません")?.duplicate_scene()?;
+        let b=self.book.as_ref().unwrap();
+        let (modified,next)=(b.modified,b.next_id);
+        let id=self.include_scene(Box::new(copy),Some(name))?;
+        // The new scene is part of the undoable cut operation.
+        self.book.as_mut().unwrap().modified=modified;
+        edit.cuts[i].scene=id;
+        edit.selected=Some(edit.cuts[i].id);
+        if let Err(err)=self.commit_cuts(edit,Some(id)){
+            let b=self.book.as_mut().unwrap();
+            b.meta.names.remove(&id);
+            b.parked.remove(&id);
+            b.next_id=next;
+            return Err(err)
+        }
+        Ok(())
     }
     fn edit_cut(&mut self,command:Command)->Result<()>{
         use Command::*;
@@ -109,6 +141,24 @@ impl Document{
                 edit.selected=Some(next_id);
                 jump=true;
             }
+            Detach{id}=>{
+                let i=index(v,id)?;
+                return self.detach_cut(edit,i)
+            }
+            Replace{id,scene}=>{
+                let i=index(v,id)?;
+                if v[i].scene==scene{return Ok(())}
+                let source=self.scene_slot(scene).filter(|_|scene!=0).context("差し替えるシーンがありません")?;
+                ensure!(source.output.compositing.layers.len()+v[i].effects.layers.len()<=crate::compositing::MAX_LAYERS,
+                    "元シーンと区間の調整レイヤーが上限を超えています");
+                let current=&self.spans(v)?[i];
+                let available=source.scene.end+1;
+                v[i].scene=scene;
+                v[i].offset=current.offset.min(available.saturating_sub(current.len));
+                v[i].length=Some(current.len);
+                v[i].hold=available<current.len;
+                edit.selected=Some(id);
+            }
             Split{id,at}=>{
                 let i=index(v,id)?;
                 let spans=self.spans(v)?;
@@ -120,7 +170,7 @@ impl Document{
                 let mut item=v[i].clone();
                 item.id=next_id;
                 item.dissolve=0;
-                item.offset=span.offset+n;
+                item.offset=span.offset+n.min(span.source_len-1);
                 item.length=item.length.map(|_|span.len-n);
                 v[i].offset=span.offset;
                 v[i].length=Some(n);
@@ -130,7 +180,10 @@ impl Document{
             Trim{id,offset,length}=>{
                 let i=index(v,id)?;
                 let end=self.scene_slot(v[i].scene).context("シーンが見つかりません")?.scene.end;
-                ensure!(offset<=end&&length.is_none_or(|n|n>0&&n<=end-offset+1),"元シーンの範囲内で指定してください");
+                let prior=&self.spans(v)?[i];
+                let max_len=(end+1).max(if v[i].hold{prior.offset+prior.len}else{0});
+                ensure!(offset<=end&&length.is_none_or(|n|n>0&&n<=max_len-offset),"元シーンの範囲内で指定してください");
+                v[i].hold=length.is_some_and(|n|n>end-offset+1);
                 (v[i].offset,v[i].length)=(offset,length);
                 edit.selected=Some(id);
             }
@@ -171,7 +224,8 @@ impl Editor{
     pub(super) fn sequence_edit(&mut self,cmd:Command)->Result<()>{
         use Command::*;
         let old=self.d().mcp_id;
-        let switching=matches!(cmd,Open{..});
+        let switching=matches!(cmd,Open{..}|Review{..});
+        let mut review=None;
         let keep_composite=switching&&self.composite.open(self.d());
         let from_expression=self.expression;
         let from_sequence=self.d().is_sequence();
@@ -188,7 +242,7 @@ impl Editor{
             }
             return Ok(())
         }
-        if matches!(cmd,Open{..}|Add{..}){
+        if matches!(cmd,Open{..}|Add{..}|Review{..}){
             ensure!(!self.d().has_drafts()&&self.d().draft_count()==0,
                 "未登録の変更をキーに登録するか、取り消してから切り替えてください");
             self.leave_shelf();
@@ -196,6 +250,20 @@ impl Editor{
         let d=self.dm();
         d.ensure_book();
         match cmd{
+            Focus{id}=>{
+                let (spans,i)=d.used_cut(id)?;
+                if spans[i].sequence_frame(d.frame).is_none(){
+                    ensure!(!d.has_drafts()&&d.draft_count()==0,"未登録の変更をキーに登録するか、取り消してから使用箇所を移動してください");
+                    d.seek(spans[i].offset)
+                }
+                d.book.as_mut().unwrap().meta.edit.selected=Some(id);
+            }
+            Review{id}=>{
+                let (spans,i)=d.used_cut(id)?;
+                review=Some((spans[i].cut.scene,assembly::context_range(&spans,i)));
+                d.switch_slot(0)?;
+                d.book.as_mut().unwrap().meta.edit.selected=Some(id);
+            }
             Open{id,cut}=>{
                 let mut frame=None;
                 if let Some(key)=cut{
@@ -203,10 +271,13 @@ impl Editor{
                     let spans=d.spans(&meta.edit.cuts)?;
                     let span=spans.iter().find(|s|s.cut.id==key).context("区間を選び直してください")?;
                     ensure!(id==0||id==span.cut.scene,"元シーンが変わりました");
-                    // Only a sequence frame can be mapped to the source. Park the
-                    // sequence playhead unchanged even if another cut was selected.
+                    let frame_in_sequence=if meta.active==span.cut.scene {
+                        span.sequence_frame(d.frame).unwrap_or(span.start)
+                    }else{span.start};
                     let in_cut=d.is_sequence() && (span.start..=span.end()).contains(&d.frame);
-                    frame=Some(if id==0{span.start}else if in_cut{span.offset+d.frame-span.start}else{span.offset});
+                    frame=Some(if id==0{frame_in_sequence}else if in_cut{
+                        span.offset+(d.frame-span.start).min(span.source_len-1)
+                    }else{span.offset});
                     d.book.as_mut().unwrap().meta.edit.selected=Some(key);
                 }
                 d.switch_slot(id)?;
@@ -248,6 +319,22 @@ impl Editor{
             }
             if keep_composite {self.composite=composite::Session::for_document(self.d());}
         }
+        if let Some((source,range))=review{
+            self.review_source=Some((self.d().mcp_id,source));
+            if let Err(e)=self.display_current().and_then(|_|self.start_preview(Some(range))){
+                self.return_to_source()?;
+                return Err(e)
+            }
+        }
+        Ok(())
+    }
+    pub(super) fn return_to_source(&mut self)->Result<()>{
+        if let Some((sequence,source))=self.review_source.take()
+            && self.d().mcp_id==sequence && self.d().is_sequence(){
+            self.dm().switch_slot(source)?;
+            self.scene_updated(sequence);
+            self.expression=self.expression_return.take()==Some(self.d().mcp_id);
+        }
         Ok(())
     }
     pub(super) fn scene_updated(&mut self,old:u64){
@@ -266,6 +353,64 @@ impl Editor{
 #[cfg(test)]
 mod tests {
     use super::{Command::*,Document,Result};
+
+    #[test]
+    fn source_occurrences_replacement_and_independent_history()->Result<()>{
+        let mut doc=Document::new_blank();
+        doc.scene.end=99;
+        let mut short=Document::new_blank();
+        short.scene.end=11;
+        let replace=doc.include_scene(Box::new(short),None)?;
+        doc.switch_slot(0)?;
+        doc.edit_cut(Trim{id:1,offset:10,length:Some(51)})?;
+        doc.edit_cut(Duplicate{id:1})?;
+        doc.edit_cut(Dissolve{id:2,frames:8})?;
+        doc.edit_cut(Duplicate{id:2})?;
+        let effects=std::sync::Arc::new(serde_json::from_value(serde_json::json!({"layers":[{
+            "id":1,"name":"Color","enabled":true,"start":0,"end":50,"target":-1,
+            "mode":"normal","opacity":{"value":90},"effects":[{"id":2,"kind":"lut","lut":"concert","enabled":true,"params":{"mix":{"value":80}}}]
+        }]}))?);
+        doc.edit_cut(Effects{id:2,stack:effects})?;
+        let before=doc.output.reel.clone().unwrap();
+        assert_eq!(before.spans[1].sequence_frame(23),Some(56));
+        assert_eq!(before.spans[1].sequence_frame(61),None);
+        assert_eq!(super::assembly::context_range(&before.spans,1),(13,123));
+        doc.edit_cut(Detach{id:2})?;
+        let copy=doc.output.reel.as_ref().unwrap().spans[1].cut.scene;
+        assert_ne!(copy,1);
+        assert_ne!(doc.scene_slot(1).unwrap().mcp_id,doc.scene_slot(copy).unwrap().mcp_id);
+        assert_eq!(doc.output.reel.as_ref().unwrap().spans[2].cut.scene,1);
+        doc.history(false);
+        assert!(doc.scene_slot(copy).is_none());
+        assert_eq!(doc.output.reel.as_ref().unwrap().spans[1].cut.scene,1);
+        doc.history(true);
+        assert!(doc.scene_slot(copy).is_some());
+        doc.edit_cut(Replace{id:2,scene:replace})?;
+        let spans=&doc.output.reel.as_ref().unwrap().spans;
+        for (current,prior) in spans.iter().zip(&before.spans){
+            assert_eq!((current.start,current.blend,current.len),(prior.start,prior.blend,prior.len));
+            assert_eq!(current.cut.effects,prior.cut.effects);
+        }
+        assert_eq!(spans[1].source_time(90.),11.);
+        assert_eq!(spans[1].source_len,12);
+        assert_eq!(spans[1].cut.scene,replace);
+        doc.history(false);
+        assert_eq!(doc.output.reel.as_ref().unwrap().spans[1].cut.scene,copy);
+        doc.history(true);
+        let file=std::env::temp_dir().join(format!("M3WE-cut-{}.m3we",crate::project::guid()?));
+        doc.save(file.clone())?;
+        let saved=Document::open(&file);
+        let _=std::fs::remove_file(&file);
+        let mut reopened=saved?;
+        let after=&reopened.output.reel.as_ref().unwrap().spans[1];
+        assert_eq!((after.start,after.len,after.source_len,after.blend),(43,51,12,8));
+        assert_eq!(after.cut.effects,before.spans[1].cut.effects);
+        reopened.switch_slot(1)?;
+        let (_,i)=reopened.used_cut(3)?;
+        assert_eq!(i,2);
+        assert!(reopened.used_cut(2).is_err());
+        Ok(())
+    }
 
     #[test]
     fn scene_sequence_roundtrip_and_edit_history() -> Result<()> {

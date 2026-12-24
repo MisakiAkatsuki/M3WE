@@ -45,6 +45,8 @@ pub(crate) struct AudioEdit{
     path:std::path::PathBuf,
     start:i64,
     stop:i64,
+    // A held video frame must not play samples past the source scene.
+    source_stop:i64,
     source:i64,
     fade_in:i64,
     fade_out:i64,
@@ -55,6 +57,7 @@ impl AudioEdit{
             let j=&reel.sources.get(&s.cut.scene)?.job;
             Some(Self{path:j.audio.clone()?,start:i64::from(s.start)*SAMPLES_PER_FRAME,
                 stop:i64::from(s.start+s.len)*SAMPLES_PER_FRAME,
+                source_stop:i64::from(s.start+s.source_len)*SAMPLES_PER_FRAME,
                 source:(i64::from(s.offset)-i64::from(j.offset))*SAMPLES_PER_FRAME,
                 fade_in:i64::from(s.blend)*SAMPLES_PER_FRAME,
                 fade_out:i64::from(reel.spans.get(i+1).map_or(0,|v|v.blend))*SAMPLES_PER_FRAME})
@@ -73,6 +76,7 @@ impl Mix{
         let edits = if let Some(path) = &job.audio {
             vec![AudioEdit {
                 path: path.clone(), start: 0, stop: (i64::from(end) + 1) * SAMPLES_PER_FRAME,
+                source_stop: (i64::from(end) + 1) * SAMPLES_PER_FRAME,
                 source: -i64::from(job.offset) * SAMPLES_PER_FRAME, fade_in: 0, fade_out: 0,
             }]
         } else {
@@ -86,7 +90,7 @@ impl Mix{
         let index=self.edits.partition_point(|s|s.stop<=base);
         for edit in self.edits[index..].iter().take_while(|s|s.start<stop){
             let from=base.max(edit.start);
-            let until=stop.min(edit.stop);
+            let until=stop.min(edit.source_stop);
             if until<=from{continue}
             let work=if let Some(i)=self.active.iter().position(|(p,_)|p==&edit.path){
                 self.active.remove(i)
@@ -120,7 +124,7 @@ impl Mix{
 #[test]
 fn scene_sequence_sound_handles_gaps_trims_and_fades()->Result<()>{
     let edit=|path:&str,start,source,fade_in,fade_out|AudioEdit{
-        path:path.into(),start,stop:start+8,source,fade_in,fade_out
+        path:path.into(),start,stop:start+8,source_stop:start+8,source,fade_in,fade_out
     };
     let track=|amp:i16|Wave{file:Input::Pcm(amp.to_le_bytes().repeat(12)),start:0,frames:12,
         bits:16,valid:16,float:false,rate:MIX_RATE,channels:1};
@@ -135,6 +139,8 @@ fn scene_sequence_sound_handles_gaps_trims_and_fades()->Result<()>{
     assert_eq!(samples[12],[-0.5,-0.5]);
     assert_eq!(samples[13],[0.,0.]);
     assert_eq!(mix.read(6,5)?,samples[6..11]);
+    mix.edits[1].source_stop=11;
+    assert_eq!(mix.read(10,4)?,vec![[-0.5,-0.5],[0.,0.],[0.,0.],[0.,0.]]);
     Ok(())
 }
 

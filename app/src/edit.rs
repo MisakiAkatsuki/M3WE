@@ -137,9 +137,21 @@ struct ModelView {
     output: bool,
 }
 
+struct CutCopy {
+    id: u32,
+    previous: u32,
+    parked: Option<(String, Box<Document>)>,
+}
+
+struct SequenceChange {
+    edit: crate::assembly::EditList,
+    cursor: (u32, u32, u32),
+    copy: Option<CutCopy>,
+}
+
 enum HistoryChange {
     Source(u32,u32,Option<(String,Box<Document>)>),
-    Sequence(Box<(crate::assembly::EditList, u32, u32, u32)>),
+    Sequence(Box<SequenceChange>),
     Addition(Box<Addition>),
     Rig(Box<crate::rig::Snapshot>),
     CameraCut(Option<(u32, usize, u32)>, Option<(u32, usize, u32)>),
@@ -872,6 +884,9 @@ impl Document {
         Ok(())
     }
     pub(crate) fn apply_sequence_edit(&mut self,next:crate::assembly::EditList)->Result<()>{
+        self.commit_cuts(next,None)
+    }
+    pub(crate) fn commit_cuts(&mut self,next:crate::assembly::EditList,copy:Option<u32>)->Result<()>{
         anyhow::ensure!(self.is_sequence(),"シーケンスを開いてください");
         let book=self.book.as_ref().unwrap();
         if book.meta.edit==next{return Ok(())}
@@ -879,8 +894,11 @@ impl Document {
         check.edit=next;
         check.validate(&book.parked.keys().copied().chain([0]).collect())?;
         self.spans(&check.edit.cuts)?;
+        let copy=copy.map(|id|CutCopy{id,previous:book.meta.last_scene,parked:None});
         let old=std::mem::replace(&mut self.book.as_mut().unwrap().meta.edit,check.edit);
-        self.push_history(HistoryChange::Sequence(Box::new((old,self.frame,self.start,self.last))));
+        self.push_history(HistoryChange::Sequence(Box::new(SequenceChange{
+            edit:old,cursor:(self.frame,self.start,self.last),copy,
+        })));
         self.refresh_sequence()
     }
     fn push_history(&mut self, change: HistoryChange) {
@@ -1468,13 +1486,28 @@ impl Document {
             }
             HistoryChange::Sequence(other) => {
                 if let Some(book)=&mut self.book {
-                    std::mem::swap(&mut book.meta.edit,&mut other.0);
+                    // A detached scene and the cut that uses it share one undo entry.
+                    // Keep its full document, including later edits, available to redo.
+                    if let Some(copy)=other.copy.as_mut(){
+                        if let Some((name,source))=copy.parked.take(){
+                            book.meta.names.insert(copy.id,name);
+                            book.parked.insert(copy.id,source);
+                            book.meta.last_scene=copy.previous;
+                        }else if let Some(source)=book.parked.remove(&copy.id){
+                            let name=book.meta.names.remove(&copy.id).expect("scene name");
+                            copy.parked=Some((name,source));
+                            let fallback=copy.previous;
+                            copy.previous=book.meta.last_scene;
+                            if book.meta.last_scene==copy.id {book.meta.last_scene=fallback;}
+                        }
+                    }
+                    std::mem::swap(&mut book.meta.edit,&mut other.edit);
                     let cursor=(self.frame,self.start,self.last);
                     if self.refresh_sequence().is_ok(){
-                        self.frame=other.1.min(self.scene.end);
-                        self.last=other.3.min(self.scene.end);
-                        self.start=other.2.min(self.last);
-                        (other.1,other.2,other.3)=cursor;
+                        self.frame=other.cursor.0.min(self.scene.end);
+                        self.last=other.cursor.2.min(self.scene.end);
+                        self.start=other.cursor.1.min(self.last);
+                        other.cursor=cursor;
                     }
                 }
             }
