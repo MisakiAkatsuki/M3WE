@@ -8,6 +8,7 @@ pub(super) enum Action {
     Composite{control:super::composite::Control},
     Access{grant:String,#[serde(default)] confirmed:bool},
     SaveDecision{token:String,except:Option<Vec<String>>},
+    Recovery{command:String,id:Option<String>},
     State, RetryPreview, SaveAsset{kind:String,review:Option<crate::ui::assign::model_export::Selection>},
     Quality{change:super::quality::Change},
     Screen{item:super::screen::Toggle,at:Option<[f32;2]>},
@@ -396,6 +397,7 @@ impl Editor{
             }
             Save{copy}=>self.prepare_save(closing::Goal::Save(self.index,copy))?,
             SaveAll=>self.prepare_save(closing::Goal::All)?,
+            Recovery{command,id}=>self.recovery_action(&command,id)?,
             Appearance{theme,language}=>{
                 self.prefs.theme=theme.min(2);
                 self.prefs.language=language;

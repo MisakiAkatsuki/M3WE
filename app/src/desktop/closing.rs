@@ -142,6 +142,7 @@ impl Editor{
                 self.calculating.remove(&id);
                 self.close_change(id);
                 self.invalidate_preview(id,true);
+                self.recovery.clear(self.tabs[i].recovery_id);
                 self.tabs.remove(i);
                 if self.tabs.is_empty(){
                     let mut tab=Document::new_blank();
@@ -162,6 +163,7 @@ impl Editor{
         self.prefs.layout.remember(&self.window);
         if self.bench.is_none(){let _=self.prefs.remember(&self.window);}
         self.close_monitor()?;
+        self.recovery.finish();
         self.display=None;
         self.gpu=None;
         self.window.destroy()?;

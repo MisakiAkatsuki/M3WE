@@ -184,6 +184,7 @@ impl Document{
         let mut book=self.book.take().unwrap();
         let mut next=book.parked.remove(&id).unwrap();
         self.output.reel=None;
+        next.recovery_id=self.recovery_id;
         next.name.clone_from(&self.name);
         next.path.clone_from(&self.path);
         next.imported_project.clone_from(&self.imported_project);

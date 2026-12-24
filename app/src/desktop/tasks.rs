@@ -63,11 +63,15 @@ impl Editor{
         let data=d.save_snapshot()?;
         let tx=self.tx.clone();
         let dest=path.clone();
+        let history=self.recovery.manual(&self.tabs[i],&dest);
         std::thread::Builder::new().name("M3WE save".into()).spawn(move||{
+            // A handle to the previous file survives an atomic replacement.
+            let previous=history.as_ref().filter(|_|existing).and_then(|_|std::fs::File::open(&dest).ok());
             let result=(||{
                 let policy=if existing{project::SaveTarget::Current}else{project::save_as_target(dest.clone())?.1};
                 data.write_to(&dest,policy)
             })();
+            if result.is_ok() && let Some(history)=history {history.saved(previous);}
             let _=tx.send(Mail::Saved{id,rev,result});
         })?;
         self.saving.insert(id,path);

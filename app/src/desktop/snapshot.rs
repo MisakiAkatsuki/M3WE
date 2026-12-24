@@ -158,6 +158,7 @@ impl Editor {
                 [v+a.model.vertices.len(),t+a.model.indices.len()/3,b+if a.accessory.is_empty(){a.model.bones.len()}else{0}]),
             "diagnosticMode":self.bench.as_ref().and_then(bench::Session::diagnostic_mode),
             "decision":self.dialog_state(),
+            "recovery":self.recovery.state(),
             "flags":flags, "info":info, "quality":self.quality_state(),"preview":self.preview_state(), "actors":actors, "actor":d.actor, "lens":lens,
             "savedPng":self.last_png.is_some(),"busy": self.jobs(), "revision":d.changed.to_string(),"audio":self.audio_snapshot(),
             "replacement":self.change_review(),

@@ -36,6 +36,7 @@ mod bench;
 pub(crate) use bench::{benchmark,capture_expressions,measure_ui};
 mod tasks;
 mod closing;
+mod recovery;
 mod updates;
 mod snapshot;
 mod stage;
@@ -48,6 +49,7 @@ use commands::Action;
 
 type Reply=oneshot::Sender<std::result::Result<Value,String>>;
 enum Mail {
+    Recovery(recovery::Event),
     Screen(screen::Event),
     Client, Activity(String,bool),
     Edit { tab:Option<String>, action:Action, basis:Option<u64>, reply:Reply },
@@ -247,6 +249,7 @@ struct Editor {
     audio:audio::Audio,
     tx:clock::Inbox,
     saving:std::collections::BTreeMap<u64,PathBuf>,
+    recovery:recovery::History,
     loading:std::collections::BTreeSet<u64>,
     models:model_add::Session,
     ticket:u64,
@@ -285,6 +288,7 @@ impl Editor {
         Self{window,prefs,tx,plate:Default::default(),sequence_player:Default::default(),recompose:false,bench:None,target_image:None,audio:Default::default(),saving:Default::default(),loading:Default::default(),models:Default::default(),ticket:0,shutdown:false,
              rate:Default::default(),monitor:None,
              handles:Default::default(),
+             recovery:Default::default(),
              access:Default::default(),
              decision:None,after_write:None,
              panel_names:Default::default(),
@@ -386,11 +390,15 @@ impl Editor {
                     self.send_state();
                 }
             }
+            Mail::Recovery(event)=>self.recovery_event(event),
             Mail::Saved{id,rev,result}=>{
                 let ok=result.is_ok();
                 if let Some(path)=self.saving.remove(&id){
                     match result{
-                        Ok(())=>if let Some(d)=self.tabs.iter_mut().find(|d|d.mcp_id==id){d.did_save(path,rev)},
+                        Ok(())=>if let Some(d)=self.tabs.iter_mut().find(|d|d.mcp_id==id){
+                            d.did_save(path,rev);
+                            if !d.dirty(){self.recovery.clear(d.recovery_id);}
+                        },
                         Err(e)=>self.messages.push(format!("{e:#}"))
                     }
                 }
@@ -435,6 +443,10 @@ impl Editor {
     }
     fn run(&mut self,rx:mpsc::Receiver<Mail>){
         let timer=clock::Clock::new();
+        if self.bench.is_none() && let Err(e)=self.recovery.start(self.tx.clone()) {
+            self.messages.push(if self.prefs.english(){format!("Recovery unavailable. {e}")}
+                else{format!("自動保存を開始できません。{e}")});
+        }
         while !self.shutdown {
             if self.bench.is_some()&&self.play.is_none(){
                 self.check_bench();
@@ -476,7 +488,7 @@ impl Editor {
                 }
             } else if let Some(wait)=if self.bench.is_some() {
                 Some(idle.unwrap_or(Duration::MAX).min(Duration::from_millis(30)))
-            }else{idle}{
+            }else{self.recovery_wait(idle)}{
                 match rx.recv_timeout(wait){
                     Ok(msg)=>self.handle(msg),
                     Err(mpsc::RecvTimeoutError::Disconnected)=>break,
