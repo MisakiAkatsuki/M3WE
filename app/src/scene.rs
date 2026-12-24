@@ -677,6 +677,20 @@ impl Skeleton {
             None => parent,
         }
     }
+    pub(crate) fn turn_branch(&mut self, model: &Model, root: usize, delta: Quat, affected: &mut [bool]) {
+        let pivot = self.world[root].p;
+        // The hierarchy is parent-first. Carry already evaluated descendants,
+        // including hair, through the same rotation without rerunning physics.
+        for &id in &model.hierarchy {
+            affected[id] = id == root || (model.bones[id].parent.is_some_and(|p| affected[p])
+                && self.external.get(id).is_none_or(Option::is_none));
+            if affected[id] {
+                let joint = &mut self.world[id];
+                joint.p = pivot + delta * (joint.p - pivot);
+                joint.q = (delta * joint.q).normalize();
+            }
+        }
+    }
     pub(crate) fn refresh(&mut self, i: usize, m: &Model) {
         update(i, m, &self.local, &mut self.world, &self.external);
     }
@@ -1024,11 +1038,12 @@ impl PlaybackMeshes {
 fn skin_meshes(
     s: &Scene,
     frame: f32,
-    rig: Vec<Skeleton>,
+    mut rig: Vec<Skeleton>,
     isolated: Option<usize>,
     previous: &mut [Option<MeshStorage>],
     gpu: &[bool],
 ) -> Vec<Pose> {
+    crate::gaze::apply(s, frame, &mut rig);
     let skin_actor = |i: usize, previous: Option<MeshStorage>| {
         let a = &s.actors[i];
         let m = &a.model;

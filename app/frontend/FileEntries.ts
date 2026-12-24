@@ -8,7 +8,7 @@ export function fileEntries(s:Workspace):(Entry|string)[]{
   const copy=s.flags.pmmCopy
   const label=copy==='missing'?t('PMMの複製（元のPMM 0002が必要）','Copy PMM (requires PMM 0002 source)'):
     copy==='structure'?t('PMMの複製（モデル構成を変更済み）','Copy PMM (model list changed)'):
-    copy==='rig'?t('PMMの複製（複数カメラ・ライトは対象外）','Copy PMM (multiple cameras or lights)'):
+    copy==='rig'?t('PMMの複製（追加のカメラ・ライト・視線設定は対象外）','Copy PMM (extra cameras, lights or gaze tracking)'):
     t('元のPMMに変更を反映した複製…','Updated copy of source PMM…')
   return [
     t('MMD用のファイル','MMD files'),

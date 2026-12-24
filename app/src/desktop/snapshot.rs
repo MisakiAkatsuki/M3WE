@@ -146,6 +146,7 @@ impl Editor {
         let rig_state=json!({"perspective":crate::scene::local_view(s,d.frame as f32).perspective,"camera":rig.camera,"cameras":rig.cameras.len(),"light":rig.light,
             "lights":rig.lights.iter().map(|l|json!({"kind":l.kind,"off":l.off})).collect::<Vec<_>>(),
             "out":rig.output_at(d.frame),"base":rig.output,"finder":d.finder_camera(),"cuts":rig.cuts,"dissolves":rig.dissolves,
+            "gaze":crate::gaze::state(s,d.actor),
             "anchor":d.follow.anchor,"edit":d.follow.edit,"playback":d.follow.playback});
         json!({
             "v":self.serial, "tabs":tabs, "tab":d.mcp_id.to_string(), "startScreen":self.starter,

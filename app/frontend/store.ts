@@ -71,6 +71,7 @@ export type Workspace={
   overlay:null|{base:AxisKey[],spans:{lo:number,hi:number,base:boolean,keys:AxisKey[]}[]},
   display:{index:number,labels:string[],rows:number[]},
   rig:{perspective:boolean,camera:number,cameras:number,light:number,lights:{kind:string,off:boolean}[],out:number,cuts:Record<number,number>,dissolves:Record<number,number>,
+    gaze:import('./Gaze').GazeState|null,
     base:number,finder:number|null,anchor:'Center'|'Bone'|null,edit:boolean,playback:boolean},
   grid:boolean,prefs:{scrollMode:import("./gestures").ScrollMode,overlay:{saver:boolean,anchor:[number,number],size:number,frame:boolean,time:boolean,fps:boolean,counts:boolean},previewCap:number,projectFolders:boolean,mmdKeys:boolean,layout:import("./Dock").Layout,namedLayouts:import("./Dock").NamedLayout[],savedLayout:import("./Dock").Layout|null,englishNames:boolean,theme:number,language:'japanese'|'english'|'system',overscan:boolean,margin:'narrow'|'standard'|'wide',hideOutside:boolean,monitor:boolean,mouthEase:[number,number],sceneFaceLight:boolean,curves:Record<string,number[]>,
          quality:{msaa:boolean,filter:string}},
