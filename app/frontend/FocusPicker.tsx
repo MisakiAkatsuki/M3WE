@@ -1,5 +1,5 @@
 import {invoke} from '@tauri-apps/api/core'
-import {useEffect,useRef,useState} from 'react'
+import {useEffect,useId,useLayoutEffect,useRef,useState} from 'react'
 import {t,error} from './store'
 import type {Workspace} from './store'
 import {NumberBox,SearchBox} from './widgets'
@@ -11,6 +11,8 @@ const choices=(tab:string,index:number)=>invoke<Pair[]>('perform',{tab,action:{o
 function Bones({s,focus,set}:{s:Workspace,focus:Extract<Focus,{kind:'bone'}>,set:(v:Focus)=>void}){
   const [rows,update]=useState<Pair[]>([])
   const [query,search]=useState('')
+  const [cursor,move]=useState(0)
+  const id=useId(),active=useRef<HTMLDivElement>(null)
   const slot=focus.actor,actor=s.actors[slot]
   useEffect(()=>{
     let active=true
@@ -18,16 +20,22 @@ function Bones({s,focus,set}:{s:Workspace,focus:Extract<Focus,{kind:'bone'}>,set
     return ()=>{active=false}
   },[s.tab,slot,actor?.name,actor?.bones,s.english])
   const key=query.trim().normalize('NFKC').toLocaleLowerCase()
-  const list=rows.filter(row=>!key||row.some(n=>n.normalize('NFKC').toLocaleLowerCase().includes(key)))
+  const list=key?rows.filter(row=>row.some(n=>n.normalize('NFKC').toLocaleLowerCase().includes(key))):[]
+  const index=Math.min(cursor,list.length-1)
+  useLayoutEffect(()=>{active.current?.scrollIntoView({block:'nearest'})},[key,index])
   const pick=(bone:string)=>{set({...focus,bone});search('')}
   return <>
-    <SearchBox label={t('対象のボーンを検索','Find target bone')} value={query} change={search}
-      onEnter={()=>{if(list.length)pick(list[0][0])}}/>
-    <select aria-label={t('対象のボーン','Target bone')} value={focus.bone} onChange={e=>pick(e.target.value)}>
-      {!list.some(v=>v[0]===focus.bone)&&<option hidden value={focus.bone}>{focus.bone}</option>}
-      {list.map(([id,label])=><option key={id} value={id}>{label}</option>)}
-      {key&&!list.length&&<option disabled>{t('該当なし','No matches')}</option>}
-    </select>
+    <SearchBox label={t('対象のボーンを検索','Find target bone')} value={query}
+      change={v=>{move(0);search(v)}} onEnter={index<0?undefined:()=>pick(list[index][0])}
+      suggestions={{id,active:index<0?undefined:id+'-'+index,move:step=>move(Math.max(0,Math.min(list.length-1,index+step)))}}/>
+    {!key?<select aria-label={t('対象のボーン','Target bone')} value={focus.bone} title={focus.bone} onChange={e=>pick(e.target.value)}>
+      {!rows.some(v=>v[0]===focus.bone)&&<option hidden value={focus.bone}>{focus.bone}</option>}
+      {rows.map(([name,label])=><option key={name} value={name}>{label}</option>)}
+    </select>:!list.length?<div role="status" className="target-empty">{t('該当するボーンがありません','No matching bones')}</div>:
+      <div className="target-matches" id={id} role="listbox" aria-label={t('ボーンの候補','Matching bones')}>
+        {list.map(([name,label],i)=><div className="text" role="option" id={id+'-'+i} key={name} ref={i===index?active:null}
+          aria-selected={i===index} title={label} onMouseDown={e=>e.preventDefault()} onClick={()=>pick(name)}>{label}</div>)}
+      </div>}
   </>
 }
 

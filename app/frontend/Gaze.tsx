@@ -22,16 +22,17 @@ export function GazeControl({s}:{s:Workspace}){
     <div className="rig-info">
       <div className="strip">
         <label><input type="checkbox" checked={values.enabled} onChange={e=>void edit({enabled:e.target.checked})}/>
-          {t('追従','Track')}</label>
+          {t('追従','Track gaze')}</label>
         <span className="text faint" title={actor?.name}>{actor?.name}</span><span className="spring"/>
         <Btn disabled={!current} tip={t('このモデルの視線設定を削除','Clear gaze settings for this model')}
           onClick={()=>edit(null)}>{t('リセット','Reset')}</Btn>
       </div>
+      <span className="tracking-label">{t('視線の対象','Gaze target')}</span>
       <FocusPicker s={s} label={t('視線の対象','Gaze target')} value={values.focus}
         empty={t('出力カメラ','Output camera')} set={focus=>void edit({focus,enabled:true})}/>
       <div className="tracking-strength">{controls.map(([id,name],i)=>info.channels[i]&&
         <ScrubField key={id} label={name} min={0} max={100} v={values[id]}
-          unit="%" onSet={n=>void edit({[id]:n,enabled:true})}/>)}</div>
+          slider unit="%" onSet={n=>void edit({[id]:n,enabled:true})}/>)}</div>
     </div>
   </details>
 }

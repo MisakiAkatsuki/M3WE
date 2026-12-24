@@ -11,17 +11,43 @@
 .axis-values .number{flex:1;min-width:0}
 .tracking-section summary{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .tracking-section summary>span{color:var(--soft);font-weight:400}
-.tracking-section .strip>label{display:inline-flex;align-items:center;gap:4px}
-.tracking-section .strip>.text{flex:1;min-width:48px}
+.tracking-section .rig-info{
+  container:tracking / inline-size;
+  margin:0;padding:6px 8px 8px;gap:var(--gap);background:transparent;border:0;border-radius:0;
+}
+.tracking-section .strip{background:transparent;gap:var(--gap)}
+.tracking-section .tracking-label{color:var(--soft);margin-top:2px}
+.tracking-section .strip>label{display:inline-flex;align-items:center;gap:var(--gap);min-height:var(--row)}
+.tracking-section .strip>.text{flex:1;min-width:0;text-align:end}
 .tracking-section .strip>.text+.spring{display:none}
 .focus-fields{display:grid;grid-template-columns:minmax(0,1fr);gap:4px}
-.focus-fields select,.focus-fields .find{width:100%;min-width:0}
+.focus-fields select,.focus-fields .find{width:100%;min-width:0;min-height:var(--row)}
+.focus-fields select{background-color:var(--field);border-color:var(--line);text-overflow:ellipsis}
+.focus-fields select:hover{border-color:var(--soft)}
 .focus-fields .find input{flex:1;min-width:0}
-.focus-fields .axis-values label,.focus-offset label{display:flex;align-items:center;gap:3px}
-.tracking-strength{display:grid;grid-template-columns:repeat(auto-fit,minmax(82px,1fr));gap:4px}
-.tracking-strength .number{min-width:32px;width:48px;flex:1}
-.camera-motion .motion-rate{display:flex;align-items:center;gap:5px;min-width:0}
-.camera-motion .motion-rate span{flex:1}
-.camera-motion .motion-rate .number{width:64px;min-width:40px}
-.camera-motion .tracking-strength{grid-template-columns:repeat(auto-fit,minmax(108px,1fr))}
-.camera-motion .tracking-strength .number{min-width:40px;width:55px}
+.target-empty{min-height:var(--row);color:var(--soft);padding:3px 6px}
+.target-matches{max-height:calc(4 * var(--row) + 2px);border:1px solid var(--line);border-radius:var(--radius);background:var(--field);overflow:auto;overscroll-behavior:contain}
+.target-matches [role=option]{height:var(--row);padding:0 6px;line-height:var(--row);cursor:default}
+.target-matches [role=option]:hover{background:var(--hover)}
+.target-matches [aria-selected=true]{background:var(--chosen);color:var(--chosen-text)}
+.tracking-section .axis-values label{display:flex;align-items:center;gap:var(--gap)}
+.tracking-section .axis-values label:nth-child(1){color:var(--x)}
+.tracking-section .axis-values label:nth-child(2){color:var(--y)}
+.tracking-section .axis-values label:nth-child(3){color:var(--z)}
+.tracking-section .axis-values input{color:var(--text);padding-inline:4px}
+.tracking-strength{display:grid;gap:var(--gap)}
+.tracking-section :is(.motion-rate,.scrub-field){
+  display:grid;align-items:center;gap:var(--gap);min-width:0;grid-template-columns:minmax(0,1fr) 64px 24px;
+}
+.tracking-section .scrub-field:has(input[type=range]){grid-template-columns:88px minmax(40px,1fr) 64px 24px}
+.tracking-strength .scrub-field:has(input[type=range]){grid-template-columns:36px minmax(40px,1fr) 64px 24px}
+.tracking-section .scrub-field>span{justify-self:start;min-height:var(--row);padding:3px 0}
+.tracking-section .scrub-field input[type=range]{margin:0;width:100%;min-width:0;padding:0;accent-color:var(--accent);cursor:ew-resize}
+.tracking-section :is(.motion-rate,.scrub-field) .number{width:100%;min-width:0}
+@container tracking (max-width:230px){
+  .tracking-section .scrub-field:has(input[type=range]){grid-template-columns:minmax(0,1fr) 56px 24px;row-gap:0}
+  .tracking-section .scrub-field:has(input[type=range])>span{grid-column:1/-1}
+  .tracking-section .axis-values{display:grid;grid-template-columns:minmax(0,1fr);gap:var(--gap)}
+  .tracking-section .axis-values label{display:grid;grid-template-columns:20px minmax(0,1fr)}
+  .tracking-section .axis-values .number{width:100%}
+}

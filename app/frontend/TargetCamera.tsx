@@ -19,15 +19,16 @@ export function AimControl({s}:{s:Workspace}){
     <div className="rig-info">
       <div className="strip">
         <label><input type="checkbox" checked={target.enabled} onChange={e=>void apply({enabled:e.target.checked})}/>
-          {t('対象にカメラを向ける','Aim at target')}</label>
+          {t('対象を注視','Aim at target')}</label>
         <span className="spring"/>
         <Btn disabled={!current} tip={t('注視設定を消して元の向きに戻す','Clear target settings and restore the original view')}
-          onClick={()=>apply(null)}>{t('解除','Clear')}</Btn>
+          onClick={()=>apply(null)}>{t('リセット','Reset')}</Btn>
       </div>
+      <span className="tracking-label">{t('注視先','Target')}</span>
       <FocusPicker s={s} label={t('注視する対象','Camera target')} value={target.focus}
         set={focus=>{if(focus)void apply({focus,enabled:true,offset:[0,0,0]})}} point={r.aimPoint}/>
       {target.focus.kind!=='point'&&<>
-        <span className="faint">{t('注視点のオフセット','Target offset')}</span>
+        <span className="tracking-label">{t('注視点のオフセット','Target offset')}</span>
         <div className="axis-values focus-offset">{['X','Y','Z'].map((axis,i)=>
           <label key={axis}>{axis}<NumberBox label={t('注視点の補正 ','Target offset ')+axis} v={target.offset[i]}
             min={-100000} max={100000} precision={2} onSet={n=>{
