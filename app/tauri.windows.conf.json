@@ -1,0 +1,48 @@
+{
+  "mainBinaryName": "M3WE",
+  "bundle": {
+    "active": true,
+    "targets": [
+      "nsis"
+    ],
+    "publisher": "MisakiAkatsuki",
+    "copyright": "Copyright (c) 2026 MisakiAkatsuki",
+    "shortDescription": "M3WE 3D animation editor",
+    "category": "Video",
+    "createUpdaterArtifacts": true,
+    "resources": {
+      "../LICENSE": "LICENSE",
+      "../THIRD_PARTY_NOTICES.txt": "THIRD_PARTY_NOTICES.txt",
+      "assets/README.md": "Artwork.md"
+    },
+    "windows": {
+      "allowDowngrades": false,
+      "webviewInstallMode": {
+        "type": "embedBootstrapper",
+        "silent": true
+      },
+      "nsis": {
+        "languages": [
+          "English",
+          "Japanese"
+        ],
+        "installMode": "currentUser",
+        "installerIcon": "assets/M3WE.ico",
+        "installerHooks": "../deploy/windows/hooks.nsh",
+        "compression": "lzma"
+      }
+    }
+  },
+  "plugins": {
+    "updater": {
+      "endpoints": [
+        "https://github.com/MisakiAkatsuki/M3WE/releases/latest/download/latest.json"
+      ],
+      "requireSignedVersion": true,
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDE1NjJCRjk3RTM0NDYxRTMKUldUallVVGpsNzlpRllUV0c3eWl3bEZmMGtqcFpEYW4rNjdVRzJsZXRjeXpiT0tySngzOGpnSC8K",
+      "windows": {
+        "installMode": "passive"
+      }
+    }
+  }
+}

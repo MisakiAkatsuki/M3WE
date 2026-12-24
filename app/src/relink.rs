@@ -720,9 +720,12 @@ mod tests {
         let reference = path.to_str().unwrap();
         let result = session.resolve(&canonical_root, 0, "A", reference, &["pmd"]);
         let outside = session.resolve(&canonical_root.join("other"), 0, "A", reference, &["pmd"]);
+        // A short TEMP alias and its resolved directory can have different
+        // spellings. Preserve the scope and no-relink assertions.
+        let resolved = result.and_then(|(file, changed)| Ok((file.canonicalize()?, changed)));
         std::fs::remove_file(&path)?;
         std::fs::remove_dir(&root)?;
-        assert_eq!(result?, (path, false));
+        assert_eq!(resolved?, (canonical_root.join("companion.pmd"), false));
         assert!(outside.unwrap_err().downcast_ref::<Missing>().is_some());
         Ok(())
     }

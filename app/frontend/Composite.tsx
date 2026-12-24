@@ -1,5 +1,6 @@
 import {Btn,CommandStrip,Icon,Menu,divider} from './widgets'
 import {CaptureTools,Stage} from './Stage'
+import {ProjectNav} from './Sequence'
 import {Layers} from './CompositeTimeline'
 import {Inspector} from './CompositeInspector'
 import {drag} from './compositeEditor'
@@ -21,9 +22,9 @@ export function CompositeToggle({s}:{s:Workspace}){
   </div>
 }
 function Toolbar({desk:d}:{desk:Desk}){
-  const views:[Compare,string][]=[['before',t('補正前','Before')],['split',t('比較','Split')],['after',t('補正後','After')]]
+  const views:[Compare,string][]=[['before',t('元の映像','Before')],['split',t('左右比較','Split')],['after',t('適用後','After')]]
   const preset=d.stack.preset??(d.layers.length?null:'plain')
-  return <CommandStrip className="comp-toolbar" grip={<EdgeGrip panel="preview"/>}>
+  return <CommandStrip className="comp-toolbar" grip={<><EdgeGrip panel="preview"/><ProjectNav s={d.s}/></>}>
     {d.s.project.active===0?<><Icon name="sequence"/><strong>{t('シーケンス全体','Full sequence')}</strong></>:<><Icon name="camera"/><strong>{t('出力カメラ','Output camera')}</strong></>}
     {divider}
     <div className="switch" role="group" aria-label={t('比較表示','Comparison')}>
@@ -34,9 +35,10 @@ function Toolbar({desk:d}:{desk:Desk}){
     {d.testing&&<span className="comp-trial text" role="status">{t('プレビュー','Preview')} · {t(...names[d.testing])}</span>}
     <span className="comp-caption">{t('プリセット','Preset')}</span>
     <Menu className="comp-preset" tip={t('ポインターか上下キーでプレビュー。選ぶと調整レイヤーを置き換えます','Hover or use arrow keys to preview. Choose to replace the layers.')}
-      resetPreview={d.resetPreview} items={presetKeys.filter(k=>d.s.project.active!==0||k!=='portrait').map(k=>({...d.presetItem(k),checked:preset===k}))}>
+      resetPreview={d.resetPreview} items={presetKeys.map(k=>({...d.presetItem(k),checked:preset===k}))}>
       <span className="text">{preset?t(...names[preset]):t('カスタム','Custom')}</span>
-    </Menu>{divider}
+    </Menu>
+    {d.current&&<Btn active={d.gallery} tip={t('プリセットを画像で比較','Browse preset thumbnails')} onClick={d.toggleGallery}>{t('一覧','Browse')}</Btn>}{divider}
     <CaptureTools final/>
   </CommandStrip>
 }
@@ -54,8 +56,8 @@ function Overlay({desk:d}:{desk:Desk}){
   if(d.mode!=='split')return null
   const set=(ratio:number)=>d.setWipe(bound(ratio,.01,.99))
   return <>
-    {d.wipe>.12&&<span className="comp-badge before">{t('補正前','Before')}</span>}
-    {d.wipe<.88&&<span className="comp-badge after">{t('補正後','After')}</span>}
+    {d.wipe>.12&&<span className="comp-badge before">{t('元の映像','Before')}</span>}
+    {d.wipe<.88&&<span className="comp-badge after">{t('適用後','After')}</span>}
     <div className="comp-divider" role="slider" tabIndex={0} aria-valuenow={Math.round(d.wipe*100)} aria-valuemin={1} aria-valuemax={99}
       aria-label={t('比較位置','Split position')} title={t('左右にドラッグ　ダブルクリックで中央','Drag left or right · Double-click to center')}
       style={{left:(d.wipe*100)+'%'}} onDoubleClick={()=>set(.5)}

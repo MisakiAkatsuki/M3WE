@@ -3,7 +3,7 @@ import type {PointerEvent as PE} from 'react'
 import {useMedia,shots} from './Media'
 import {Btn,Icon,Menu,NumberBox,divider} from './widgets'
 import {drag} from './compositeEditor'
-import {at,bound,joinWidth,layerGroups,markers,maxLayers,moveGroup,roll,setValue,toggle,tools,trim} from './compositeModel'
+import {at,bound,joinWidth,layerGroups,markers,maxLayers,moveGroup,roll,setValue,toggle,depthParams,effectParams,trim} from './compositeModel'
 import type {Property} from './Media'
 import type {Layer} from './compositeModel'
 import {t,send,playhead} from './store'
@@ -17,7 +17,7 @@ import type {Mode} from './Timeline'
 export type Lane={type:'camera'|'text'|'adjust'|'sequence',layers:Layer[],field?:Property,open?:boolean}
 const caption=(l:Layer)=>l.text?.body.trim().replace(/\s+/g,' ')||l.name
 const properties=(layers:Layer[])=>{
-  const fields:Property[]=[{id:'opacity',label:t('不透明度','Opacity'),access:a=>a.opacity}]
+  const fields:Property[]=[{id:'opacity',label:layers[0].text?t('不透明度','Opacity'):t('適用量','Amount'),access:a=>a.opacity}]
   if(layers[0].text){
     for(const [key,label] of [['x',t('位置 X','Position X')],['y',t('位置 Y','Position Y')],['scale',t('スケール','Scale')],['rotation',t('回転','Rotation')]] as const){
       fields.push({id:key,label,access:a=>a.text?.[key]})
@@ -29,7 +29,9 @@ const properties=(layers:Layer[])=>{
         const id=i+':'+fx.kind+':'+key
         if(found.has(id)||!c.keys.length)continue
         found.add(id)
-        const label=t(...tools[fx.kind].params[key].label)
+        const spec=effectParams(fx)[key]??depthParams[key as keyof typeof depthParams]
+        if(!spec)continue
+        const label=t(...spec.label)
         fields.push({id,label,access:a=>a.effects[i]?.kind===fx.kind?a.effects[i].params[key]:undefined})
       }
     })

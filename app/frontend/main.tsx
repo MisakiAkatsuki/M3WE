@@ -6,6 +6,7 @@ import {VmdExport} from './VmdExport'
 import {createRoot} from 'react-dom/client'
 import {usePlatformMenu} from './platformMenu'
 import {Guide} from './Guide'
+import {UpdatePanel,UpdateStatus,openUpdates} from './Updates'
 import {chord,navigationEntries,keysFor,shortcutName} from './navigation'
 import {AdjustPanel,adjustItems} from './Adjust'
 import {PathsPanel} from './Paths'
@@ -206,6 +207,7 @@ function statusMenus(s:Workspace,change:(m:Mode)=>void,timelineLarge:boolean,mod
       {label:t('基本操作','Getting started'),shortcut:'F1',run:()=>pane.set('help-guide')},
       {label:t('ショートカット一覧…','Keyboard shortcuts…'),shortcut:'F2',run:()=>pane.set('help-shortcuts')},
       '',{label:t('物理演算の仕組み','About physics'),run:()=>pane.set('help-solver')},
+      ...(!detached&&navigator.userAgent.includes('Windows')?[{label:t('更新を確認…','Check for updates…'),run:openUpdates}]:[]),
       {label:t('M3WEについて','About M3WE'),run:()=>pane.set('help-about')}
     ]]
   ]
@@ -307,6 +309,7 @@ function Editor({s}:{s:Workspace}){
   showWave.use()
   audition.use()
   const large=enlarged.use()
+  const scopeAbove=!s.compositeOpen&&(s.prefs.layout.detached.includes('view')||!!large&&large!=='view')
   const menus=statusMenus(s,change,large==='timeline',mode)
   // A shared command may appear in several native menus, but only once in search.
   const listed=new Set<Entry>()
@@ -359,9 +362,9 @@ function Editor({s}:{s:Workspace}){
   // inspector. Keep those subtrees mounted without reconciling them again.
   const panels=useMemo(()=>({
     scene:assembling?<ProjectPanel s={s} key={s.tab}/>:s.dialogue?<DialogueList key={'dialogue-tracks:'+s.tab+':'+s.actor} s={s}/>:<Scene s={s}/>,
-    view:<Stage s={s}/>,
+    view:<Stage s={s} showScope={!detached&&!scopeAbove}/>,
     properties:assembling?<MediaProperties><SequenceInspector s={s}/></MediaProperties>:s.library?<Library s={s} key={'library:'+s.tab+'/'+s.actor}/>:s.dialogue?<MouthPanel key={'mouth:'+s.tab+':'+s.actor} s={s}/>:s.shelf?<PoseShelf s={s} key={'pose:'+s.tab+'/'+s.actor}/>:<MediaProperties><Inspector s={s}/></MediaProperties>,
-  }),[s])
+  }),[s,scopeAbove])
   const content={...panels,
     timeline:<Timeline key={s.tab} s={s} mode={mode} change={change}/>
   }
@@ -387,7 +390,7 @@ function Editor({s}:{s:Workspace}){
         items={s.tabs.map((tab,i)=>({label:(i+1)+'　'+tab.name+(tab.dirty?t('　未保存',' • Unsaved'):''),checked:tab.id===s.tab,run:()=>send('tab',{id:tab.id})}))}/>}
       </nav>
       <div className="workspace-actions" role="group" aria-label={t('作業画面とツール','Workspace and tools')}>
-      <ProjectNav s={s}/>{divider}<CompositeToggle s={s}/>{divider}
+      <CompositeToggle s={s}/>{divider}
       {s.access!=='off'&&<Btn active tip={t('AI連携の許可を確認・変更','Review AI access')} onClick={()=>pane.set('access')}>MCP　{accessName(s.access)}</Btn>}
       <CommandStrip className="workspace-options">
         <div className="quick-actions" role="toolbar" aria-label={t('よく使う操作','Quick actions')}>
@@ -405,11 +408,13 @@ function Editor({s}:{s:Workspace}){
       {divider}<Btn className="render-launch" icon="movie" tip={t('レンダリング　Ctrl＋M','Render  Ctrl+M')} onClick={()=>openOutput('movie')}><span>{t('レンダリング…','Render…')}</span></Btn>
       </div>
     </header>
+    {scopeAbove&&<div className="strip scope-bar"><ProjectNav s={s}/></div>}
     <MediaProvider key={s.tab} s={s} mode={mode}>
       {s.compositeOpen?<CompositeWorkspace s={s}/>:<Panels s={s} content={content}/>}
     </MediaProvider>
     <footer>
       <Staged s={s}/>
+      {navigator.userAgent.includes('Windows')&&<UpdateStatus/>}
       {s.bake&&<BakeStatus task={s.bake}/>}
       {!!s.busy.opens&&!s.modelAdd&&<Btn tip={t('読み込みを中止','Stop opening files')} onClick={()=>send('cancelOpen')}>{t('読み込み中　中止','Opening · Stop')}</Btn>}
       {!!(s.busy.writes.length||s.busy.capturing)&&<strong>{t('保存中…','Saving…')}</strong>}
@@ -426,6 +431,7 @@ function Application(){
   const s=doc.use()
   const tool=pane.use()
   return <>{s?<><Editor s={s}/>{tool==='backdrop'&&<Backdrop s={s} key={s.tab}/>}
+    {tool==='updates'&&<UpdatePanel/>}
     {tool==='layouts'&&<LayoutList s={s}/>}
     {tool==='quality'&&<Quality s={s}/>}
     {tool==='ground'&&<GroundPanel s={s} key={s.tab}/> }

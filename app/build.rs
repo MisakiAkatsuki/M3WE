@@ -25,7 +25,10 @@ fn build_dxr() {
     let status=std::process::Command::new(dxc).args(["-T","cs_6_5","-E","trace","-O3","-WX","-Fo"]).arg(output)
         .arg("src/dxr.hlsl").status().expect("Cannot launch dxc.exe");
     assert!(status.success(),"Cannot compile DXR ray queries");
-    cc::Build::new().cpp(true).std("c++17").flag("/EHsc").file("src/dxr.cpp").compile("m3we_dxr");
+    // The optional ray tracer owns its C++ allocations. Do not require the
+    // Visual C++ redistributable just to launch the editor or the MMD worker.
+    cc::Build::new().cpp(true).static_crt(true).std("c++17").flag("/EHsc")
+        .file("src/dxr.cpp").compile("m3we_dxr");
     println!("cargo:rustc-link-lib=d3d12");
     println!("cargo:rustc-cfg=m3we_dxr");
 }

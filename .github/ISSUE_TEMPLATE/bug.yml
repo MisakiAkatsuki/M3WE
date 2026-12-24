@@ -1,0 +1,50 @@
+name: 不具合の報告 / Bug report
+description: M3WE または After Effects で起きた問題を報告します。 / Report a problem in the editor or an AE plug-in.
+body:
+  - type: markdown
+    attributes:
+      value: |
+        氏名や個人のフォルダー名が写った画像、作品、配布が許可されていない素材は載せないでください。
+        Please remove personal information and local paths. Do not upload project files or assets you cannot redistribute.
+  - type: dropdown
+    id: product
+    attributes:
+      label: 対象 / Product
+      options:
+        - M3WE
+        - M3WE Link
+        - MMD Link
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: 日付とビルド番号 / Date and build
+      description: 本体では「ヘルプ → 更新を確認」で確認できます。 / In the editor, open Help → Check for updates.
+      placeholder: "20261225.1"
+    validations:
+      required: true
+  - type: textarea
+    id: environment
+    attributes:
+      label: 動作環境 / System
+      description: OS、GPU、描画方式、該当する場合は After Effects のバージョンを記入してください。 / Include the OS, GPU, graphics backend and AE version if relevant.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: 再現手順 / Steps to reproduce
+      placeholder: |
+        1.
+        2.
+        3.
+    validations:
+      required: true
+  - type: textarea
+    id: result
+    attributes:
+      label: 期待した動作と実際の結果 / Expected and actual results
+      description: エラーが出た場合は、個人情報を除いてメッセージを記入してください。 / Include the error message without personal details.
+    validations:
+      required: true

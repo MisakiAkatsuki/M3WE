@@ -1,0 +1,8 @@
+.update-info,.update-actions{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.update-info{justify-content:space-between}
+.update-actions{justify-content:flex-end}
+.update-help,.update-detail p{margin:0;line-height:1.65}
+.update-help{color:var(--soft)}
+.update-notes{white-space:pre-wrap;overflow-wrap:anywhere;max-height:min(30vh,220px);overflow:auto;line-height:1.6;background:var(--field);border:1px solid var(--line);border-radius:var(--radius);padding:8px;user-select:text}
+.update-detail progress{width:100%;height:8px;accent-color:var(--accent)}
+.update-hint{flex:none;font-variant-numeric:tabular-nums}

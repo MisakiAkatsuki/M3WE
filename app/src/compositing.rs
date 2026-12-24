@@ -138,6 +138,52 @@ pub enum Lut {
     Sky,
     Dusk,
     Faded,
+    Clean,
+    Clear,
+    SoftPortrait,
+    Anime,
+    Cel,
+    Memory,
+    Teal,
+    Bleach,
+    BlueHour,
+    GoldenHour,
+    HighKey,
+    Concert,
+    Duotone,
+    Cel90,
+    Film8,
+    Instant,
+}
+
+impl Lut {
+    // Six equally spaced luminance stops in display RGB, plus retained chroma.
+    // Each RGB24 stop fits exactly in a single f32 uniform.
+    pub fn ramp(self) -> Option<([u32; 6], f32)> {
+        use Lut::*;
+        Some(match self {
+            Film | Sky | Dusk | Faded => return None,
+            Clean => ([0x090a0d, 0x40424a, 0x747780, 0xa6a8aa, 0xd2d2d1, 0xfaf9f5], 1.01),
+            Clear => ([0x020812, 0x172b40, 0x446c83, 0x89b3c3, 0xceedfa, 0xf9feff], 1.33),
+            SoftPortrait => ([0x110f1e, 0x393041, 0x795973, 0xbfa0a4, 0xf6dace, 0xfffbf3], 0.94),
+            Anime => ([0x090e32, 0x192652, 0x35558b, 0x899bc1, 0xe7d2ae, 0xfff9dc], 1.1),
+            Cel => ([0x0c0b21, 0x30254d, 0x78669b, 0xb09eb7, 0xe7d7b9, 0xfff8dd], 1.42),
+            Memory => ([0x50344d, 0x965973, 0xce9195, 0xedbfad, 0xffe1bf, 0xfffae6], 0.49),
+            Teal => ([0x021419, 0x00454c, 0x2f7170, 0xb68964, 0xf6ba7b, 0xfff1cf], 0.85),
+            Bleach => ([0x030508, 0x141d21, 0x454b4e, 0x979794, 0xe0ded2, 0xfffefa], 0.32),
+            BlueHour => ([0x060728, 0x161745, 0x363378, 0x5755ab, 0x938fdf, 0xffe4be], 0.74),
+            GoldenHour => ([0x290e26, 0x6a2130, 0xa5462a, 0xe6893b, 0xffc862, 0xfff3bf], 0.87),
+            HighKey => ([0x11263f, 0x617f9c, 0xacd4df, 0xd7f3f4, 0xf4ffff, 0xffffff], 0.9),
+            Concert => ([0x04041a, 0x100d2a, 0x211d51, 0x382578, 0x7054bc, 0xeaf7ff], 1.13),
+            Duotone => ([0x181137, 0x211345, 0x4f245f, 0xa63c71, 0xf26972, 0xffad89], 0.0),
+            Cel90 => ([0x1d1228, 0x393054, 0x81627b, 0xb99891, 0xe3c5a3, 0xfff2cd], 1.03),
+            Film8 => ([0x1f1321, 0x352e20, 0x635e36, 0x9f934d, 0xd6c488, 0xfff0ca], 0.64),
+            Instant => ([0x26423f, 0x486d61, 0x809984, 0xbcb895, 0xe0ceac, 0xf9ebce], 0.71),
+        })
+    }
+    pub fn uses_subject(self) -> bool {
+        matches!(self, Self::SoftPortrait | Self::Anime | Self::BlueHour | Self::HighKey | Self::Concert)
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -216,6 +262,7 @@ impl Effect {
     }
     pub fn needs_geometry(&self) -> bool {
         self.kind == Kind::Focus || self.background_only || self.depth_map
+            || (self.kind == Kind::Lut && self.lut.uses_subject())
     }
     // Preserve keyed depth settings while switching back to a uniform blur.
     fn valid_params(&self) -> bool {
@@ -247,7 +294,14 @@ impl Effect {
             Glow => &[("threshold", 0., 100.), ("radius", 1., 80.), ("power", 0., 300.)],
             Blur => &[("radius", 0., 32.), ("mix", 0., 100.)],
             Focus => &[("radius", 0., 40.), ("mix", 0., 100.)],
-            Vignette => &[("power", 0., 100.), ("width", 0., 100.), ("soft", 0., 100.)],
+            // Preserve authored strengths, curves and the original falloff in older projects.
+            Vignette if self.params.contains_key("power") =>
+                &[("power", 0., 100.), ("width", 0., 100.), ("soft", 0., 100.)],
+            Vignette => &[
+                ("amount", -100., 100.), ("size", 0., 100.), ("soft", 0., 100.),
+                ("roundness", -100., 100.), ("centerX", 0., 100.), ("centerY", 0., 100.),
+                ("protect", 0., 100.),
+            ],
             Grain => &[("power", 0., 100.), ("size", 1., 5.)],
             Noise => &[("power", 0., 100.), ("size", 1., 12.), ("seed", 0., 9999.)],
             Lut => &[("mix", 0., 100.)],
@@ -272,7 +326,15 @@ impl Effect {
                     p[5] = self.params.get("falloff").map_or(12., |c| c.at(frame));
                 }
             }
-            Kind::Lut => p[1] = self.lut as u32 as f32,
+            Kind::Vignette if self.params.contains_key("amount") => p[7] = 1.,
+            Kind::Lut => {
+                p[1] = self.lut as u32 as f32;
+                if let Some((ramp, _)) = self.lut.ramp() {
+                    for (value, stop) in p[2..].iter_mut().zip(ramp) {
+                        *value = stop as f32;
+                    }
+                }
+            }
             Kind::Noise => {
                 p[2] = p[2].round();
                 p[3] = self.colored as u8 as f32;
@@ -337,6 +399,10 @@ impl Stack {
                     .is_none_or(|p| matches!(p.as_str(),
                         "live" | "mono" | "sunset" | "pastel" | "plain"
                         | "natural" | "portrait" | "retro"
+                        | "clean" | "clear" | "softPortrait" | "anime"
+                        | "cel" | "memory" | "teal" | "bleach"
+                        | "blueHour" | "goldenHour" | "highKey" | "concert"
+                        | "duotone" | "cel90" | "film8" | "instant"
                     )),
             "コンポジットの設定が不正です"
         );
@@ -430,6 +496,35 @@ pub struct Compare {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn vignette_legacy_and_signed_strength_are_independent_of_other_effects() {
+        let mut stack: Stack = serde_json::from_value(serde_json::json!({
+            "preset":"concert","layers":[{"id":1,"name":"Stage","enabled":true,
+            "start":0,"end":120,"mode":"normal","target":-1,"opacity":{"value":100},
+            "effects":[{"id":2,"kind":"lut","lut":"concert","enabled":true,"params":{"mix":{"value":100}}},
+            {"id":3,"kind":"vignette","enabled":true,"params":{
+              "power":{"value":25},"width":{"value":43},"soft":{"value":81}}}]}]
+        })).unwrap();
+        stack.validate(0).unwrap();
+        let effects=&mut stack.layers[0].effects;
+        assert_eq!(effects[1].values(0.), [25.,43.,81.,0.,0.,0.,0.,0.]);
+        effects[1].params=serde_json::from_value(serde_json::json!({
+            "amount":{"value":-35,"keys":[[0,-60],[20,60]]},
+            "size":{"value":44},"soft":{"value":76},"roundness":{"value":0},
+            "centerX":{"value":50},"centerY":{"value":50},"protect":{"value":24}
+        })).unwrap();
+        assert_eq!(effects[1].values(10.)[0],0.);
+        assert_eq!(effects[1].values(20.)[7],1.);
+        let lut=effects[0].clone();
+        effects[1].enabled=false;
+        stack.validate(0).unwrap();
+        assert!(stack.active(90.));
+        let saved: Stack=serde_json::from_slice(&serde_json::to_vec(&stack).unwrap()).unwrap();
+        assert_eq!(saved,stack);
+        assert_eq!(saved.layers[0].effects[0],lut);
+        stack.layers[0].effects[1].params.get_mut("amount").unwrap().value=101.;
+        assert!(stack.validate(0).is_err());
+    }
     #[test]
     fn dissolve_uses_one_pair_and_preserves_animated_opacity() {
         let mut stack: Stack = serde_json::from_value(serde_json::json!({"layers":[

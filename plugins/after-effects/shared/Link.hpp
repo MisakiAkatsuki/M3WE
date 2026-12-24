@@ -22,7 +22,7 @@
 #include <string_view>
 #include <vector>
 #ifndef SM_MMD_IO
-#include "EnginePath.h"
+#pragma comment(lib, "Advapi32.lib")
 #endif
 
 namespace link3 {
@@ -82,21 +82,39 @@ inline bool suffix(const wstring& path,std::wstring_view ext){
     return path.size()>ext.size() && !_wcsnicmp(path.data()+path.size()-ext.size(),ext.data(),ext.size());
 }
 inline bool extension(const wstring& path) { return suffix(path,isMmd?L".pmm":L".m3we"); }
-inline wstring executable(){
-#ifdef SM_MMD_IO
-    // Resolve only the file shipped beside this module. Do not search PATH,
-    // the document folder, or any M3WE installation.
+// Use the exact local file from the installer's App Paths registration. Never
+// look on PATH, in the current directory, or beside an untrusted project.
+inline wstring moduleDirectory(){
     static const int address=1;
     HMODULE module=nullptr;
     check(GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS|GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
-          reinterpret_cast<LPCWSTR>(&address),&module)!=0,"MMD プラグインの場所を確認してください");
+          reinterpret_cast<LPCWSTR>(&address),&module)!=0,"プラグインの場所を確認してください");
     wstring name(32768,L'\0');
     auto n=GetModuleFileNameW(module,name.data(),DWORD(name.size()));
-    check(n>0 && n<name.size(),"MMD プラグインのパスが無効です");
+    check(n>0 && n<name.size(),"プラグインのパスが無効です");
     name.resize(n);
-    return name.substr(0,name.find_last_of(L"\\/")+1)+L"MMDFileHost.exe";
+    return name.substr(0,name.find_last_of(L"\\/")+1);
+}
+inline wstring executable(){
+#ifdef SM_MMD_IO
+    return moduleDirectory()+L"MMDFileHost.exe";
 #else
-    return engine;
+    constexpr auto key=LR"(Software\Microsoft\Windows\CurrentVersion\App Paths\M3WE.exe)";
+    for(auto root : {HKEY_CURRENT_USER,HKEY_LOCAL_MACHINE}){
+        wstring path(32768,L'\0');
+        DWORD size=DWORD(path.size()*sizeof(wchar_t));
+        if(RegGetValueW(root,key,nullptr,RRF_RT_REG_SZ,nullptr,path.data(),&size)!=ERROR_SUCCESS) continue;
+        path.resize(wcslen(path.c_str()));
+        if(path.size()<4 || path[1]!=L':' || path[2]!=L'\\' || !suffix(path,L"\\M3WE.exe")
+            || path.find(L'"')!=wstring::npos || path.find(L"..\\")!=wstring::npos) continue;
+        DWORD attrs=GetFileAttributesW(path.c_str());
+        if(attrs!=INVALID_FILE_ATTRIBUTES && !(attrs&FILE_ATTRIBUTE_DIRECTORY)) return path;
+    }
+    const auto local=moduleDirectory()+L"M3WE.exe";
+    DWORD attrs=GetFileAttributesW(local.c_str());
+    check(attrs!=INVALID_FILE_ATTRIBUTES && !(attrs&FILE_ATTRIBUTE_DIRECTORY),
+          "M3WE が見つかりません。M3WE をインストールしてから読み込んでください。 / Install M3WE before importing this project.");
+    return local;
 #endif
 }
 inline bool signature(const wstring& path) {
@@ -285,10 +303,11 @@ inline void edit(const wstring& path) {
     check(reinterpret_cast<INT_PTR>(ShellExecuteW(nullptr,L"open",dir.c_str(),nullptr,nullptr,SW_SHOWNORMAL))>32,"フォルダーを開けません");
 #else
     check(signature(path) && path.find(L'"')==wstring::npos,"元のM3WEプロジェクトが見つかりません");
-    wstring cmd=L"\""+wstring(engine)+L"\" \""+path+L"\"";
+    const auto program=executable();
+    wstring cmd=L"\""+program+L"\" \""+path+L"\"";
     STARTUPINFOW si{sizeof(si)};
     PROCESS_INFORMATION pi{};
-    check(CreateProcessW(engine,cmd.data(),nullptr,nullptr,FALSE,0,nullptr,nullptr,&si,&pi),"M3WEを起動できません");
+    check(CreateProcessW(program.c_str(),cmd.data(),nullptr,nullptr,FALSE,0,nullptr,nullptr,&si,&pi),"M3WEを起動できません");
     CloseHandle(pi.hThread);CloseHandle(pi.hProcess);
 #endif
 }

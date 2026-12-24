@@ -1,18 +1,54 @@
 // The only persistent state is Stack. Presentation choices (wipe, picker,
 // selection, zoom and disclosure) belong to the current workspace.
 export type Name=[string,string]
+const looks={
+  clean:['ナチュラル','Natural'],
+  clear:['クリア','Clear'],
+  softPortrait:['ポートレート','Portrait'],
+  anime:['劇場アニメ','Cinematic anime'],
+  cel:['セルアニメ','Cel animation'],
+  memory:['回想','Memory'],
+  teal:['ティール＆オレンジ','Teal & orange'],
+  bleach:['銀残し','Bleach bypass'],
+  blueHour:['ブルーアワー','Blue hour'],
+  goldenHour:['ゴールデンアワー','Golden hour'],
+  highKey:['ハイキー','High key'],
+  concert:['ライブステージ','Live stage'],
+  duotone:['デュオトーン','Duotone'],
+  cel90:['90年代アニメ','90s anime'],
+  film8:['8mmフィルム','8 mm film'],
+  instant:['インスタント','Instant film'],
+} satisfies Record<string,Name>
+export type Look=keyof typeof looks
 export const names={
+  ...looks,
   natural:['ナチュラル','Natural'],portrait:['背景ぼかし','Portrait'],
   live:['ライブ','Live'],sunset:['夕暮れ','Sunset'],
   pastel:['淡い光','Soft light'],retro:['レトロフィルム','Vintage film'],
   mono:['モノクロ','Monochrome'],plain:['未適用','None']
 } satisfies Record<string,Name>
 export type Preset=keyof typeof names
-export const presetKeys=(Object.keys(names) as Preset[]).filter(key=>key!=='plain')
+export const presetKeys=Object.keys(looks) as Look[]
 export const presetHints:Record<Preset,Name>={
+  clean:['肌の影と白い床の明るさを整える','Gently balance highlights and shadows'],
+  clear:['澄んだ白と鮮やかな青','Bright whites and vivid blues'],
+  softPortrait:['人物を残し、背景を柔らかく','Soft background and warm skin'],
+  anime:['紺色の影と金色の光','Deep blue shadows and golden light'],
+  cel:['段階的な陰影と鮮明な色','Stepped shading and crisp colors'],
+  memory:['白い縁取りと淡い暖色','Pale warm tones and white edges'],
+  teal:['青緑の影とオレンジの光','Cool shadows and warm highlights'],
+  bleach:['低彩度と硬いコントラスト','Muted color and hard contrast'],
+  blueHour:['夕闇の青と暖かい照明','Indigo dusk and warm lights'],
+  goldenHour:['赤茶色の影と琥珀色の光','Amber light and russet shadows'],
+  highKey:['明るく透明感のある白','Airy, luminous whites'],
+  concert:['暗いステージに人物と照明を浮かべる','Emphasize performers and stage lights'],
+  duotone:['濃い紫とコーラルの2色','Violet and coral'],
+  cel90:['温かい白と細かな粒子','Warm whites and fine grain'],
+  film8:['暗い四隅と粗い粒子','Dark corners and coarse grain'],
+  instant:['ミント色の影とクリーム色の白','Mint shadows and creamy whites'],
   natural:['暗部を明るく、色は控えめに','Lift shadows gently'],
   portrait:['モデルを残して背景とステージをぼかす','Blur the background and stage only'],
-  live:['現在のフレームでグローが最大','Glow peaks at the playhead'],
+  live:['ステージの光を強調','Emphasize stage lighting'],
   sunset:['暖かい夕暮れの光','Warm evening light'],
   pastel:['淡い色と柔らかな光','Soft pastel tones'],
   retro:['暖色と細かな粒子','Warm tones and fine grain'],
@@ -20,7 +56,7 @@ export const presetHints:Record<Preset,Name>={
   plain:['調整レイヤーをすべて削除','Remove all adjustment layers']
 }
 export const modes:Record<string,Name>={normal:['通常','Normal'],multiply:['乗算','Multiply'],dark:['比較（暗）','Darken'],screen:['スクリーン','Screen'],add:['加算','Add'],light:['比較（明）','Lighten'],overlay:['オーバーレイ','Overlay'],soft:['ソフトライト','Soft light'],hard:['ハードライト','Hard light'],diff:['差の絶対値','Difference']}
-export const luts:Record<string,Name>={film:['フィルム','Film'],sky:['青空','Blue sky'],dusk:['夕焼け','Golden hour'],faded:['淡いトーン','Faded']}
+export const luts:Record<string,Name>={...looks,film:['フィルム','Film'],sky:['青空','Blue sky'],dusk:['夕焼け','Sunset'],faded:['淡いトーン','Faded']}
 export const colors=['#83aaff','#64c9b0','#b395ee','#dfaa6e','#81bfdd','#ca889a']
 export const ALL=-1, STAGE=-2, MISSING=-3
 export type Kind='color'|'curve'|'grade'|'glow'|'blur'|'vignette'|'grain'|'lut'|'focus'|'noise'
@@ -48,10 +84,17 @@ export const tools:Record<Kind,{name:Name,params:Record<string,Param>}>={
   glow:{name:['グロー','Glow'],params:{threshold:percent('しきい値','Threshold',70),radius:p('半径','Radius',1,80,28),power:percent('強さ','Intensity',115,300)}},
   blur:{name:['ぼかし','Blur'],params:{radius:p('半径','Radius',0,32,5,.1),mix:percent('適用量','Amount',70)}},
   focus:{name:['被写界深度','Depth of field'],params:{radius:p('ぼけの半径','Blur radius',0,40,6,.1),mix:percent('適用量','Amount',100)}},
-  vignette:{name:['周辺減光','Vignette'],params:{power:percent('強さ','Intensity',42),width:percent('範囲','Extent',58),soft:percent('ぼかし','Feather',70)}},
+  vignette:{name:['ビネット','Vignette'],params:{
+    amount:p('強さ','Amount',-100,100,-35,1,'%'),size:percent('範囲','Size',50),soft:percent('ぼかし','Feather',75),
+    roundness:p('丸み','Roundness',-100,100,0,1,'%'),centerX:percent('中心 X','Center X',50),
+    centerY:percent('中心 Y','Center Y',50),protect:percent('明部の保護','Protect highlights',24)}},
   grain:{name:['フィルム粒子','Film grain'],params:{power:percent('強さ','Intensity',22),size:p('粒の大きさ','Size',1,5,1)}},
   noise:{name:['ノイズ','Noise'],params:{
     power:percent('強さ','Intensity',10),size:p('粒の大きさ','Size',1,12,1),seed:p('シード値','Seed',0,9999,0)}}
+}
+const legacyVignette={power:percent('強さ','Intensity',42),width:percent('範囲','Extent',58),soft:percent('ぼかし','Feather',70)}
+export function effectParams(f:Effect):Record<string,Param>{
+  return f.kind==='vignette'&&f.params.power?legacyVignette:tools[f.kind].params
 }
 export const bound=(v:number,lo:number,hi:number)=>Math.max(lo,Math.min(hi,v))
 export const ids=(stack:Stack)=>{
@@ -174,6 +217,7 @@ export function makeEffect(id:number,kind:Kind,focus:number,values:Record<string
   const params=Object.fromEntries(Object.entries(tools[kind].params).map(([k,d])=>[k,channel(values[k]??d.initial)]))
   const effect:Effect={id,kind,params,enabled:true}
   if(kind==='grade')return {...effect,dark:[23,37,76],light:[253,219,192]}
+  if(kind==='vignette')return {...effect,dark:[0,0,0],light:[255,255,255]}
   if(kind==='focus'){
     effect.focus=focus
     effect.backgroundOnly=true
@@ -187,60 +231,47 @@ export function makeEffect(id:number,kind:Kind,focus:number,values:Record<string
 export function addLayer(id:number,name:string,end:number,color:number,effects:Effect[]):Layer{
   return {id,name,enabled:true,color:color%colors.length,target:ALL,start:0,end,mode:'normal',opacity:channel(100),effects,fadeIn:0,fadeOut:0}
 }
-export function preset(key:Preset,actor:number,end:number,frame:number,english=false):{stack:Stack,selected:number}{
-  const label=(ja:string,en:string)=>english?en:ja
-  let seq=0
-  const fx=(kind:Kind,values?:Record<string,number>)=>makeEffect(++seq,kind,actor,values)
-  const layer=(name:string,color:number,effects:Effect[])=>addLayer(++seq,name,end,color,effects)
+// A single layer controls the strength of a look. Its effects stay independently editable.
+const recipes:Record<Look,[amount:number,size:number,feather:number,haze:number,bloom:number,grain:number]>={
+  clean:[0,54,72,0,0,0],
+  clear:[-13,62,80,0,0.11,0],
+  softPortrait:[-32,49,85,0,0.32,0],
+  anime:[-23,56,80,0,0.59,0],
+  cel:[0,57,57,0,0,0],
+  memory:[70,37,88,0.24,0.64,1],
+  teal:[-32,45,86,0,0.22,1],
+  bleach:[-39,48,55,0,0.07,5],
+  blueHour:[-35,49,78,0,0.5,1],
+  goldenHour:[-19,58,70,0.04,0.54,1],
+  highKey:[28,53,80,0.06,0.32,0],
+  concert:[-60,41,73,0,0.63,0],
+  duotone:[-18,48,67,0,0,1],
+  cel90:[-26,49,85,0.29,0.24,5],
+  film8:[-73,39,42,0.3,0.22,12],
+  instant:[-23,55,75,0.11,0.17,4],
+}
+const aliases={natural:'clean',portrait:'softPortrait',sunset:'goldenHour',pastel:'memory',live:'concert',retro:'film8'} as const
+export function preset(key:Preset,actor:number,end:number,_frame:number,english=false):{stack:Stack,selected:number}{
   if(key==='plain')return {stack:{preset:key,layers:[]},selected:0}
-  const stackOf=(selected:Layer,...layers:Layer[])=>({stack:{preset:key,layers},selected:selected.id})
-  if(key==='natural'){
-    // One full-frame color operation. No ID pass, blur or time keys.
-    const tone=layer(label('明るさと色調','Light and color'),1,[
-      fx('color',{ev:.16,con:3,hi:-22,lo:27,sat:4,temp:3})])
-    return stackOf(tone,tone)
+  const effects:Effect[]=[]
+  const add=(kind:Kind,values?:Record<string,number>)=>{
+    const effect=makeEffect(effects.length+2,kind,actor,values)
+    effects.push(effect)
+    return effect
   }
-  if(key==='portrait'){
-    const focus=layer(label('背景ぼかし','Background blur'),4,[fx('focus',{radius:6.5,mix:100})])
-    return stackOf(focus,focus)
+  if(key==='mono')add('color',{con:22,sat:-100,ev:.08,lo:4,hi:-16})
+  else{
+    const look=Object.hasOwn(aliases,key)?aliases[key as keyof typeof aliases]:key as Look
+    const [amount,size,soft,haze,bloom,grain]=recipes[look]
+    if(look==='softPortrait'&&actor>=0)add('focus',{radius:9,mix:100})
+    else if(haze||look==='softPortrait')add('blur',{radius:6,mix:Math.round((haze||.12)*100)})
+    add('lut',{mix:100}).lut=look
+    if(bloom)add('glow',{threshold:look==='concert'?78:70,radius:34,power:Math.round(bloom*(look==='concert'?155:100))})
+    if(grain)add('grain',{power:grain*2,size:look==='film8'?2:1})
+    if(amount)add('vignette',{amount,size,soft})
   }
-  if(key==='retro'){
-    const lut=fx('lut',{mix:68})
-    lut.lut='faded'
-    const warmth=layer(label('フィルムの色','Film tones'),3,[
-      fx('color',{ev:.08,con:12,hi:-15,lo:6,sat:-26,temp:37}),lut])
-    const texture=layer(label('粒子と周辺減光','Grain and vignette'),0,[
-      fx('grain',{power:13,size:1}),fx('vignette',{power:34,width:47,soft:78})])
-    return stackOf(warmth,texture,warmth)
-  }
-  if(key==='mono'){
-    const bw=layer(label('モノクロ','Monochrome'),0,[
-      fx('color',{con:22,sat:-100,ev:.08,lo:4,hi:-16}),fx('grain',{power:24}),fx('vignette',{width:68})])
-    return stackOf(bw,bw)
-  }
-  // A look has no implicit subject. Only the depth-of-field preset needs a focal model.
-  const sunset=key==='sunset',pale=key==='pastel'
-  const tone=fx('color',pale?{ev:.19,con:-17,hi:-6,lo:28,sat:-9,temp:6}:
-    sunset?{ev:.08,con:9,hi:-19,lo:14,sat:10,temp:32}:
-    {ev:.03,con:12,hi:-20,lo:12,sat:14,temp:-10})
-  const grade=fx('grade',{mix:sunset?32:pale?22:19,middle:pale?49:43})
-  grade.dark=sunset?[53,20,61]:pale?[132,111,174]:[12,22,76]
-  grade.light=sunset?[255,178,97]:pale?[255,245,237]:[186,211,255]
-  const base=layer(label('色調と明るさ','Color and light'),sunset?3:pale?2:4,[tone,grade])
-  if(!pale)base.effects.push(fx('vignette',{power:sunset?24:28,width:43,soft:78}))
-  const glow=fx('glow',{threshold:pale?55:70,radius:34,power:pale?115:145})
-  glow.only=true
-  const lights=layer(label('光のにじみ','Light bloom'),0,[glow])
-  lights.mode='screen'
-  const peak=pale?38:sunset?42:56
-  lights.opacity.value=peak
-  lights.start=Math.max(0,frame-28);lights.end=Math.min(end,frame+26)
-  if(!pale){
-    if(frame>0)lights.opacity.keys.push([Math.max(0,frame-26),0])
-    lights.opacity.keys.push([frame,peak])
-    if(frame<end)lights.opacity.keys.push([Math.min(end,frame+23),0])
-  }
-  return stackOf(base,lights,base)
+  const layer=addLayer(1,names[key][english?1:0],end,1,effects)
+  return {stack:{preset:key,layers:[layer]},selected:layer.id}
 }
 
 // Piecewise cubic Hermite interpolation shared with composite.wgsl.
