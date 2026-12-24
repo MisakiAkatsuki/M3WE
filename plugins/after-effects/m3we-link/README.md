@@ -97,6 +97,13 @@ AE のプロジェクト設定で **GPU アクセラレーション（CUDA）** 
 
 ## 導入と取り外し
 
+1. Windows で M3WE 本体をインストールします。初回は同じ Windows ユーザーで作品を開き、参照するモデルや音声が見つかることを確認してください。
+2. After Effects を閉じて **M3WELink_バージョン_x64-setup.exe** を実行し、使う After Effects を選びます。更新時も同じ操作で 2 ファイルを一緒に入れ替えます。複数のバージョンに入れる場合は 1 つずつ実行します。
+3. 「ファイル → 読み込み → M3WE Project」を使います。Adobe 共通の MediaCore への導入は任意です。標準のファイル選択や元の音声が必要な場合に、下記の手順で別途設定します。
+4. 削除するときは Windows の「設定」→「アプリ」から対象の **M3WE Link for After Effects** を選びます。手動で入れた MediaCore のファイルは別途取り外します。
+
+### 手動で配置する場合
+
 Windows x64 用です。After Effects 27.0.1 で動作を確認しています。`app\target\release\AfterEffects\M3WE Importer` にある、M3WE 本体と組み合わせてビルドしたプラグインを使用します。インストール先に古い組み合わせが残っていないか確認してください。
 
 | ファイル | 役割 |
@@ -125,7 +132,7 @@ Pop-Location
 .\plugins\after-effects\build.ps1 -Product M3WE -Sdk $env:AE_SDK_EXAMPLES -PremiereSdk $env:PR_SDK_EXAMPLES
 ```
 
-`-PremiereSdk` と環境変数 `PR_SDK_EXAMPLES` を両方省略すると、AE 専用の 2 本を生成します。出力先は `app\target\release\AfterEffects\M3WE Importer` です。プラグインはビルド時に決めた `M3WE.exe` の絶対パスを使います。実行ファイルを移動した場合は `-Engine` に新しいパスを指定して再ビルドします。
+`-PremiereSdk` と環境変数 `PR_SDK_EXAMPLES` を両方省略すると、AE 専用の 2 本を生成します。出力先は `app\target\release\AfterEffects\M3WE Importer` です。M3WE Link はインストーラーが Windows に登録した `M3WE.exe` を使います。開発時はプラグインと同じフォルダーに置く方法もあります。作品のあるフォルダーや PATH からは起動しません。
 
 ## 描画処理と奥行きの受け渡し
 

@@ -3,7 +3,7 @@ import {monitorItems,Overlay} from './Projector'
 import {useEffect,useLayoutEffect,useMemo,useRef,useState} from 'react'
 import {Grip} from './Dock'
 import {SceneEnd} from './SceneEnd'
-import {SequenceHeading} from './Sequence'
+import {ProjectNav,SequenceHeading} from './Sequence'
 import {pane,clock,playhead,navigate,panelLabel,panelSides,send,t,burst,isLight,timecode,clamp,previewLabel,previewRates} from './store'
 import type {Workspace,Args} from './store'
 import {Btn,CommandStrip,Menu,NumberBox,Icon,divider,useBounds} from './widgets'
@@ -73,7 +73,7 @@ function LensName({s,monitor=false}:{s:Workspace,monitor?:boolean}){
   const i=monitor||tick.playing?tick.out??s.rig.out:s.rig.finder??s.rig.out
   return <>{t('カメラ','Camera')} {i+1}</>
 }
-export function Stage({s,composite}:{s:Workspace,composite?:{toolbar:React.ReactNode,overlay:React.ReactNode,jump:(forward:boolean)=>void}}){
+export function Stage({s,composite,showScope}:{s:Workspace,showScope?:boolean,composite?:{toolbar:React.ReactNode,overlay:React.ReactNode,jump:(forward:boolean)=>void}}){
   const [surface,{w,h}]=useBounds<HTMLDivElement>()
   const light=isLight.use()
   const [tool,toolSet]=useState<'pointer'|'orbit'|'pan'|'zoom'>('pointer')
@@ -144,7 +144,7 @@ export function Stage({s,composite}:{s:Workspace,composite?:{toolbar:React.React
     <Playback s={s} jump={composite.jump}/>
   </section>
   return <section className="viewer">
-    <CommandStrip className="view-menu" grip={<Grip panel="view"/>}>
+    <CommandStrip className="view-menu" grip={<><Grip panel="view"/>{showScope&&<ProjectNav s={s}/>}</>}>
       {s.project.active===0?<SequenceHeading s={s}/>:s.library?.preview!=null?<><Icon name="clip"/><strong>{t('プリセットの確認','Preset preview')}</strong>
         <Btn tip={t('プリセットの確認を終了  Esc','End preset preview  Esc')} icon="close" onClick={()=>send('library',{command:{kind:'stop'}})}>{t('確認を終了','End preview')}</Btn></>:
 s.dialogue?<><Icon name="morph"/><strong className="text">{s.actors[s.actor]?.name}</strong>{divider}

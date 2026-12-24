@@ -1548,11 +1548,18 @@ mod tests {
         write(&d, &target)?;
         assert!(write(&d, &target).is_err());
         let expected_digest = origin::digest(&fs::read(&target)?)?;
+        // Windows can return a short (8.3) TEMP path. Compare the resolved
+        // files while both paths still exist, including on a symlinked TEMP.
         let read = crate::motion::open_pmm(&target);
+        let paths = read.as_ref().ok().and_then(|(_, settings)| {
+            settings.pmm_view.origin.as_ref().map(|entry|
+                (entry.file_name.canonicalize(), target.canonicalize()))
+        });
         fs::remove_file(&target)?;
         let (got, mut settings) = read?;
         let origin = settings.pmm_view.origin.take().unwrap();
-        assert_eq!(origin.file_name, target);
+        let (loaded, expected) = paths.unwrap();
+        assert_eq!(loaded?, expected?);
         let identity = serde_json::to_value(origin)?;
         assert_eq!(identity["Digest"], expected_digest);
         assert_eq!(identity["Actors"], serde_json::json!([]));

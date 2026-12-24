@@ -3,7 +3,7 @@ import type {PointerEvent as PE} from 'react'
 import {createPortal} from 'react-dom'
 import {Grip} from './Dock'
 import {useMedia} from './Media'
-import {Btn,Icon,Menu,NumberBox,ScopeTitle,divider} from './widgets'
+import {Btn,Icon,Menu,NumberBox,divider} from './widgets'
 import type {MenuItem} from './widgets'
 import {clamp,playhead,send,shared,t,timecode} from './store'
 import type {Workspace} from './store'
@@ -104,23 +104,22 @@ export function ProjectNav({s}:{s:Workspace}){
     }))]:[]),
   ]
   const name=scene?source.name:p.name
-  const dest=scene?t('シーケンスへ','To sequence'):t('シーンへ','To scene')
+  const sceneLabel=t('シーン','Scene'),sequenceLabel=t('シーケンス','Sequence')
+  const tip=scene?t('シーン一覧・使用箇所・名前の変更','Scenes, uses and rename'):
+    t('シーケンス名の変更・区間やシーンへ移動','Rename sequence or go to a cut or scene')
+  const items=scene?(uses.length?[...scenes,'',...positions]:scenes):[...sequence,'',...scenes]
   return <nav className="project-nav" aria-label={t('編集対象の切り替え','Editing scope')}>
-    <div className="scope-current">
-      <ScopeTitle scene={scene} name={name}/>
-      <Menu key={s.tab} className="scope-name" items={scene?scenes:sequence} tip={name+'　'+(scene?
-          t('シーンの切り替え・追加・名前の変更','Switch, add or rename scenes'):
-          t('シーケンス名の変更・区間へ移動','Rename sequence or go to cut'))}>
-        <span className="text">{name}</span>
-      </Menu>
+    <div className="switch scope-switch" role="group" aria-label={t('編集対象','Edit')}>
+      <Btn className={scene?'scope-current':'scope-go'} active={scene} icon="scene"
+        tip={sceneLabel+'　'+source.name} onClick={()=>open(source.id)}><span>{sceneLabel}</span></Btn>
+      <Btn className={scene?'scope-go':'scope-current'} active={!scene} icon="sequence"
+        tip={sequenceLabel+'　'+p.name} onClick={()=>open(0)}><span>{sequenceLabel}</span></Btn>
     </div>
-    <div className="scope-destination">
-      <Btn className="scope-go" tip={dest+'　'+(scene?p.name:source.name)} onClick={()=>open(scene?0:source.id)}>
-        {!scene&&<Icon name="arrowBack"/>}{dest}<span className="text">{scene?p.name:source.name}</span>{scene&&<Icon name="arrowForward"/>}
-      </Btn>
-      {scene?uses.length>0&&<Menu key={'uses-'+s.tab} className="scope-options" tip={t('このシーンの使用箇所へ移動','Go to a use of this scene')} items={positions}/>
-        :<Menu key={'scenes-'+s.tab} className="scope-options" tip={t('別のシーンを選択・追加','Choose or add a scene')} items={scenes}/>}
-    </div>
+    <Menu key={s.tab+':'+p.active} className="scope-name" tip={name+'　'+tip} items={items}>
+      <span className="text">{name}</span>
+    </Menu>
+    <span className="sr-label" role="status" aria-atomic="true">{(scene?sceneLabel:sequenceLabel)+'　'+name}</span>
+    {divider}
     {rename?.tab===s.tab&&<Rename s={s} id={rename.id} close={()=>setRename(null)}/>}
   </nav>
 }

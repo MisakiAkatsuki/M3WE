@@ -1,5 +1,6 @@
 import {Btn,CommandStrip,Icon,Menu,divider} from './widgets'
 import {CaptureTools,Stage} from './Stage'
+import {ProjectNav} from './Sequence'
 import {Layers} from './CompositeTimeline'
 import {Inspector} from './CompositeInspector'
 import {drag} from './compositeEditor'
@@ -23,7 +24,7 @@ export function CompositeToggle({s}:{s:Workspace}){
 function Toolbar({desk:d}:{desk:Desk}){
   const views:[Compare,string][]=[['before',t('元の映像','Before')],['split',t('左右比較','Split')],['after',t('適用後','After')]]
   const preset=d.stack.preset??(d.layers.length?null:'plain')
-  return <CommandStrip className="comp-toolbar" grip={<EdgeGrip panel="preview"/>}>
+  return <CommandStrip className="comp-toolbar" grip={<><EdgeGrip panel="preview"/><ProjectNav s={d.s}/></>}>
     {d.s.project.active===0?<><Icon name="sequence"/><strong>{t('シーケンス全体','Full sequence')}</strong></>:<><Icon name="camera"/><strong>{t('出力カメラ','Output camera')}</strong></>}
     {divider}
     <div className="switch" role="group" aria-label={t('比較表示','Comparison')}>

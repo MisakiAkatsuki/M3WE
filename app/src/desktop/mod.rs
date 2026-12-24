@@ -36,6 +36,7 @@ mod bench;
 pub(crate) use bench::{benchmark,capture_expressions,measure_ui};
 mod tasks;
 mod closing;
+mod updates;
 mod snapshot;
 mod stage;
 mod uploads;
@@ -67,6 +68,7 @@ enum Mail {
     FootChecked,
     Preview(uploads::Ready),
     Quality(Result<Box<quality::Prepared>>),
+    InstallUpdate(updates::Shared, Reply),
     Shutdown,
     Quit,
 }
@@ -120,8 +122,11 @@ fn run_engine(paths:Vec<PathBuf>, theme:usize, windowed:bool, toon:Option<PathBu
     let application=tauri::Builder::default()
         .manage(bridge.clone())
         .manage(native_menu::Bar::default())
-        .invoke_handler(tauri::generate_handler![perform,remember,native_menu::sync_menu,access::editing])
+        .manage(updates::Service::new(diagnostic))
+        .invoke_handler(tauri::generate_handler![perform,remember,native_menu::sync_menu,access::editing,updates::update_control])
         .setup(move |app|{
+            #[cfg(windows)]
+            app.handle().plugin(tauri_plugin_updater::Builder::new().build())?;
             let window=app.get_webview_window("main").context("ウィンドウを初期化できません")?;
             if !windowed {prefs.restore(&window)?;}
             let size=window.inner_size()?;
@@ -415,6 +420,9 @@ impl Editor {
                 }
             }
             Mail::Audio{id,ticket,path,assign,result}=>self.audio_ready(id,ticket,path,assign,result),
+            Mail::InstallUpdate(service, reply)=>{
+                let _=reply.send(self.install_update(service));
+            }
             Mail::Quit=>{
                 self.play=None;
                 self.residency.play=None;

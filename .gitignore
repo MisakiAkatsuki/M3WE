@@ -6,6 +6,17 @@
 !/README.md
 !/docs/macos.md
 !/THIRD_PARTY_NOTICES.txt
+!/CHANGELOG.md
+!/docs/**/*.md
+!/.github/workflows/*.yml
+!/.github/ISSUE_TEMPLATE/*.yml
+!/.github/pull_request_template.md
+!/deploy/windows/*.ps1
+!/deploy/windows/*.nsh
+!/deploy/windows/*.nsi
+!/deploy/*.mjs
+!/app/tauri.windows.conf.json
+!/app/tauri.macos.conf.json
 !/app/README.md
 !/app/Cargo.toml
 !/app/Cargo.lock
