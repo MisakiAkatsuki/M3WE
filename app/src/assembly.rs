@@ -18,13 +18,16 @@ pub(crate) struct Cut {
     pub offset: u32,
     // None follows the source out point when the scene grows or shrinks.
     pub length: Option<u32>,
+    /// Keep the cut duration on source replacement. A short source holds its last frame.
+    #[serde(default,skip_serializing_if="std::ops::Not::not")]
+    pub hold:bool,
     pub dissolve: u32,
     #[serde(default, skip_serializing_if="Stack::is_empty")]
     pub effects: Arc<Stack>,
 }
 impl Cut {
     pub fn new(id:u32, scene:u32)->Self {
-        Self{id,scene,offset:0,length:None,dissolve:0,effects:Default::default()}
+        Self{id,scene,offset:0,length:None,hold:false,dissolve:0,effects:Default::default()}
     }
 }
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
@@ -96,12 +99,17 @@ pub(crate) struct Span{
     pub start:u32,
     pub offset:u32,
     pub len:u32,
+    pub source_len:u32,
     pub blend:u32,
 }
 impl Span{
+    pub fn sequence_frame(&self,source:u32)->Option<u32>{
+        let relative=source.checked_sub(self.offset)?;
+        (relative<self.source_len).then(||self.start+relative)
+    }
     pub fn end(&self)->u32{self.start+self.len-1}
     pub fn source_time(&self,frame:f32)->f32{
-        self.offset as f32+(frame-self.start as f32).clamp(0.,(self.len-1) as f32)
+        self.offset as f32+(frame-self.start as f32).clamp(0.,(self.source_len-1) as f32)
     }
 }
 /// Use the same inclusive endpoints for the time ruler, mixer and exporter.
@@ -112,7 +120,9 @@ pub(crate) fn arrange(cuts:&[Cut],mut last:impl FnMut(u32)->Option<u32>)->Result
         let end=last(cut.scene).context("参照先のシーンがありません")?;
         let offset=cut.offset.min(end);
         let available=end-offset+1;
-        let len=cut.length.unwrap_or(available).min(available);
+        let requested=cut.length.unwrap_or(available);
+        let source_len=requested.min(available);
+        let len=if cut.hold{requested}else{source_len};
         ensure!(len>0,"長さは1フレーム以上にしてください");
         let (start,blend)=spans.last().map_or((0,0),|p|{
             // Reserve at least one frame in each shot with no transition.
@@ -120,9 +130,16 @@ pub(crate) fn arrange(cuts:&[Cut],mut last:impl FnMut(u32)->Option<u32>)->Result
             (p.end()+1-blend,blend)
         });
         ensure!(start.saturating_add(len-1)<=LIMIT,"シーケンスの長さが上限を超えています");
-        spans.push(Span{cut:cut.clone(),start,offset,len,blend});
+        spans.push(Span{cut:cut.clone(),start,offset,len,source_len,blend});
     }
     Ok(spans)
+}
+/// Include a second on either side of each transition, limited to the adjacent cuts.
+pub(crate) fn context_range(spans:&[Span],index:usize)->(u32,u32){
+    let cut=&spans[index];
+    let start=index.checked_sub(1).map_or(cut.start,|i|cut.start.saturating_sub(30).max(spans[i].start));
+    let end=spans.get(index+1).map_or(cut.end(),|next|cut.end().saturating_add(30).min(next.end()));
+    (start,end)
 }
 pub(crate) fn locate(spans:&[Span],frame:f32)->Option<(usize,f32)>{
     let i=spans.partition_point(|s|s.start as f32<=frame).checked_sub(1)?;

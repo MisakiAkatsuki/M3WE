@@ -220,6 +220,7 @@ impl Editor{
         if !matches!(action,Time{command:super::time::Event::Mode{..}|super::time::Event::Columns{confirm:false,..}|super::time::Event::Paste{preview:true,..},..}|State|Wave{..}|Audio{..}|Viewport{..}|Loop|Rate{..}|Play|Appearance{..}|Mask|Outside|Margin{..}|Capture{..}){
             let stopped=self.play.is_none() && self.residency.play.is_none();
             self.play=None;
+            self.review_source=None;
             self.residency.play=None;
             // A paused ruler seek synchronizes the new position in display_current.
             if !stopped || !matches!(action,Seek{..}){self.sync_audio();}
@@ -231,7 +232,11 @@ impl Editor{
                 return Ok(self.snapshot())
             }
             RetryPreview=>self.retry_preview(),
-            Sequence{command}=>self.sequence_edit(command)?,
+            Sequence{command}=>{
+                let review=matches!(command,super::sequence::Command::Review{..});
+                self.sequence_edit(command)?;
+                if review{return Ok(self.snapshot())}
+            }
             Composite{..}|SaveDecision{..}|Access{..}|Quality{..}|Layout{..}|Screen{..}|Samples{..}|PresetTrace{..}=>unreachable!(),
             Pmd{command,revision}=>{
                 if matches!(command,super::pmd::Command::Open){
@@ -503,7 +508,7 @@ impl Editor{
                     }
                     return Ok(self.snapshot())
                 }
-                self.play=None;self.residency.play=None;
+                self.review_source=None;self.play=None;self.residency.play=None;
                 let d=self.dm();
                 if d.speed!=speed{d.speed=speed;d.mark_project_change();}
                 d.set_preview_hz(hz);

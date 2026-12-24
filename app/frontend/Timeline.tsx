@@ -11,6 +11,7 @@ import {EventName,EventTools,RecordTools} from './SceneTracks'
 import {Btn,CommandStrip,Menu,Icon,NumberBox,divider,Switch,useBounds} from './widgets'
 import type {SymbolName} from './widgets'
 import {AudioTrack} from './AudioTrack'
+import {sourceUsage,SourceContext,SourceShade} from './Sequence'
 import {MarkerMenu,keyItems,rangeItems,timeOp,openTime} from './TimeTools'
 import {canMakeClip,TrackName,commandClip,clipSpan,clipRows,expandRow,togglePart} from './ClipTracks'
 import {MediaName,MediaLane,MediaTools,MediaKeyTools,mediaRows} from './MediaTracks'
@@ -104,6 +105,7 @@ export function Timeline({s,mode,change}:{s:Workspace,mode:Mode,change:(m:Mode)=
   const {start:a,end:b,windowTo,center,reveal}=useTimeWindow(s,width)
   const dx=width/Math.max(1,b-a)
   const x=(n:number)=>margin+(n-a)*dx
+  const usage=useMemo(()=>sourceUsage(s.project),[s.project])
   const frame=(mx:number)=>clamp(Math.round(a+(mx-margin)/Math.max(.0001,dx)),0,s.end)
   const marks=Object.keys(s.markers).map(Number)
   const nearby=(mx:number,distance=7)=>marks.filter(f=>Math.abs(mx-x(f))<distance).sort((i,j)=>Math.abs(mx-x(i))-Math.abs(mx-x(j)))[0]
@@ -774,7 +776,10 @@ export function Timeline({s,mode,change}:{s:Workspace,mode:Mode,change:(m:Mode)=
           <Btn tip={t('タイムライン全体を表示  Shift+Home','Show full timeline  Shift+Home')} icon="fit" onClick={()=>windowTo(0,s.end)}/>
         </div>
       </CommandStrip>
-      <AudioTrack s={s} start={a} end={b} margin={margin} wheel={wheel}/>
+      <div className="tl-reference">
+        {usage&&<SourceContext s={s} usage={usage} w={w} x={x} wheel={wheel} reveal={reveal}/>}
+        <AudioTrack s={s} start={a} end={b} margin={margin} wheel={wheel}/>
+      </div>
       <div className="lanes" data-expression={expression}>
         <div className="gutter" onWheel={e=>scrollBy(Math.sign(e.deltaY)*3)} onPointerDownCapture={e=>{if(!(e.target as Element).closest('.media-name'))media.close()}}>
           <div className="gutter-head">{expression?t('セリフ・口パク','Dialogue & lip sync'):graph?<span className="text">{s.title}</span>:!clips&&filter==='axes'?<span className="text">{s.title}</span>:t('トラック','Tracks')}<span className="spring"/>{expression?s.dialogue?.tracks.length:graph?graphSettings:rows.length}</div>
@@ -806,6 +811,7 @@ export function Timeline({s,mode,change}:{s:Workspace,mode:Mode,change:(m:Mode)=
           </div>
           {!graph&&!expression&&visible.map((r,i)=>r.media&&<MediaLane key={r.media.type+'-'+(r.media.layers[0]?.id??0)+'-'+(r.media.field?.id??'')}
             lane={r.media} top={ruler+hints+i*rowHeight} height={rowHeight} clips={clips} x={x} dx={dx} w={w} wheel={wheel}/>)}
+          {usage&&<SourceShade usage={usage} x={x} w={w} top={ruler}/>}
           <div ref={cursor} className="playhead" aria-hidden style={{top:ruler-4}}><i style={{top:4-ruler}}/></div>
           <ReturnToPlayhead start={a} end={b} center={center}/>
           {(graph&&hud||inList&&motion?.graph)&&<div className="graph-hud"><i className={'swatch ch'+s.axis%3}/><b>{s.title}</b> {s.labels[s.axis]}

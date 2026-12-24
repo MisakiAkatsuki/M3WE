@@ -18,6 +18,7 @@ pub(super) enum Event {
 
 impl Editor {
     pub(super) fn start_preview(&mut self,span:Option<(u32,u32)>)->Result<()>{
+        if span.is_none(){self.review_source=None}
         let d=self.d();
         ensure!(!d.has_drafts(),"未登録の編集があります。キーを登録するか、変更を取り消してください");
         if let Some((a,b))=span{ensure!(a<=b&&b<=d.scene.end,"再生範囲が作品の長さを超えています");}
@@ -58,9 +59,10 @@ impl Editor {
             if play.until.is_some()||!self.d().pmm_view.move_cursor{
                 self.dm().seek(play.origin);
             }
-            self.sync_audio();
-            self.display_current()?;
         }
+        self.return_to_source()?;
+        self.sync_audio();
+        self.display_current()?;
         Ok(())
     }
     pub(super) fn timeline_command(&mut self,event:Event)->Result<Option<Value>>{

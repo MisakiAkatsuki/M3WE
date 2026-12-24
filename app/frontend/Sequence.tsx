@@ -11,10 +11,11 @@ import {drag} from './compositeEditor'
 import {names,preset,presetKeys,makeEffect,addLayer,tools,ids,effectParams,luts} from './compositeModel'
 import type {Stack,Preset,Kind} from './compositeModel'
 import {composing} from './typing'
+import {commandKey} from './platform'
 import './sequence.css'
 
 type SceneItem={id:number,name:string,end:number,models:number,cameras:number,effects:number,audio:boolean}
-type Piece={id:number,scene:number,offset:number,length:number,start:number,blend:number,follow:boolean,effects:Stack}
+type Piece={id:number,scene:number,offset:number,length:number,sourceLength:number,start:number,blend:number,follow:boolean,effects:Stack}
 export type Project={active:number,lastScene:number,name:string,scenes:SceneItem[],selected:number|null,cuts:Piece[],end:number}
 export const editProject=(s:Workspace,kind:string,args:Record<string,unknown>={})=>send('sequence',{command:{kind,...args}},s.tab)
 const byId=(s:Workspace,id:number)=>s.project.scenes.find(a=>a.id===id)!
@@ -230,12 +231,81 @@ function canSplit(p:Project,c:Piece,f:number){
   const next=p.cuts[p.cuts.indexOf(c)+1]
   return f>c.start+c.blend&&f<c.start+c.length-(next?.blend??0)
 }
+type Occurrence={piece:Piece,index:number}
+type SourceUsage={items:Occurrence[],current:Occurrence,gaps:[number,number][]}
+export function sourceUsage(p:Project):SourceUsage|null{
+  if(!p.active||p.scenes.length===1&&p.cuts.length===1&&p.cuts[0].follow&&!p.cuts[0].offset)return null
+  const items=p.cuts.flatMap((piece,i)=>piece.scene===p.active?[{piece,index:i+1}]:[])
+  if(!items.length)return null
+  const current=items.find(c=>c.piece.id===p.selected)??items[0]
+  // Merge ranges used more than once before shading gaps in the scene.
+  const gaps:[number,number][]=[]
+  let edge=-Infinity
+  for(const {piece:c} of [...items].sort((a,b)=>a.piece.offset-b.piece.offset)){
+    if(c.offset>edge)gaps.push([edge,c.offset])
+    edge=Math.max(edge,c.offset+c.sourceLength)
+  }
+  gaps.push([edge,Infinity])
+  return {items,current,gaps}
+}
+
+function SequenceClock({s,c}:{s:Workspace,c:Piece}){
+  const delta=Math.floor(playhead.use())-c.offset
+  const inside=delta>=0&&delta<c.sourceLength
+  const f=c.start+(inside?delta:0)
+  const label=inside?t('シーケンスの同じ位置を開く','Open this frame in the sequence'):t('シーケンスで区間の先頭を開く','Open the cut start in the sequence')
+  return <Btn className="source-clock" tip={label+'　'+f+' F'} onClick={()=>editProject(s,'open',{id:0,cut:c.id})}>
+    <span className="text">{inside?f+' F':t('範囲外','Outside')}</span>
+  </Btn>
+}
+type SourceScale={usage:SourceUsage,x:(frame:number)=>number,w:number}
+export function SourceContext({s,usage,x,w,wheel,reveal}:SourceScale & {s:Workspace,reveal:(from:number,to:number)=>void,
+  wheel:(deltaX:number,deltaY:number,ctrl:boolean,shift:boolean,mx:number)=>void}){
+  const {items,current}=usage
+  const focus=async(c:Piece)=>{
+    if(await editProject(s,'focus',{id:c.id}))reveal(c.offset,c.offset+c.sourceLength-1)
+  }
+  const name=({piece:c,index}:Occurrence)=>'#'+index+'　'+timeSpan(c)
+  const hint=(u:Occurrence)=>t('シーン内 ','Source ')+u.piece.offset+' – '+(u.piece.offset+u.piece.sourceLength-1)+' F　→　'+s.project.name+'　'+name(u)
+  return <div className="source-context">
+    <div className="source-actions">
+      <Menu icon="sequence" tip={t('シーケンスでの使用箇所','Uses in sequence')+'　'+hint(current)}
+        items={[t('シーケンスでの使用箇所','Uses in sequence'),...items.map(u=>({
+          label:name(u),hint:hint(u),checked:current===u,run:()=>focus(u.piece)}))]}>
+        <span className="text">{t('区間 ','Cut ')+current.index}</span>
+      </Menu>
+      <SequenceClock s={s} c={current.piece}/>
+      <Btn icon="play" tip={t('前後のカットを含めて再生し、このシーンに戻る','Play with adjacent cuts, then return to this scene')}
+        onClick={()=>editProject(s,'review',{id:current.piece.id})}><span>{t('前後再生','Review')}</span></Btn>
+    </div>
+    <div className="source-spans" onWheel={e=>wheel(e.deltaX,e.deltaY,commandKey(e)||e.altKey,e.shiftKey,e.clientX-e.currentTarget.getBoundingClientRect().left)}>
+      {items.map(u=>{
+        const c=u.piece,left=Math.max(0,x(c.offset-.5)),right=Math.min(w,x(c.offset+c.sourceLength-.5))
+        return right>left&&<button key={c.id} aria-current={current===u} aria-label={hint(u)} title={hint(u)}
+          style={{left,width:Math.max(1,right-left)}} onClick={()=>focus(c)}>
+          <span className="text">{name(u)}</span></button>
+      })}
+    </div>
+  </div>
+}
+export function SourceShade({usage,x,w,top}:{top:number}&SourceScale){
+  return <div className="source-shade" style={{top}} aria-hidden>
+    {usage.gaps.map(([a,b],i)=>{
+      const left=a===-Infinity?0:Math.max(0,x(a-.5)),right=b===Infinity?w:Math.min(w,x(b-.5))
+      return right>left&&<i key={i} style={{left,width:right-left}}/>
+    })}
+  </div>
+}
+const reused=(s:Workspace,c:Piece)=>s.project.cuts.some(p=>p.id!==c.id&&p.scene===c.scene)
+const uniqueTip=()=>t('この区間用にシーンを複製し、ほかの区間と別々に編集','Copy the source scene for this cut so edits stay separate')
+
 export function cutActions(s:Workspace):MenuItem[]{
   const c=activeCut(s),disabled=!c||s.compositeOpen
   return [
     '',{label:t('シーンを編集','Edit scene'),icon:'scene',disabled,run:()=>c&&openSource(s,c)},
     {label:t('区間を分割','Split scene cut'),icon:'split',disabled,run:()=>c&&editProject(s,'split',{id:c.id,at:Math.floor(playhead.get())})},
-    {label:t('区間を複製','Duplicate scene cut'),icon:'copy',disabled,run:()=>c&&editProject(s,'duplicate',{id:c.id})},
+    {label:t('区間を複製（シーンを共有）','Duplicate cut with shared scene'),icon:'copy',disabled,run:()=>c&&editProject(s,'duplicate',{id:c.id})},
+    {label:t('この区間を独立','Make cut unique'),hint:uniqueTip(),disabled:disabled||!c||!reused(s,c),run:()=>c&&editProject(s,'detach',{id:c.id})},
     {label:t('区間を削除','Remove scene cut'),icon:'delete',disabled,run:()=>c&&editProject(s,'delete',{id:c.id})}
   ]
 }
@@ -255,7 +325,7 @@ export function SequenceTools({s}:{s:Workspace}){
       <Btn icon="dissolve" disabled={!join||max<1} active={!!join?.blend} tip={tip}
         onClick={()=>join&&editProject(s,'dissolve',{id:join.id,frames:join.blend?0:Math.min(12,max)})}>
         {t('ディゾルブ','Dissolve')}{!!join?.blend&&' '+join.blend+' F'}</Btn>
-      {divider}<Btn icon="copy" disabled={!c} tip={t('区間を複製　Ctrl＋D','Duplicate cut  Ctrl+D')} onClick={()=>c&&editProject(s,'duplicate',{id:c.id})}/>
+      {divider}<Btn icon="copy" disabled={!c} tip={t('元のシーンを共有して区間を複製　Ctrl＋D','Duplicate cut with shared scene  Ctrl+D')} onClick={()=>c&&editProject(s,'duplicate',{id:c.id})}/>
       <Btn icon="delete" disabled={!c} tip={t('区間を削除　Delete　元シーンは残ります','Remove cut and keep its source  Delete')} onClick={()=>c&&editProject(s,'delete',{id:c.id})}/>
     </div>
 }
@@ -310,7 +380,7 @@ export function SequenceLane({x,dx,w}:{x:(f:number)=>number,dx:number,w:number})
         if(!final)show(c.start+c.blend-frames,t('ディゾルブ ','Dissolve ')+frames+' F')
         else {m.close();void editProject(s,'dissolve',{id:c.id,frames})}
       }else{
-        const delta=part==='head'?clamp(n,-c.offset,c.length-1):clamp(n,1-c.length,end+1-c.offset-c.length)
+        const delta=part==='head'?clamp(n,-c.offset,c.sourceLength-1):clamp(n,1-c.length,Math.max(0,end+1-c.offset-c.length))
         const length=c.length+(part==='head'?-delta:delta)
         const offset=c.offset+(part==='head'?delta:0)
         if(!final)show(c.start+(part==='head'?0:c.length)+delta,length+' F')
@@ -424,7 +494,7 @@ function CutProperties({s,c}:{s:Workspace,c:Piece}){
   const pos=s.project.cuts.indexOf(c)
   const id=c.id
   const {join,max,tip,outgoing}=transition(s.project,c)
-  const last=c.offset+c.length-1
+  const last=c.offset+c.sourceLength-1,held=c.length-c.sourceLength
   const trim=(start:number,end:number)=>editProject(s,'trim',{id,offset:start,length:end-start+1})
   const move=(before?:number)=>editProject(s,'move',{id,before:before??null})
   return <div className="cut-properties">
@@ -435,14 +505,25 @@ function CutProperties({s,c}:{s:Workspace,c:Piece}){
         <Btn tip={t('区間の先頭に移動','Go to cut start')} icon="first" onClick={()=>editProject(s,'select',{id,jump:true})}>{t('先頭へ','Go to start')}</Btn>
       </div>
     </div>
+    <div className="project-pair cut-source">
+      <Menu icon="scene" tip={t('長さ、ディゾルブ、エフェクトを保ってシーンを差し替え','Replace the scene and keep duration, dissolves and effects')}
+        disabled={s.project.scenes.length<2} items={s.project.scenes.map(scene=>{
+          const freeze=Math.max(0,c.length-scene.end-1)
+          const label=scene.name+(freeze&&scene.id!==c.scene?t('　末尾を '+freeze+' F 保持','　Hold last frame for '+freeze+' F'):'')
+          return {label,hint:label,checked:scene.id===c.scene,disabled:scene.id===c.scene,run:()=>editProject(s,'replace',{id,scene:scene.id})}
+        })}>{t('差し替え','Replace')}</Menu>
+      <Btn tip={reused(s,c)?uniqueTip():t('このシーンを使っているのは、この区間だけです','This cut already has its own scene')}
+        icon="copy" disabled={!reused(s,c)} onClick={()=>editProject(s,'detach',{id})}>{t('区間を独立','Make unique')}</Btn>
+    </div>
+    {held>0&&<p className="project-note cut-hold">{t('最後のフレームを '+held+' F 保持','Last frame held for '+held+' F')}</p>}
     <h3>{t('シーン内の範囲','Source range')}<span className="spring"/>
       <Btn tip={t('シーンの全フレームを使用','Use the entire source scene')} disabled={!c.offset&&c.follow}
         onClick={()=>editProject(s,'trim',{id,offset:0,length:null})}>{t('全体','Full')}</Btn>
     </h3>
     <div className="cut-fields">
-      <label>{t('開始','In')}<NumberBox min={0} max={last} v={c.offset} label={t('シーン内の開始フレーム','Source in')} onSet={v=>trim(v,last)}/> F</label>
+      <label>{t('開始','In')}<NumberBox min={0} max={last} v={c.offset} label={t('シーン内の開始フレーム','Source in')} onSet={v=>trim(v,last+held)}/> F</label>
       <label>{t('終了','Out')}<NumberBox min={c.offset} max={item.end} v={last} label={t('シーン内の終了フレーム','Source out')} onSet={v=>trim(c.offset,v)}/> F</label>
-      <label>{t('長さ','Duration')}<NumberBox min={1} max={item.end-c.offset+1} v={c.length} label={t('使用する長さ','Duration')} onSet={length=>editProject(s,'trim',{id,offset:c.offset,length})}/> F</label>
+      <label>{t('長さ','Duration')}<NumberBox min={1} max={Math.max(c.length,item.end-c.offset+1)} v={c.length} label={t('使用する長さ','Duration')} onSet={length=>editProject(s,'trim',{id,offset:c.offset,length})}/> F</label>
       {join&&<label title={tip}>{outgoing?t('次へディゾルブ','Dissolve out'):t('前からディゾルブ','Dissolve in')}
         <NumberBox min={0} max={max} v={join.blend} disabled={max<1} label={tip}
           onSet={frames=>editProject(s,'dissolve',{id:join.id,frames})}/> F</label>}
