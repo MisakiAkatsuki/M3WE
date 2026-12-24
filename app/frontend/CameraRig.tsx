@@ -28,18 +28,18 @@ export function CameraRigControl({s,frame}:{s:Workspace,frame:number}){
         <Btn disabled={!current} tip={t('このカメラのリグ設定を削除','Clear the rig on this camera')}
           onClick={()=>apply(null)}>{t('リセット','Reset')}</Btn>
       </div>
-      <span className="faint">{t('位置の追従','Follow position')}</span>
+      <span className="tracking-label">{t('位置の追従先','Follow subject')}</span>
       <FocusPicker s={s} label={t('位置の追従先','Follow subject')} value={follow} allowPoint={false}
         empty={t('追従なし','None')} set={value=>void apply({follow:value})}/>
-      {follow&&<ScrubField label={t('追従の強さ','Follow strength')} v={amount} min={0} max={100} unit="%" onSet={n=>void apply({amount:n})}/>}
+      {follow&&<ScrubField label={t('追従の強さ','Follow strength')} slider v={amount} min={0} max={100} unit="%" onSet={n=>void apply({amount:n})}/>}
       <div className="motion-rate" title={t('注視点の周りを回転。負の値で逆回り','Orbit around the target. Negative values reverse the direction.')}>
         <span>{t('周回速度','Orbit speed')}</span>
         <NumberBox label={t('周回速度','Orbit speed')} v={orbit} min={-360} max={360} precision={1} onSet={n=>void apply({orbit:n})}/>
         {t('°/秒','°/s')}
       </div>
-      <ScrubField label={t('手持ちの揺れ','Handheld shake')} v={shake} min={0} max={100} unit="%" onSet={n=>void apply({shake:n})}/>
+      <ScrubField label={t('手持ちの揺れ','Handheld shake')} slider v={shake} min={0} max={100} unit="%" onSet={n=>void apply({shake:n})}/>
       {shake>0&&<div className="tracking-strength">
-        <label className="motion-rate">{t('速さ','Speed')}
+        <label className="motion-rate"><span>{t('揺れの速さ','Shake speed')}</span>
           <NumberBox label={t('揺れの速さ','Shake speed')} v={speed} min={0.1} max={6} precision={1} step={0.1} onSet={n=>void apply({speed:n})}/>×</label>
         <ScrubField label={t('シード','Seed')} v={seed} min={0} max={65535} onSet={n=>void apply({seed:n})}/>
       </div>}

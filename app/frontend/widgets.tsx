@@ -85,9 +85,10 @@ export function ScopeTitle({scene,name}:{scene:boolean,name:string}){
     <span className="sr-label">{' '+name}</span>
   </strong>
 }
-export function SearchBox({label,placeholder=label,value,change,field,onEmptyEscape,onEnter}:{
+export function SearchBox({label,placeholder=label,value,change,field,onEmptyEscape,onEnter,suggestions}:{
   label:string,placeholder?:string,value:string,change:(value:string)=>void,field?:RefObject<HTMLInputElement|null>,
-  onEmptyEscape?:()=>void,onEnter?:()=>void
+  onEmptyEscape?:()=>void,onEnter?:()=>void,
+  suggestions?:{id:string,active?:string,move:(step:1|-1)=>void}
 }){
   const local=useRef<HTMLInputElement>(null)
   const ref=field??local
@@ -95,8 +96,14 @@ export function SearchBox({label,placeholder=label,value,change,field,onEmptyEsc
   return <div className="find filter-box" role="search" aria-label={label}>
     <Icon name="search" size={16}/>
     <input type="search" ref={ref} aria-label={label} placeholder={placeholder} title={label} spellCheck={false}
+      role={suggestions?'combobox':undefined} aria-autocomplete={suggestions?'list':undefined}
+      aria-expanded={suggestions?!!suggestions.active:undefined} aria-controls={suggestions?.active?suggestions.id:undefined}
+      aria-activedescendant={suggestions?.active}
       value={value} onChange={e=>change(e.target.value)} onKeyDown={e=>{
         if(composing(e))return
+        if(suggestions?.active&&(e.key==='ArrowDown'||e.key==='ArrowUp')&&!commandKey(e)&&!e.altKey&&!e.shiftKey){
+          e.preventDefault();e.stopPropagation();suggestions.move(e.key==='ArrowDown'?1:-1);return
+        }
         if(e.key==='Escape'){
           e.preventDefault();e.stopPropagation()
           if(value)clear()
@@ -196,12 +203,18 @@ export function NumberBox({v,onSet,label,tip=label,min=-1e6,max=1e6,precision=0,
       }
     }}/>
 }
-export function ScrubField({label,v,min,max,onSet,unit='',className=''}:{label:string,v:number,min:number,max:number,onSet:(v:number)=>void,unit?:string,className?:string}){
+export function ScrubField({label,v,min,max,onSet,unit='',className='',slider=false}:{
+  label:string,v:number,min:number,max:number,onSet:(v:number)=>void,unit?:string,className?:string,slider?:boolean
+}){
   const [draft,show]=useState<number|null>(null)
   const start=useRef<{x:number,base:number}|null>(null)
   function slide(e:React.PointerEvent){
     const p=start.current
     return p?Math.max(min,Math.min(max,p.base+Math.round((e.clientX-p.x)/(e.shiftKey?6:2)))):v
+  }
+  function finish(){
+    if(draft!==null&&draft!==v)onSet(draft)
+    show(null)
   }
   return <div className={'scrub-field '+className}>
     <span title={t('左右にドラッグして調整。Shiftで微調整','Drag to adjust. Hold Shift for precision.')}
@@ -209,6 +222,11 @@ export function ScrubField({label,v,min,max,onSet,unit='',className=''}:{label:s
       onPointerMove={e=>{if(start.current)show(slide(e))}}
       onPointerUp={e=>{if(!start.current)return;const value=slide(e);show(null);start.current=null;if(value!==v)onSet(value)}}
       onLostPointerCapture={()=>{show(null);start.current=null}}>{label}</span>
+    {slider&&<input type="range" min={min} max={max} value={draft??v} aria-valuetext={(draft??v)+unit}
+      aria-label={t(label+'の調整','Adjust '+label)} onChange={e=>show(e.currentTarget.valueAsNumber)}
+      onPointerDown={e=>e.currentTarget.setPointerCapture(e.pointerId)} onPointerUp={finish}
+      onPointerCancel={()=>show(null)} onBlur={finish}
+      onKeyDown={e=>{if(e.key==='Escape'){e.preventDefault();show(null)}}} onKeyUp={finish}/>}
     <NumberBox label={label} min={min} max={max} v={draft??v} onSet={onSet}/>{unit}
   </div>
 }
