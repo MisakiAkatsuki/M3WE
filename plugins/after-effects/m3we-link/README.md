@@ -123,7 +123,7 @@ Pop-Location
 .\plugins\after-effects\build.ps1 -Product M3WE -Sdk $env:AE_SDK_EXAMPLES -PremiereSdk $env:PR_SDK_EXAMPLES
 ```
 
-`-PremiereSdk` と環境変数 `PR_SDK_EXAMPLES` を両方省略すると、AE 専用の 2 本を生成します。出力先は `app\target\release\AfterEffects\M3WE Importer` です。プラグインはビルド時に決めた `M3WE.exe` の絶対パスを使います。実行ファイルを移動した場合は `-Engine` に新しいパスを指定して再ビルドします。
+`-PremiereSdk` と環境変数 `PR_SDK_EXAMPLES` を両方省略すると、AE 専用の 2 本を生成します。出力先は `app\target\release\AfterEffects\M3WE Importer` です。M3WE Link はインストーラーが Windows に登録した `M3WE.exe` を使います。開発時はプラグインと同じフォルダーに置く方法もあります。作品のあるフォルダーや PATH からは起動しません。
 
 ## 描画処理と奥行きの受け渡し
 

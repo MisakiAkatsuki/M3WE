@@ -2,7 +2,6 @@
 param(
     [string]$Sdk = $env:AE_SDK_EXAMPLES,
     [string]$PremiereSdk = $env:PR_SDK_EXAMPLES,
-    [string]$Engine = (Join-Path $PSScriptRoot '..\..\app\target\release\M3WE.exe'),
     [ValidateSet('M3WE','MMD')][string]$Product = 'M3WE',
     [string]$MmdHost = (Join-Path $PSScriptRoot '..\..\app\target\release\MMDFileHost.exe'),
     [string]$Destination = (Join-Path $PSScriptRoot '..\..\app\target\release\AfterEffects'),
@@ -19,8 +18,6 @@ if ($mmd) {
     if ([IO.Path]::GetFileName($MmdHost) -ine 'MMDFileHost.exe') {throw 'Build MMDFileHost.exe first.'}
     $package = 'MMD Importer & Exporter'
 } else {
-    $Engine = (Resolve-Path -LiteralPath $Engine).Path
-    if ([IO.Path]::GetFileName($Engine) -ine 'M3WE.exe') {throw 'Build M3WE.exe first.'}
     $package = 'M3WE Importer'
 }
 $Destination=Join-Path $Destination $package
@@ -45,9 +42,6 @@ $work = Join-Path $env:TEMP "$Product-FileIO-AE-Release-x64"
 $null=New-Item -ItemType Directory -Path $work,$Destination -Force
 $Destination=(Resolve-Path -LiteralPath $Destination).Path
 $utf8=[System.Text.UTF8Encoding]::new($false)
-if (!$mmd) {
-    [IO.File]::WriteAllText((Join-Path $work 'EnginePath.h'),"inline constexpr wchar_t engine[] = LR""engine($Engine)engine"";",$utf8)
-}
 $scripts = ''
 $shared=Join-Path $PSScriptRoot 'shared'
 $branch=Join-Path $PSScriptRoot $(if ($mmd) {'mmd-link'} else {'m3we-link'})
