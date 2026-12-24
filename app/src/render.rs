@@ -17,6 +17,9 @@ use std::{
 };
 use wgpu::{self as gpu, util::DeviceExt};
 
+#[cfg(target_os = "macos")]
+#[path = "macos/triangle.rs"]
+mod triangle;
 #[path = "render_mip.rs"]
 mod mip;
 #[path = "render_resolve.rs"]
@@ -591,6 +594,8 @@ struct Frame {
     output_pixels: [f32; 4],
     // xy scale and zw offset from this camera gate to the DXR viewport.
     ray_window: [f32; 4],
+    // x: restrict the live paint sampler to mip level zero.
+    sampling: [u32; 4],
 }
 
 const VIEW_NEAR: f32 = 0.1;
@@ -652,6 +657,7 @@ impl Frame {
             light_count: [camera.extra.count, 0, 0, 0],
             output_pixels: [0.; 4],
             ray_window: [1., 1., 0., 0.],
+            sampling: [0; 4],
         }
     }
 
@@ -856,6 +862,8 @@ enum StagePass {
 }
 
 struct Mesh {
+    #[cfg(target_os = "macos")]
+    triangles: Option<gpu::BindGroup>,
     skin: Option<skin::Resident>,
     rays: Option<ray::Tree>,
     ray_ready: bool,
@@ -994,6 +1002,8 @@ struct AppendTarget {
 /// An owned snapshot of the handles needed to create scene resources.
 /// No model buffers, frame targets, pipelines or CPU vertex arrays are copied.
 pub(crate) struct Uploader {
+    #[cfg(target_os = "macos")]
+    triangle_layout: gpu::BindGroupLayout,
     skin: Option<skin::Pipeline>,
     generation: Arc<()>,
     append: Option<AppendTarget>,
@@ -1379,6 +1389,17 @@ fn toon_rebind_keeps_existing_scene() -> Result<()> {
     Ok(())
 }
 
+#[cfg(target_os = "macos")]
+fn memory_adapter(device: &gpu::Device, _: &gpu::Adapter) -> Option<metal::Device> {
+    // SAFETY: retain the same Metal device as the preview. No driver state
+    // is changed and the borrowed HAL handle stays inside this callback.
+    unsafe {
+        device.as_hal::<gpu::hal::api::Metal, _, _>(|hal| {
+            Some(hal?.raw_device().lock().clone())
+        })
+    }
+}
+
 #[cfg(windows)]
 fn memory_adapter(
     device: &gpu::Device,
@@ -1430,7 +1451,7 @@ fn tab_headroom_reserves_staging_space_and_rejects_over_budget() {
     assert!(!has_tab_headroom(0, 0, 0));
 }
 
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "macos"))]
 #[test]
 #[ignore = "requires a local scene and a GPU with room for one additional tab"]
 fn tab_preview_reuses_meshes_and_reuploads_when_budget_is_unknown() -> Result<()> {
@@ -1579,6 +1600,8 @@ pub struct Renderer {
     surface_scratch: Vec<SurfaceVertex>,
     /// User-selected local directory. Shared toon textures remain external.
     pub shared_toon: Option<PathBuf>,
+    #[cfg(target_os = "macos")]
+    memory_adapter: Option<metal::Device>,
     #[cfg(windows)]
     memory_adapter: Option<windows::Win32::Graphics::Dxgi::IDXGIAdapter3>,
     previous_tab: Option<((u64, u64), Uploaded)>,
@@ -1631,6 +1654,8 @@ struct StagePipelines {
 }
 
 struct PipelineSource {
+    #[cfg(target_os = "macos")]
+    triangle_layout: triangle::Layout,
     device: gpu::Device,
     layout: gpu::PipelineLayout,
     cast_layout: gpu::PipelineLayout,
@@ -1675,6 +1700,12 @@ impl PipelineSource {
                 }
             } else {
                 Default::default()
+            };
+            #[cfg(target_os = "macos")]
+            let (layout, fs) = if samples == 1 && fs == "shade" {
+                (&self.triangle_layout.stage, "single_surface")
+            } else {
+                (layout, fs)
             };
             device.create_render_pipeline(&gpu::RenderPipelineDescriptor {
                 label: Some(fs),
@@ -2599,6 +2630,10 @@ impl Renderer {
         // heaps. Let them grow with the scene instead of reserving the large
         // throughput-oriented pools up front. Export retains its old policy.
         let mut descriptor = gpu::DeviceDescriptor::default();
+        #[cfg(target_os = "macos")]
+        {
+            descriptor.required_features |= gpu::Features::SHADER_PRIMITIVE_INDEX;
+        }
         if preview.is_some() { descriptor.memory_hints = gpu::MemoryHints::MemoryUsage; }
         let (device, queue) = match reuse {
             Some(r) => (r.device.clone(), r.queue.clone()),
@@ -2609,6 +2644,11 @@ impl Renderer {
         crate::desktop::startup::mark("device-created");
         let shader = device.create_shader_module(gpu::ShaderModuleDescriptor {
             label: Some("Stage"),
+            #[cfg(target_os = "macos")]
+            source: gpu::ShaderSource::Wgsl(concat!(
+                include_str!("stage.wgsl"), "\n", include_str!("macos/triangle.wgsl")
+            ).into()),
+            #[cfg(not(target_os = "macos"))]
             source: gpu::ShaderSource::Wgsl(include_str!("stage.wgsl").into()),
         });
         let uniform = gpu::BindGroupLayoutEntry {
@@ -2700,6 +2740,8 @@ impl Renderer {
             push_constant_ranges: &[],
         });
         let pipeline_source = Arc::new(PipelineSource {
+            #[cfg(target_os = "macos")]
+            triangle_layout: triangle::Layout::new(&device, &frame_layout, &material_layout, &shadow_layout),
             device: device.clone(), layout, cast_layout, shader: shader.clone(),
             edge_resolve: Default::default(),
         });
@@ -2742,7 +2784,7 @@ impl Renderer {
             pipelines,
             alternate: None,
             shared_toon: None,
-            #[cfg(windows)]
+            #[cfg(any(windows, target_os = "macos"))]
             memory_adapter: preview.and_then(|_| memory_adapter(&device, &adapter)),
             instance,
             adapter,
@@ -2792,6 +2834,8 @@ impl Renderer {
 
     pub(crate) fn uploader(&self) -> Uploader {
         Uploader {
+            #[cfg(target_os = "macos")]
+            triangle_layout: self.pipeline_source.triangle_layout.geometry.clone(),
             skin: self.skin.clone(),
             generation: self.generation.clone(),
             append: None,
@@ -2805,6 +2849,14 @@ impl Renderer {
     }
 
     fn tab_headroom(&self, incoming: u64) -> bool {
+        #[cfg(target_os = "macos")]
+        if let Some(device) = &self.memory_adapter {
+            return has_tab_headroom(
+                device.recommended_max_working_set_size(),
+                device.current_allocated_size(),
+                incoming,
+            );
+        }
         #[cfg(windows)]
         if let Some(adapter) = &self.memory_adapter {
             use windows::Win32::Graphics::Dxgi::{
@@ -2832,7 +2884,7 @@ impl Renderer {
     }
 
     // The OS can lower our budget while a tab stays active. Check only on
-    // redraws, and keep the DXGI call out of the per-frame playback path.
+    // redraws, and keep the budget query out of the per-frame playback path.
     pub(crate) fn trim_previous_tab(&mut self) {
         if self.previous_tab.is_some() && self.tab_budget_checked.elapsed().as_secs() >= 2 {
             self.tab_budget_checked = std::time::Instant::now();
@@ -3228,7 +3280,7 @@ impl Uploader {
             let has_lips = mark_mouth_detail(&mut original_uv, model);
             let compute = self.skin.as_ref().filter(|_|skin::Resident::fits(&self.device, model, accessory));
             let mut vertex_usage = gpu::BufferUsages::VERTEX | gpu::BufferUsages::COPY_DST | gpu::BufferUsages::COPY_SRC;
-            if compute.is_some() {
+            if cfg!(target_os = "macos") || compute.is_some() {
                 vertex_usage |= gpu::BufferUsages::STORAGE;
             }
             let surface_buffer = self.device.create_buffer_init(&gpu::util::BufferInitDescriptor {
@@ -3248,7 +3300,9 @@ impl Uploader {
                 .create_buffer_init(&gpu::util::BufferInitDescriptor {
                     label: Some("Triangles"),
                     contents: bytemuck::cast_slice(&model.indices),
-                    usage: gpu::BufferUsages::INDEX | gpu::BufferUsages::COPY_SRC,
+                    usage: gpu::BufferUsages::INDEX | gpu::BufferUsages::COPY_SRC
+                        | if cfg!(target_os = "macos") { gpu::BufferUsages::STORAGE }
+                          else { gpu::BufferUsages::empty() },
                 });
             let mut parts = Vec::with_capacity(model.materials.len());
             let mut on_floor = Vec::new();
@@ -3431,6 +3485,8 @@ impl Uploader {
                 ((high - low) / 16.).max(0.00001)
             };
             meshes.push(Mesh {
+                #[cfg(target_os = "macos")]
+                triangles: triangle::bind(&self.device, &self.triangle_layout, &indices, &vertex_buffer, &surface_buffer)?,
                 rays: None, ray_ready: false,
                 occlusion: self.device.create_buffer(&gpu::BufferDescriptor {
                     label: Some("Self-occlusion"),
@@ -3930,6 +3986,7 @@ impl Renderer {
         let mut frame = Frame::new(camera, width as f32 / height as f32, self.shadows.size);
         let size = [width, height];
         frame.set_raster(size, self.post.output_pixels(size, readback), self.samples);
+        frame.sampling[0] = u32::from(self.live_filter == Some(LiveFilter::BaseLevel));
         frame.right[3] = (self.style.ground_brightness * 0.5).clamp(0., 1.);
         frame.up[3] = self.style.ground_opacity.clamp(0., 1.);
         if let Some((ids, _)) = self.matte {
@@ -4209,6 +4266,7 @@ impl Renderer {
                     let size = output.resolved.size();
                     let raster = [size.width, size.height];
                     capture.set_raster(raster, self.post.output_pixels(raster, true), self.samples);
+                    capture.sampling = frame.sampling;
                     capture.right[3] = frame.right[3];
                     capture.up[3] = frame.up[3];
                     capture.shadow_params[2..].copy_from_slice(&frame.shadow_params[2..]);
@@ -4399,6 +4457,11 @@ impl Renderer {
                         pass.draw(0..6, 0..1);
                         continue;
                     }
+                    #[cfg(target_os = "macos")]
+                    if self.samples == 1 && matches!(layer, Layer::Solid | Layer::Translucent | Layer::Additive) {
+                        let Some(group) = mesh.triangles.as_ref() else { continue };
+                        pass.set_bind_group(3, group, &[]);
+                    }
                     mesh.bind_vertices(&mut pass);
                     pass.set_index_buffer(mesh.indices.slice(..), gpu::IndexFormat::Uint32);
                     for part in &mesh.parts {
@@ -4423,6 +4486,11 @@ impl Renderer {
                             (Some(screen), StagePass::Feed) => &screen.inner,
                             _ => &part.material,
                         };
+                        // Primitive indices restart for each material draw.
+                        let first = if cfg!(target_os = "macos") && self.samples == 1
+                            && !matches!(layer, Layer::Outline | Layer::Shadow) {
+                            part.indices.start
+                        } else { 0 };
                         let pipeline = match layer {
                             Layer::Shadow if part.translucent || part.screen.is_some() => continue,
                             Layer::Shadow => &self.pipelines.shadow,
@@ -4438,7 +4506,7 @@ impl Renderer {
                                 pass.set_stencil_reference(reference);
                                 pass.set_pipeline(&self.pipelines.additive_inward);
                                 pass.set_bind_group(1, material, &[]);
-                                pass.draw_indexed(part.indices.clone(), 0, 0..1);
+                                pass.draw_indexed(part.indices.clone(), 0, first..first + 1);
                                 &self.pipelines.additive_open
                             }
                             Layer::Additive => &self.pipelines.additive,
@@ -4464,7 +4532,7 @@ impl Renderer {
                                 pass.draw_indexed(part.indices.clone(), 0, 2..3);
                             }
                         } else {
-                            pass.draw_indexed(part.indices.clone(), 0, 0..1);
+                            pass.draw_indexed(part.indices.clone(), 0, first..first + 1);
                         }
                     }
                 }
