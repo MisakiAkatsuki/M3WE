@@ -28,6 +28,7 @@ export type QualityState={
   dxrAvailable:boolean,dxr:Dxr,
   device:Api,busy:boolean,toon:string|null,
   deform:boolean,models:number,accelerated:number,
+  memoryCap:number|null,
   support:{msaa:boolean,aniso:boolean,active:{msaa:boolean,filter:Filter}}|null
   springs:boolean,preparingSprings:boolean,gpuBake:boolean,springCount:number,springUpdates:number,springStatus:string,
   rays:boolean,rayModels:number,rayTriangles:number,
@@ -79,7 +80,11 @@ export function Quality({s}:{s:Workspace}){
         <Btn key={pixels} active={s.prefs.previewCap===pixels} disabled={lock}
           tip={pixels===960?t('省電力プレビュー（長辺960 px）','Power saver (960 px)'):pixels?pixels+' px':t('表示欄と同じ解像度で描画','Render at native resolution')}
           onClick={()=>update('cap',{pixels})}>{pixels||t('等倍','Native')}</Btn>)}</div>
-      <p>{t('ここまでの設定はプレビューだけに反映されます。','These options affect the preview only.')}</p>
+      <p>{q.memoryCap
+        ?t(`メモリの空きが少ないため、プレビューを長辺 ${q.memoryCap} px までに抑えています。余裕が戻ると選択した設定に戻ります。書き出し画質は変わりません。`,
+           `Low memory. Preview limited to ${q.memoryCap} px until memory recovers. Export quality is unchanged.`)
+        :t('メモリの空きが少なくなると、プレビューの解像度を一時的に下げます。書き出し画質は変わりません。',
+           'Preview resolution drops temporarily when memory is low. Export quality is unchanged.')}</p>
     </section>
     <section>
       <b className="section-title">{t('試験機能','Experiments')}</b>

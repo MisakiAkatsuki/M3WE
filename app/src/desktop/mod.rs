@@ -42,6 +42,7 @@ mod stage;
 mod uploads;
 pub(crate) mod startup;
 mod quality;
+mod memory;
 mod layout;
 mod screen;
 use commands::Action;
@@ -245,6 +246,7 @@ struct Editor {
     recompose:bool,
     bench:Option<bench::Session>,
     target_image:Option<(u32,u32)>,
+    memory:memory::PreviewMemory,
     audio:audio::Audio,
     tx:clock::Inbox,
     saving:std::collections::BTreeMap<u64,PathBuf>,
@@ -301,7 +303,7 @@ impl Editor {
              library:Default::default(),
              exporting:None,rendered:None,render_dirs:Default::default(),last_render:None,
              tabs:vec![Document::new_blank()],index:0,starter:true,play:None,rect:Rect::default(),
-             display:None,display_detached:false,gpu:None,owner:None,messages:vec![],toon:None,clipboard:None,serial:0,selection_source:None,connected:false,last_frame:0.,last_title:String::new()}
+             memory:Default::default(),display:None,display_detached:false,gpu:None,owner:None,messages:vec![],toon:None,clipboard:None,serial:0,selection_source:None,connected:false,last_frame:0.,last_title:String::new()}
     }
     fn d(&self)->&Document{&self.tabs[self.index]}
     fn dm(&mut self)->&mut Document{&mut self.tabs[self.index]}
@@ -441,7 +443,10 @@ impl Editor {
                 self.check_bench();
                 if self.shutdown{break}
             }
-            let idle = if self.play.is_none() { self.prepare_playback_if_idle() } else { None };
+            let mut idle = if self.play.is_none() { self.prepare_playback_if_idle() } else { None };
+            if let Some(wait) = self.maintain_preview_memory() {
+                idle = Some(idle.map_or(wait, |other| other.min(wait)));
+            }
             if let Some(p)=&self.play {
                 let now=Instant::now();
                 if now>=p.next {

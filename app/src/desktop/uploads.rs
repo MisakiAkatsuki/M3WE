@@ -90,10 +90,9 @@ impl Editor {
     }
     // One upload at a time. A rapid A → B → C can reuse A immediately if the
     // user returns while B is uploading. Stale completions never displace A.
-    pub(super) fn ensure_preview(&mut self,playing:bool)->Result<bool>{
+    pub(super) fn ensure_preview(&mut self)->Result<bool>{
         let id=self.d().mcp_id;
         if self.owner==Some(id){
-            if !playing && let Some(g)=&mut self.gpu {g.trim_previous_tab();}
             return Ok(true)
         }
         self.shot=None;

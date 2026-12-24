@@ -1481,6 +1481,13 @@ fn tab_preview_reuses_meshes_and_reuploads_when_budget_is_unknown() -> Result<()
     assert!(gpu.switch_tab(Some(b), a, toon));
     assert_eq!(gpu.meshes[0].vertex_buffer, original);
     assert!(render(&mut gpu)? == before);
+    assert!(gpu.has_cached_tab(b.0));
+    let budget = gpu.preview_budget();
+    gpu.limit_preview_cache(true, budget);
+    assert!(!gpu.has_cached_tab(b.0));
+    assert!(!gpu.tab_headroom(0));
+    assert!(render(&mut gpu)? == before);
+    gpu.limit_preview_cache(false, budget);
     assert!(!gpu.switch_tab(Some(a), (b.0, 1), &None));
     assert!(gpu.switch_tab(None, a, toon));
     gpu.memory_adapter = None;
@@ -1605,7 +1612,7 @@ pub struct Renderer {
     #[cfg(windows)]
     memory_adapter: Option<windows::Win32::Graphics::Dxgi::IDXGIAdapter3>,
     previous_tab: Option<((u64, u64), Uploaded)>,
-    tab_budget_checked: std::time::Instant,
+    limit_cache: bool,
     matte: Option<([usize; 3], bool)>,
     // One visibility/depth pass can cover three shadow receivers. Its
     // channels contain shadow coverage, independent of albedo and outlines.
@@ -2789,7 +2796,7 @@ impl Renderer {
             instance,
             adapter,
             previous_tab: None,
-            tab_budget_checked: std::time::Instant::now(),
+            limit_cache: false,
             matte: None,
             shadow_channels: None,
             shadow_casters: ShadowCasters::All,
@@ -2849,13 +2856,18 @@ impl Renderer {
     }
 
     fn tab_headroom(&self, incoming: u64) -> bool {
+        !self.limit_cache && self.preview_budget().is_some_and(|(budget, usage)| {
+            has_tab_headroom(budget, usage, incoming)
+        })
+    }
+
+    pub(crate) fn preview_budget(&self) -> Option<(u64, u64)> {
         #[cfg(target_os = "macos")]
         if let Some(device) = &self.memory_adapter {
-            return has_tab_headroom(
+            return Some((
                 device.recommended_max_working_set_size(),
                 device.current_allocated_size(),
-                incoming,
-            );
+            ));
         }
         #[cfg(windows)]
         if let Some(adapter) = &self.memory_adapter {
@@ -2867,10 +2879,10 @@ impl Renderer {
             if unsafe { adapter.QueryVideoMemoryInfo(0, DXGI_MEMORY_SEGMENT_GROUP_LOCAL, &mut info) }
                 .is_ok()
             {
-                return has_tab_headroom(info.Budget, info.CurrentUsage, incoming);
+                return Some((info.Budget, info.CurrentUsage));
             }
         }
-        false
+        None
     }
 
     pub(crate) fn has_cached_tab(&self, id: u64) -> bool {
@@ -2883,14 +2895,10 @@ impl Renderer {
         }
     }
 
-    // The OS can lower our budget while a tab stays active. Check only on
-    // redraws, and keep the budget query out of the per-frame playback path.
-    pub(crate) fn trim_previous_tab(&mut self) {
-        if self.previous_tab.is_some() && self.tab_budget_checked.elapsed().as_secs() >= 2 {
-            self.tab_budget_checked = std::time::Instant::now();
-            if !self.tab_headroom(0) {
-                self.previous_tab = None;
-            }
+    pub(crate) fn limit_preview_cache(&mut self, limited: bool, budget: Option<(u64, u64)>) {
+        self.limit_cache = limited;
+        if limited || budget.is_none_or(|(total, used)| !has_tab_headroom(total, used, 0)) {
+            self.previous_tab = None;
         }
     }
 
@@ -2918,7 +2926,6 @@ impl Renderer {
         });
         self.shared_toon = None;
         self.previous_tab = outgoing.zip(scene).filter(|_| self.tab_headroom(0));
-        self.tab_budget_checked = std::time::Instant::now();
         cached.is_some_and(|(_, data)| self.accept_upload(data))
     }
 
@@ -3935,6 +3942,8 @@ impl Renderer {
             depth_or_array_layers: 1,
         };
         if self.output.as_ref().is_none_or(|o| o.extent != extent || o.scale != scale) {
+            // Give up the superseded preview before allocating its replacement.
+            if self.limit_cache { self.output = None; }
             self.output = Some(Output::new(
                 &self.device,
                 &self.frame_layout,

@@ -62,14 +62,14 @@ pub(super) struct Monitor {
 }
 
 impl Monitor {
-    pub fn prepare(&mut self,gpu:&Renderer,aspect:f32,prefs:&stage::Prefs,light:bool)->Result<Option<(&mut Display,Rect,(u32,u32))>>{
+    pub fn prepare(&mut self,gpu:&Renderer,aspect:f32,cap:u32,light:bool)->Result<Option<(&mut Display,Rect,(u32,u32))>>{
         let (cw,ch)=self.size;
         if cw<2||ch<2{return Ok(None)}
         let h=(ch as f32).min(cw as f32/aspect);
         let (w,h)=(((h*aspect).round() as u32).clamp(2,cw),(h.round() as u32).clamp(2,ch));
         let area=Rect{x:(cw-w)/2,y:(ch-h)/2,w,h,client_w:cw,client_h:ch,light,monitor:None};
         if self.surface.is_none(){self.surface=Some(Display::open(self.window.clone(),gpu,area)?);}
-        Ok(self.surface.as_mut().map(|display|(display,area,prefs.image_size(w,h))))
+        Ok(self.surface.as_mut().map(|display|(display,area,crate::render::present::fit_preview(w,h,cap))))
     }
     fn fullscreen(&mut self,set:bool)->Result<()>{
         self.window.set_fullscreen(set)?;
