@@ -7,6 +7,7 @@ pub(super) struct Session {
     owner: Option<u64>,
     pub compare: Compare,
     pub picker: bool,
+    pub gallery: bool,
     pub draft: Option<(u64, u64, Arc<Stack>)>,
 }
 impl Session {
@@ -34,6 +35,8 @@ pub(super) enum Control {
     View {
         compare: Compare,
         picker: bool,
+        #[serde(default)]
+        gallery: bool,
     },
     Preview {
         stack: Option<Arc<Stack>>,
@@ -44,6 +47,7 @@ pub(super) enum Control {
         revision: String,
     },
     Histogram,
+    Gallery { stacks: Vec<Stack> },
     Fonts,
     Pick {
         uv: [f32; 2],
@@ -73,13 +77,14 @@ impl Editor {
                 self.composite = if open { Session::for_document(self.d()) } else { Session::default() };
                 snapshot = true;
             }
-            View { compare, picker } => {
+            View { compare, picker, gallery } => {
                 ensure!(
                     (0.0..=1.).contains(&compare.wipe) && (-3..count as i32).contains(&compare.target),
                     "比較位置または適用先を確認してください"
                 );
                 self.composite.compare = compare;
                 self.composite.picker = picker;
+                self.composite.gallery = gallery;
             }
             Preview { stack, revision } => {
                 if changed.to_string() != revision {
@@ -100,6 +105,22 @@ impl Editor {
                 if self.d().output.compositing!=stack { self.dm().set_compositing(stack); }
                 self.starter=false;
                 snapshot = true;
+            }
+            Gallery { mut stacks } => {
+                if self.play.is_some() || self.recompose || self.owner != Some(owner)
+                    || !self.composite.gallery { return Ok(Value::Null); }
+                let Some(gpu) = &self.gpu else { return Ok(Value::Null) };
+                if !gpu.post.gallery { return Ok(Value::Null); }
+                ensure!((1..=16).contains(&stacks.len()), "プリセットの数を確認してください");
+                for stack in &mut stacks {
+                    stack.validate(count)?;
+                    ensure!(stack.layers.len() == 1 && stack.layers[0].text.is_none()
+                        && stack.layers[0].target == crate::compositing::SCENE,
+                        "プリセットの対象を確認してください");
+                    // Thumbnails have actor coverage but no lens depth.
+                    for fx in &mut stack.layers[0].effects { fx.depth_map = false; }
+                }
+                return Ok(json!(gpu.composite_gallery(&stacks)?));
             }
             Histogram => {
                 if self.play.is_some() || self.recompose || self.owner != Some(owner) {

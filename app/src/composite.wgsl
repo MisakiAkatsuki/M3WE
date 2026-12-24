@@ -245,6 +245,55 @@ fn lut1(c:vec3f,a:vec3f,b:vec3f,d:vec3f,e:vec3f,f:vec3f)->vec3f{
     return (a+(b-a)*saturate(x/64.)+(d-b)*saturate((x-64.)/64.)+
         (e-d)*saturate((x-128.)/64.)+(f-e)*saturate((x-192.)/63.))/255.;
 }
+// RGB24 stops are exactly representable in the effect's f32 uniform slots.
+fn stop_rgb(x:f32)->vec3f {return unpack4x8unorm(u32(x)).bgr;}
+fn look(input_rgb:vec3f,pos:vec2i,uv:vec2f)->vec3f {
+    let style=i32(p.a.y);
+    let frame=(uv-0.5)/p.screen.zw+0.5;
+    var c=input_rgb;
+    if style==17||style==18 {
+        let shift=select(0.27,0.40,style==18);
+        let delta=vec2f(p.screen.z/960.,0.);
+        c.r=mix(c.r,straight(textureSampleLevel(src,samp,uv-delta,0.)).r,shift);
+        c.b=mix(c.b,straight(textureSampleLevel(src,samp,uv+delta,0.)).b,shift);
+    }
+    let l=luminance(c);
+    var m=0.;
+    if p.bg.y>0.5 {m=1.-amount(pos,-2);}
+    var t=l;
+    var sat=p.bg.x;
+    switch style {
+      case 6: {t=mix(l*0.91,l+0.1*(1.-l),m); sat*=0.34+m*0.72;}
+      case 8: {t=mix(l,round(l*5.)/5.,0.73);}
+      case 12: {t=l*(0.86+0.13*m+0.14*smoothstep(0.859,0.992,l));}
+      case 15: {t=mix(l*(0.6+0.4*smoothstep(0.808,0.992,l)),l,m); sat*=0.48+0.54*m;}
+      case 16: {t=smoothstep(0.094,0.902,l);}
+      default: {}
+    }
+    let x=saturate(t)*5.;
+    var out=stop_rgb(p.a.z);
+    out=mix(out,stop_rgb(p.a.w),saturate(x));
+    out=mix(out,stop_rgb(p.b.x),saturate(x-1.));
+    out=mix(out,stop_rgb(p.b.y),saturate(x-2.));
+    out=mix(out,stop_rgb(p.b.z),saturate(x-3.));
+    out=mix(out,stop_rgb(p.b.w),saturate(x-4.));
+    out+=(c-vec3f(l))*sat;
+    switch style {
+      case 4: {out=mix(out,c,0.37);}
+      case 6: {out=mix(out,c+vec3f(14.,8.,3.)/255.,m*0.7);}
+      case 7: {out+=vec3f(23.,8.,-13.)/255.*m*smoothstep(-8./255.,52./255.,c.r-c.b);}
+      case 13: {out+=vec3f(14.,5.,-21.)/255.*smoothstep(0.73,1.,l);}
+      case 14: {out=mix(out,c+vec3f(13.,6.,3.)/255.,m*0.44);}
+      case 15: {
+        out=mix(out,vec3f(dot(c.rg,vec2f(0.99,0.05)),c.g*1.09,c.b*1.13),m*vec3f(0.92,0.95,0.95));
+        out=mix(out,vec3f(226.,249.,255.)/255.,smoothstep(0.784,0.992,l)*(1.-m));
+      }
+      case 17: {out+=vec3f(12.,0.,0.)/255.+vec3f(0.,27.,-14.)/255.*saturate((c.b-c.r)*1.96);}
+      case 18: {out+=vec3f(70.,16.,0.)/255.*exp(-max(0.,frame.x)*14.);}
+      default: {}
+    }
+    return saturate(out);
+}
 fn lut(c:vec3f)->vec3f{
     switch i32(p.a.y){
       case 1:{return lut1(c,vec3f(2,3,17),vec3f(45,65,90),vec3f(114,148,159),vec3f(188,212,222),vec3f(247,253,255));}
@@ -339,6 +388,11 @@ fn digitalNoise(uv:vec2f,dim:vec2f)->vec3f{
     let pos=vec2i(v.xy.xy);
     let uv=v.uv;
     let op=p.task.x;
+    if op==22 {
+        let raw=textureSampleLevel(src,samp,(uv-0.5)*p.screen.zw+0.5,0.);
+        return vec4f(raw.rgb,select(raw.a,max(raw.a,max(raw.r,max(raw.g,raw.b))),p.task.w==1));
+    }
+    if op==23 {return vec4f(0.);}
     if op==12 {return vec4f(vec3f(amount(pos,p.task.z)),1.);}
     let orig=textureLoad(src,pos,0);
     if op==0{return orig;}
@@ -460,11 +514,26 @@ fn digitalNoise(uv:vec2f,dim:vec2f)->vec3f{
       }
       case 6:{
         let q=(uv*2.-1.)/p.screen.zw;
-        let start=0.95-0.009*p.a.y;
-        f=c*(1.-p.a.x*0.01*smoothstep(start,start+0.1+0.008*p.a.z,dot(q,q)*0.65));
+        if p.b.w<0.5 {
+            let start=0.95-0.009*p.a.y;
+            f=c*(1.-p.a.x*0.01*smoothstep(start,start+0.1+0.008*p.a.z,dot(q,q)*0.65));
+        } else {
+            let d=abs(q-(p.b.xy*0.02-1.));
+            let aspect=(dim.x*p.screen.z)/(dim.y*p.screen.w);
+            let circle=length(d*max(vec2f(aspect,1./aspect),vec2f(1.)));
+            let shape=select(max(d.x,d.y),circle,p.a.w>0.);
+            let distance=mix(length(d),shape,abs(p.a.w)*0.01);
+            let fade=0.04+p.a.z*0.0102;
+            let start=0.16+p.a.y*0.0116-0.2*fade;
+            let guard=select(1.,1.-p.b.z*0.01*smoothstep(0.83,1.,luminance(c)),p.a.x<0.);
+            f=mix(c,p.bg.rgb,abs(p.a.x)*0.01*guard*smoothstep(start,start+fade,distance));
+        }
       }
-      case 7:{f=c+noise(((uv-0.5)/p.screen.zw+0.5)*vec2f(dim.x*p.screen.z/(dim.y*p.screen.w),1.)*540.)*p.a.x*0.00384;}
-      case 8:{f=mix(c,lut(c),p.a.x*0.01);}
+      case 7:{f=c+noise(((uv-0.5)/p.screen.zw+0.5)*vec2f(dim.x*p.screen.z/(dim.y*p.screen.w),1.)*540./max(1.,p.a.y))*p.a.x*0.00384;}
+      case 8:{
+        if p.a.y>=4. {f=mix(c,look(c,pos,uv),p.a.x*0.01);}
+        else {f=mix(c,lut(c),p.a.x*0.01);}
+      }
       case 14:{f=c+digitalNoise(uv,dim)*(p.a.x*0.01);}
       default:{}
     }

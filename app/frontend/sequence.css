@@ -69,7 +69,11 @@
 .instance-look .drop{min-width:0;justify-content:space-between;flex:0 1 65%}
 .instance-layer{border-top:1px solid var(--edge);padding:6px 8px}
 .instance-layer>div .number{width:44px}
-.instance-layer details>summary{padding-block:4px;cursor:pointer;color:var(--soft)}
+.instance-layer details>summary{display:flex;align-items:center;gap:4px;cursor:pointer;color:var(--soft)}
+.instance-layer summary::before{content:'▸';width:10px;text-align:center}
+.instance-layer details[open]>summary::before{content:'▾'}
+.instance-layer summary [data-enabled=false]{color:var(--faint)}
+.instance-layer label select{min-width:0;grid-column:2/-1}
 .instance-layer summary:hover{color:var(--text)}
 .instance-layer details[open]{display:grid;gap:4px}
 @container dock (max-width:244px){

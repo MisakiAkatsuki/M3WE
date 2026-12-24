@@ -8,7 +8,7 @@ import type {MenuItem} from './widgets'
 import {clamp,playhead,send,shared,t,timecode} from './store'
 import type {Workspace} from './store'
 import {drag} from './compositeEditor'
-import {names,preset,presetKeys,makeEffect,addLayer,tools,ids} from './compositeModel'
+import {names,preset,presetKeys,makeEffect,addLayer,tools,ids,effectParams,luts} from './compositeModel'
 import type {Stack,Preset,Kind} from './compositeModel'
 import {composing} from './typing'
 import './sequence.css'
@@ -367,7 +367,7 @@ function InstanceEffects({s,c}:{s:Workspace,c:Piece}){
     const l=addLayer(uid(),t(...tools[kind].name),1_000_000,0,[makeEffect(uid(),kind,-1)])
     return update(layers=>layers.unshift(l))
   }
-  const presetItems:MenuItem[]=['plain' as Preset,...presetKeys.filter(k=>k!=='portrait')].map(k=>({
+  const presetItems:MenuItem[]=['plain' as Preset,...presetKeys].map(k=>({
     label:t(...names[k]),checked:stack.preset===k||k==='plain'&&!stack.layers.length,run:()=>choose(k)
   }))
   return <div className="instance-effects">
@@ -391,8 +391,18 @@ function InstanceEffects({s,c}:{s:Workspace,c:Piece}){
         <Btn icon="delete" size={14} tip={t('この効果を削除','Remove effect')} onClick={()=>update(layers=>layers.splice(i,1))}/>
       </div>
       {l.effects.map((fx,j)=><details key={fx.id}>
-        <summary>{t(...tools[fx.kind].name)}</summary>
-        {Object.entries(tools[fx.kind].params).map(([key,p])=><label key={key}>
+        <summary>
+          <Btn icon={fx.enabled?'visible':'hidden'} size={14} tip={fx.enabled?t('無効にする','Disable'):t('有効にする','Enable')}
+            onClick={e=>{e.preventDefault();update(layers=>layers[i].effects[j].enabled=!fx.enabled)}}/>
+          <span className="text" data-enabled={fx.enabled}>{t(...tools[fx.kind].name)}</span>
+          <Btn icon="delete" size={14} tip={t('エフェクトを削除','Remove effect')} onClick={e=>{
+            e.preventDefault()
+            update(layers=>l.effects.length===1?layers.splice(i,1):layers[i].effects.splice(j,1))
+          }}/>
+        </summary>
+        {fx.kind==='lut'&&<label>LUT<select value={fx.lut} onChange={e=>update(layers=>layers[i].effects[j].lut=e.target.value)}>
+          {Object.entries(luts).map(([key,label])=><option key={key} value={key}>{t(...label)}</option>)}</select></label>}
+        {Object.entries(effectParams(fx)).map(([key,p])=><label key={key}>
           <span className="text">{t(...p.label)}</span>
           <NumberBox v={fx.params[key].value} min={p.min} max={p.max} step={p.step} precision={p.step<.1?2:p.step<1?1:0}
             label={t(...p.label)} onSet={v=>update(layers=>layers[i].effects[j].params[key].value=v)}/>

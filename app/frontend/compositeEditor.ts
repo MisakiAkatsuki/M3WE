@@ -15,15 +15,15 @@ export function useComposite(s:Workspace){
   const [mask,setMask]=useState(false),[picker,setPicker]=useState(false)
   const [wipe,setWipe]=useState(.32)
   const [draft,show]=useState<Stack|null>(null)
-  // A preset trial only updates the renderer. Keep the anchored frame so a
-  // click commits exactly the look that was previewed, even during playback.
+  // Preview and commit the same editable stack.
   type Trial={key:Preset,result:ReturnType<typeof preset>}
   const [trial,displayTrial]=useState<Trial|null>(null)
   // Enter and leave can both arrive before React paints. Always cancel
   // the actual queued render, even if its label hasn't appeared yet.
   const liveTrial=useRef<Trial|null>(null)
   const setTrial=(next:Trial|null)=>{liveTrial.current=next;displayTrial(next)}
-  const comparison=trial&&mode==='before'?'after':mode
+  const [browsing,browse]=useState(false)
+  const comparison=mode
   const [expanded,expand]=useState<Record<number,number>>({})
   const [renaming,rename]=useState(0)
   const active=useRef<Stack|null>(null)
@@ -33,6 +33,7 @@ export function useComposite(s:Workspace){
   const stack=draft??track
   const layers=stack.layers
   const current=layers.find(l=>l.id===selected)??layers[0]
+  const gallery=s.compositeOpen&&(browsing||!current)
   const target=current?.target??ALL
   const maskable=target!==ALL&&target!==MISSING
   const showMask=!trial&&mask&&maskable
@@ -51,10 +52,10 @@ export function useComposite(s:Workspace){
     if(!s.compositeOpen)return
     if(!current||current.text)setPicker(false)
     if(!maskable)setMask(false)
-    void view({kind:'view',compare:{mode:showMask?'mask':comparison,wipe,target},picker:picking})
-  },[comparison,wipe,showMask,picking,target,view,s.compositeOpen])
+    void view({kind:'view',compare:{mode:showMask?'mask':comparison,wipe,target},picker:picking,gallery})
+  },[comparison,wipe,showMask,picking,target,view,s.compositeOpen,gallery])
   const setView=(v:Compare)=>{setMask(false);setPicker(false);setMode(v)}
-  const setSelected=(id:number)=>{rename(0);select(id);setPicker(false)}
+  const setSelected=(id:number)=>{browse(false);rename(0);select(id);setPicker(false)}
   const request=<T,>(kind:string,more:Record<string,unknown>={})=>
     invoke<T>('perform',{tab:s.tab,action:{op:'composite',control:{kind,...more}}})
   // Coalesce pointer moves, and serialize commits. Every completed gesture
@@ -117,7 +118,7 @@ export function useComposite(s:Workspace){
   // Presets change grading only. Keep captions and their links intact,
   // including when a preset reuses a previously allocated layer ID.
   const withTitles=(key:Preset)=>{
-    const result=preset(key,model,s.end,now(),s.english)
+    const result=preset(key,s.project.active===0?ALL:model,s.end,now(),s.english)
     const titles=stack.layers.filter(l=>l.text)
     if(titles.length){
       const uid=ids(stack),chosen=result.selected
@@ -141,12 +142,11 @@ export function useComposite(s:Workspace){
     setTrial(null)
     write(result.stack);setSelected(result.selected);setMask(false);setPicker(false)
     const pick=result.stack.layers.find(l=>l.id===result.selected)
-    expand(pick&&key==='sunset'?{[pick.id]:pick.effects[1].id}:{})
-    if(key!=='plain'&&mode==='before')setMode('after')
+    expand(pick&&pick.effects.length?{[pick.id]:pick.effects[0].id}:{})
   }
   const presetItem=(key:Preset)=>{
-    const disabled=key==='portrait'&&!s.actors.some(actor=>actor.vertices>0)
-    const hint=disabled?t('モデルかステージを読み込むと使えます','Load a model or stage first'):t(...presetHints[key])
+    const disabled=key!=='plain'&&stack.layers.filter(l=>l.text).length>=maxLayers
+    const hint=disabled?t('レイヤー数の上限です','Layer limit reached'):t(...presetHints[key])
     return {label:t(...names[key]),hint,disabled,run:()=>apply(key),
       preview:disabled||key==='plain'?undefined:()=>testPreset(key)}
   }
@@ -250,6 +250,7 @@ export function useComposite(s:Workspace){
       if(e.defaultPrevented||e.isComposing||e.target instanceof HTMLInputElement||e.target instanceof HTMLTextAreaElement||e.target instanceof HTMLSelectElement||
         document.querySelector('.popup,[role=dialog]'))return
       if(e.key==='Escape'&&liveTrial.current){e.preventDefault();resetPreview();return}
+      if(e.key==='Escape'&&browsing){e.preventDefault();browse(false);return}
       if(e.key==='Escape'&&(picker||mask)){e.preventDefault();setView(mode)}
       if(e.ctrlKey&&e.shiftKey&&e.key.toLowerCase()==='z'){e.preventDefault();void send('redo')}
       if(e.ctrlKey||e.altKey||e.metaKey||e.shiftKey)return
@@ -260,6 +261,7 @@ export function useComposite(s:Workspace){
     return ()=>{window.removeEventListener('keydown',onKey,true);window.removeEventListener('blur',resetPreview)}
   })
   return {s,stack,layers,current,model,targets,mode:comparison,mask:showMask,picker:picking,wipe,times,view:setView,setWipe,
+    gallery,toggleGallery:()=>{resetPreview();setMask(false);setPicker(false);browse(v=>!v)},
     testing:trial?.key,resetPreview,clearLayers:()=>change(ls=>ls.splice(0)),
     setMask:()=>{if(!mask&&clock.get().playing)void send('play');setPicker(false);setMask(!mask)},
     setPicker:()=>{if(clock.get().playing)void send('play');setMask(false);setPicker(!picker)},

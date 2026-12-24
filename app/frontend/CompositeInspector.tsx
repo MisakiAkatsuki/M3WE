@@ -3,7 +3,7 @@ import {EdgeGrip} from './Dock'
 import {Btn,Icon,Menu,NumberBox} from './widgets'
 import type {MenuItem} from './widgets'
 import {BlendMenu,Eye,Handle,LayerName} from './CompositeTimeline'
-import {ALL,MISSING,depthParams,setDepthMap,at,bound,colors,curvePath,luts,makeEffect,presetKeys,opacity,tools,trim} from './compositeModel'
+import {ALL,MISSING,depthParams,setDepthMap,at,bound,colors,curvePath,luts,makeEffect,preset,presetKeys,effectParams,setValue,opacity,tools,trim} from './compositeModel'
 import type {Channel,Effect,Kind,Layer,Param} from './compositeModel'
 import {drag,reorder,sortDrag} from './compositeEditor'
 import type {Desk} from './compositeEditor'
@@ -114,6 +114,27 @@ function Curve({desk:d,f}:{desk:Desk,f:Effect}){
   </div>
 }
 const hex=(rgb:number[])=>'#'+rgb.map(c=>c.toString(16).padStart(2,'0')).join('')
+function VignetteCenter({desk:d,f}:Props&{f:Effect}){
+  const frame=Math.floor(playhead.use())
+  const x=at(f.params.centerX,frame),y=at(f.params.centerY,frame)
+  const move=(e:React.PointerEvent<HTMLDivElement>)=>{
+    if(e.button!==0)return
+    const box=e.currentTarget.getBoundingClientRect()
+    const update=(v:{clientX:number,clientY:number},done:boolean)=>d.edit(d.current.id,l=>{
+      const params=l.effects.find(it=>it.id===f.id)!.params
+      setValue(params.centerX,frame,bound(Math.round(100*(v.clientX-box.x)/box.width),0,100))
+      setValue(params.centerY,frame,bound(Math.round(100*(v.clientY-box.y)/box.height),0,100))
+    },!done)
+    update(e,false)
+    drag(e,update,d.cancel)
+  }
+  return <div className="comp-field"><span>{t('中心位置','Center')}</span>
+    <div className="comp-center" style={{aspectRatio:d.s.size.join(' / ')}} onPointerDown={move}
+      title={t('ドラッグで中心を移動','Drag to move the center')}>
+      <i style={{left:x+'%',top:y+'%'}}/>
+    </div>
+  </div>
+}
 function EffectFields({desk:d,f}:{desk:Desk,f:Effect}){
   const get=(l:Layer)=>l.effects.find(e=>e.id===f.id)!
   const set=(edit:(effect:Effect)=>void)=>d.edit(d.current.id,l=>edit(get(l)))
@@ -121,7 +142,8 @@ function EffectFields({desk:d,f}:{desk:Desk,f:Effect}){
   const wholeLayer=d.current.target===ALL
   const subjectFocus=wholeLayer && f.kind==='focus' && !f.backgroundOnly
   function color(k:'dark'|'light'){
-    const caption=k==='dark'?t('暗部','Shadows'):t('明部','Highlights')
+    const caption=f.kind==='vignette'?(k==='dark'?t('暗くする色','Dark tint'):t('明るくする色','Light tint')):
+      k==='dark'?t('暗部','Shadows'):t('明部','Highlights')
     return <label>{caption}<input type="color" aria-label={caption} value={hex(f[k]!)} onChange={e=>{
       const rgb=e.target.value.slice(1).match(/../g)!.map(x=>parseInt(x,16))
       set(it=>it[k]=rgb)
@@ -153,7 +175,12 @@ function EffectFields({desk:d,f}:{desk:Desk,f:Effect}){
       {subjectFocus&&!f.depthMap&&<label className="comp-field">{t('ピント','Focus')}
         <Subject desk={d} focus id={f.focus!} change={id=>set(it=>{it.focus=id;it.enabled=true})}/></label>}
     </>}
-    {Object.entries(tools[f.kind].params).map(([k,desc])=><Parameter desk={d} key={k} spec={desc} access={l=>get(l).params[k]}/>)}
+    {f.kind==='vignette'&&f.params.amount&&<>
+      <div className="comp-gradient">{color('dark')}<span className="spring"/>{color('light')}</div>
+      <VignetteCenter desk={d} f={f}/>
+      <span className="comp-depth-note">{t('強さがマイナスで周辺を暗く、プラスで明るくします。','Negative values darken the edges. Positive values lighten them.')}</span>
+    </>}
+    {Object.entries(effectParams(f)).map(([k,desc])=><Parameter desk={d} key={k} spec={desc} access={l=>get(l).params[k]}/>)}
     {f.kind==='glow'&&<label className="comp-check"><input type="checkbox" checked={!!f.only} onChange={()=>set(it=>it.only=!it.only)}/>{t('光だけを合成','Composite glow only')}</label>}
     {f.kind==='noise'&&<>
       <label className="comp-check"><input type="checkbox" checked={!!f.colored} onChange={()=>set(it=>it.colored=!it.colored)}/>{t('カラーノイズ','Color noise')}</label>
@@ -223,24 +250,64 @@ function LayerMenu({desk:d}:Props){
   ]
   return <Menu items={options} icon="more" arrow={false} tip={t('レイヤーの操作','Layer options')}/>
 }
+const groups=[
+  [0,3,'基本','Basic'],[3,6,'アニメ','Animation'],[6,10,'映画','Cinema'],
+  [10,13,'ミュージックビデオ','Music video'],[13,16,'フィルム','Film']
+] as const
+function PresetGallery({desk:d}:Props){
+  const [sheet,setSheet]=useState('')
+  const [failed,setFailed]=useState(false)
+  const {playing,at:frame}=clock.use()
+  const actor=d.s.project.active===0?ALL:d.model
+  useEffect(()=>{
+    if(playing||!d.gallery)return
+    let alive=true,retries=0
+    const stacks=presetKeys.map(k=>preset(k,actor,1_000_000,0).stack)
+    const read=async()=>{
+      try{
+        const data=await d.request<string|null>('gallery',{stacks})
+        if(!alive)return
+        if(data){setSheet(data);setFailed(false)}
+        else if(retries++<3)timer=window.setTimeout(read,220)
+        else setFailed(true)
+      }catch{if(alive)setFailed(true)}
+    }
+    let timer=window.setTimeout(read,155)
+    return ()=>{alive=false;clearTimeout(timer)}
+  },[frame,playing,d.s.tab,d.s.revision,actor,d.gallery])
+  return <div className="comp-gallery" style={{'--sheet':sheet&&!failed?'url(data:image/png;base64,'+sheet+')':'none'} as React.CSSProperties}>
+    <p>{playing?t('停止するとサムネイルが更新されます','Pause to update thumbnails'):
+      failed?t('画像を取得できません。各項目にポインターを合わせて確認できます。','Thumbnails unavailable. Hover to preview.'):
+      d.mode==='before'?t('「適用後」か「左右比較」で効果を確認できます','Choose After or Split to see effects.'):
+      d.layers.some(l=>!l.text)?t('選ぶと調整レイヤーを置き換えます。テキストは残ります。','Choosing a preset replaces adjustments and keeps text.'):
+      t('ポインターを合わせてプレビュー。クリックで適用します。','Hover to preview. Click to apply.')}</p>
+    {groups.map(([from,to,ja,en])=><section key={from}>
+      <strong>{t(ja,en)}</strong>
+      <div>{presetKeys.slice(from,to).map((k,index)=>{
+        const item=d.presetItem(k)
+        return <Btn className="comp-swatch" key={k} tip={item.label+'　'+item.hint} active={d.stack.preset===k} disabled={item.disabled}
+          onClick={item.run} onPointerEnter={e=>{if(e.pointerType!=='touch')item.preview?.()}} onPointerLeave={d.resetPreview}
+          onFocus={e=>{if(e.currentTarget.matches(':focus-visible'))item.preview?.()}} onBlur={d.resetPreview}>
+          {!failed&&<span aria-hidden="true" style={{backgroundPosition:'0 '+(100*(from+index)/(presetKeys.length-1))+'%',backgroundSize:'100% '+(100*presetKeys.length)+'%',aspectRatio:d.s.size.join(' / ')}}/>}
+          <span>{item.label}</span>
+        </Btn>
+      })}</div>
+    </section>)}
+  </div>
+}
 export function Inspector({desk:d,compact=false}:Props&{compact?:boolean}){
   const l=d.current
-  if(!l)return <aside className="comp-inspector">
-    <div className="strip comp-fx-bar">{!compact&&<EdgeGrip panel="effects"/>}<Icon name="layers"/><strong>{t('エフェクト','Effects')}</strong></div>
-    <div className="comp-empty">
+  if(!l||d.gallery&&!compact)return <aside className="comp-inspector" key="presets">
+    <div className="strip comp-fx-bar">{!compact&&<EdgeGrip panel="effects"/>}<Icon name="layers"/>
+      <strong>{t('プリセット','Presets')}</strong><span className="spring"/>
+      {l&&<Btn icon="close" tip={t('エフェクトに戻る','Back to effects')} onClick={d.toggleGallery}/>}
+    </div>
+    {!l&&<div className="comp-empty">
       <Btn className="prominent" icon="plus" tip={t('調整レイヤーを追加','Add adjustment layer')} onClick={d.add}>{t('調整レイヤー','Adjustment layer')}</Btn>
       <Btn icon="title" tip={t('テキストを追加','Add text')} onClick={d.addTitle}>{t('テキスト','Text')}</Btn>
-      <p>{d.s.project.active===0?t('シーケンス全体に調整やテキストを重ねます。','Add adjustments or text across the sequence.'):t('モデルや背景を選んで、色や光を調整できます。','Adjust color and light on a subject or the full image.')}</p>
-      <strong>{t('プリセット','Presets')}</strong>
-      {presetKeys.filter(k=>d.s.project.active!==0||k!=='portrait').map(k=>{
-        const item=d.presetItem(k)
-        return <Btn key={k} tip={item.hint} disabled={item.disabled} onClick={item.run}
-          onPointerEnter={e=>{if(e.pointerType!=='touch')item.preview?.()}} onPointerLeave={d.resetPreview}
-          onFocus={e=>{if(e.currentTarget.matches(':focus-visible'))item.preview?.()}} onBlur={d.resetPreview}>
-          <span data-look={k}/>{item.label}<small className="text">{item.hint}</small><Icon name="right" size={12}/>
-        </Btn>
-      })}
-    </div>
+    </div>}
+    {d.gallery&&<PresetGallery desk={d}/>}
+    {!d.gallery&&<p className="comp-note">{t('コンポジットでプリセットを選択できます。','Open Compositing to browse presets.')}</p>}
   </aside>
   return <aside className="comp-inspector" key={l.id} style={{'--ink':colors[l.color]} as React.CSSProperties}>
     <div className="strip comp-selection">
@@ -258,7 +325,7 @@ export function Inspector({desk:d,compact=false}:Props&{compact?:boolean}){
         </div>
       </div>}
       <div className="comp-field"><span>{t('描画モード','Blend mode')}</span><BlendMenu desk={d} l={l}/></div>
-      <Parameter desk={d} spec={opacity} access={x=>x.opacity}/>
+      <Parameter desk={d} spec={l.text?opacity:{...opacity,label:['適用量','Amount']}} access={x=>x.opacity}/>
       <div className="comp-field"><span>{t('適用区間','Range')}</span><div className="comp-length">
         <NumberBox label={t('開始フレーム','First frame')} min={0} max={Math.min(l.end,d.s.end)} v={l.start} onSet={v=>d.edit(l.id,x=>trim(x,'start',v,d.s.end))}/>
         <span>–</span>
