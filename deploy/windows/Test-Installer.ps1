@@ -18,7 +18,28 @@ $install=Join-Path $work 'Windows'
 $exe=Join-Path $install 'M3WE.exe'
 $scene=Join-Path $work 'プロジェクト 1.m3we'
 $copy=Join-Path $work 'project 2.m3we'
-foreach ($key in @($install,$appPath,$assoc,$remove)) {
+$previewList='HKCU:\Software\Microsoft\Windows\CurrentVersion\PreviewHandlers'
+$thumbnailId='{EA1D4CFD-9659-4E2A-82D7-2C8838166013}'
+$previewId='{3E535A86-4FA1-473F-84C5-DC8CE3E63477}'
+$thumbnailKey="HKCU:\Software\Classes\CLSID\$thumbnailId"
+$previewKey="HKCU:\Software\Classes\CLSID\$previewId"
+$shellDll=Join-Path $install "M3WEExplorer-$version.dll"
+function Confirm-Explorer {
+    $ext='HKCU:\Software\Classes\M3WE.Project\ShellEx'
+    if ((Get-Item -LiteralPath "$ext\{E357FCCD-A995-4576-B01F-234630154E96}").GetValue('') -ne $thumbnailId -or
+        (Get-Item -LiteralPath "$ext\{8895B1C6-B41F-4C1C-A562-0D564250836F}").GetValue('') -ne $previewId -or
+        (Get-Item -LiteralPath $previewList).GetValue($previewId) -ne 'M3WE Preview') {throw 'Missing Explorer handlers'}
+    foreach ($key in @($thumbnailKey,$previewKey)) {
+        if ((Get-Item -LiteralPath "$key\InprocServer32").GetValue('') -ine $shellDll) {throw 'Incorrect Explorer server path'}
+        # Activate the installed class on the disposable runner only.
+        $id=Split-Path -Leaf $key
+        $activate="[void][Activator]::CreateInstance([type]::GetTypeFromCLSID([guid]'$id',`$true))"
+        & pwsh -NoProfile -NonInteractive -STA -Command $activate
+        if ($LASTEXITCODE) {throw "Could not load Explorer handler $id"}
+    }
+    if ((Get-FileHash -LiteralPath $shellDll).Hash -ne (Get-FileHash -LiteralPath "$root/app/target/release/m3we_explorer.dll").Hash) {throw 'Incorrect Explorer module'}
+}
+foreach ($key in @($install,$appPath,$assoc,$remove,$thumbnailKey,$previewKey)) {
     if (Test-Path -LiteralPath $key) { throw "Existing installation or file association: $key" }
 }
 function Invoke-Package([string]$file,[string[]]$arguments){
@@ -27,6 +48,7 @@ function Invoke-Package([string]$file,[string[]]$arguments){
 }
 $null=[IO.Directory]::CreateDirectory($work)
 Invoke-Package $installer @('/S','/NS',"/D=$install")
+Confirm-Explorer
 if ((Get-Item -LiteralPath $appPath).GetValue('') -ine $exe) { throw 'Incorrect App Paths entry' }
 if ((Get-Item -LiteralPath $assoc).GetValue('') -ne 'M3WE.Project') {throw 'Incorrect association'}
 if ((Get-Item -LiteralPath $remove).GetValue('DisplayVersion') -ne $version) {throw 'Incorrect product version'}
@@ -37,6 +59,7 @@ Invoke-Package $exe @('--blank',('"{0}"' -f $scene))
 $original=(Get-FileHash -LiteralPath $scene).Hash
 # An in-place upgrade must not remember itself as the previous application.
 Invoke-Package $installer @('/S','/NS','/UPDATE',"/D=$install")
+Confirm-Explorer
 $command=(Get-Item -LiteralPath 'HKCU:\Software\Classes\M3WE.Project\shell\open\command').GetValue('')
 if ($command -ine ('"'+$exe+'" "%1"')) {throw 'Incorrect association command after update'}
 Invoke-Package $exe @('--inspect',('"{0}"' -f $scene))
@@ -44,7 +67,8 @@ Invoke-Package $exe @('--save-as',('"{0}"' -f $scene),('"{0}"' -f $copy))
 Invoke-Package $exe @('--inspect',('"{0}"' -f $copy))
 Invoke-Package "$install/uninstall.exe" @('/S',"_?=$install")
 if ((Get-FileHash -LiteralPath $scene).Hash -ne $original -or !(Test-Path -LiteralPath $copy)) {throw 'Project not preserved'}
-foreach ($key in @($exe,$appPath,$remove,$assoc,'HKCU:\Software\Classes\M3WE.Project')){
+if ((Test-Path -LiteralPath $previewList) -and (Get-Item -LiteralPath $previewList).GetValue($previewId)) {throw 'Orphaned preview handler'}
+foreach ($key in @($exe,$appPath,$remove,$assoc,$shellDll,$thumbnailKey,$previewKey,'HKCU:\Software\Classes\M3WE.Project')){
     if (Test-Path -LiteralPath $key) {throw "Uninstall left $key"}
 }
 # Reinstall with a pre-existing association on this disposable runner.

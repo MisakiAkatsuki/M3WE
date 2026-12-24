@@ -8,10 +8,11 @@ process.chdir(fileURLToPath(new URL('../app/',import.meta.url)))
 const read=file=>fs.readFileSync(file,'utf8').replaceAll('\r\n','\n')
 const fail=message=>{throw Error(message)}
 
-const list=execFileSync('cargo',['tree','--locked','--offline','--target','x86_64-pc-windows-msvc','-e','normal','--prefix','none','--format','{p}|{l}|{r}'],{encoding:'utf8'}).trim().split(/\r?\n/)
+const dependencies=manifest=>execFileSync('cargo',['tree','--manifest-path',manifest,'--locked','--offline','--target','x86_64-pc-windows-msvc','-e','normal','--prefix','none','--format','{p}|{l}|{r}'],{encoding:'utf8'}).trim().split(/\r?\n/)
+const list=[...dependencies('Cargo.toml'),...dependencies('../plugins/explorer/Cargo.toml').slice(1)]
 const cargo=path.join(process.env.CARGO_HOME??path.join(process.env.USERPROFILE,'.cargo'),'registry','src','index.crates.io-1949cf8c6b5b557f')
 const checksums=new Map()
-for(const section of read('Cargo.lock').split('[[package]]').slice(1)){
+for(const dir of ['.','../plugins/explorer'])for(const section of read(path.join(dir,'Cargo.lock')).split('[[package]]').slice(1)){
   const fields=Object.fromEntries([...section.matchAll(/^(name|version|checksum) = "([^"]+)"$/gm)].map(m=>[m[1],m[2]]))
   if(fields.checksum)checksums.set(fields.name+'-'+fields.version,fields.checksum)
 }

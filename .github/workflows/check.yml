@@ -43,6 +43,8 @@ jobs:
           npm run build
           if ($LASTEXITCODE) {exit $LASTEXITCODE}
           cargo test --locked --bin M3WE
+      - name: Check Explorer thumbnail and preview handlers
+        run: cargo test --locked --manifest-path plugins/explorer/Cargo.toml
       - name: Verify package notices
         run: node deploy/notices.mjs --check
       - name: Build standalone MMD worker
