@@ -43,22 +43,24 @@ function Band({start,end,last,change,now}:Bounds&Pick<Props,'last'|'change'>&{no
     const step=e.shiftKey?10:1
     move({start,end},edge,e.key==='Home'?-last:e.key==='End'?last:e.key==='ArrowLeft'?-step:step)
   }
+  function handle(edge:'start'|'end'){
+    const first=edge==='start',label=first?t('開始フレーム','Start frame'):t('終了フレーム','End frame')
+    return <div className="render-handle" role="slider" tabIndex={0} data-edge={edge}
+      aria-label={label} title={label} aria-valuemin={first?0:start} aria-valuemax={first?end:last} aria-valuenow={first?start:end}
+      style={first?{left}:{right}} onKeyDown={e=>key(e,edge)}/>
+  }
   return <div className="render-scale">
     <div className="render-rail" onPointerDown={down} onPointerMove={e=>{
       const p=drag.current
       if(p&&p.pointer===e.pointerId)move(p.origin,p.edge,Math.round((e.clientX-p.x)*last/p.width))
     }} onLostPointerCapture={()=>{drag.current=null}} onPointerCancel={()=>{if(drag.current)change(drag.current.origin)}}>
+      {handle('start')}
       <div data-edge="band" className="render-band" tabIndex={0} role="slider"
         aria-label={t('範囲を移動','Move range')} aria-valuemin={0} aria-valuemax={last-end+start} aria-valuenow={start}
         title={t('ドラッグして長さを保ったまま移動','Drag to move without changing duration')}
         style={{left,right}} onKeyDown={e=>key(e,'band')}/>
+      {handle('end')}
       <i className="render-now" style={{left:percent(now,last)}}/>
-      {(['start','end'] as const).map(edge=>{
-        const first=edge==='start',label=first?t('開始フレーム','Start frame'):t('終了フレーム','End frame')
-        return <div key={edge} className="render-handle" role="slider" tabIndex={0} data-edge={edge}
-          aria-label={label} title={label} aria-valuemin={first?0:start} aria-valuemax={first?end:last} aria-valuenow={first?start:end}
-          style={first?{left}:{right}} onKeyDown={e=>key(e,edge)}/>
-      })}
     </div>
     <div className="render-ticks"><span>0 F</span><span>{last} F</span></div>
   </div>
