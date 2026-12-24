@@ -38,6 +38,23 @@ fn same_shape(a:&[Group],b:&[Group])->bool{
     })
 }
 
+// AppKit dispatches text commands through the first responder after the
+// webview has had a chance to handle timeline and scene shortcuts.
+#[cfg(target_os = "macos")]
+fn text_commands(window: &WebviewWindow, edit: &Submenu<tauri::Wry>, japanese: bool) -> tauri::Result<()> {
+    let section = Submenu::new(window, if japanese { "テキスト編集" } else { "Text Editing" }, true)?;
+    let title = |label: &'static str| japanese.then_some(label);
+    section.append(&PredefinedMenuItem::undo(window, title("取り消す"))?)?;
+    section.append(&PredefinedMenuItem::redo(window, title("やり直す"))?)?;
+    section.append(&PredefinedMenuItem::separator(window)?)?;
+    section.append(&PredefinedMenuItem::cut(window, title("カット"))?)?;
+    section.append(&PredefinedMenuItem::copy(window, title("コピー"))?)?;
+    section.append(&PredefinedMenuItem::paste(window, title("ペースト"))?)?;
+    section.append(&PredefinedMenuItem::select_all(window, title("すべてを選択"))?)?;
+    edit.append(&PredefinedMenuItem::separator(window)?)?;
+    edit.append(&section)
+}
+
 impl Installed {
     fn install(window:&WebviewWindow,groups:Vec<Group>)->tauri::Result<Self>{
         super::startup::mark("menu-start");
@@ -93,6 +110,10 @@ impl Installed {
                         items.push((g,i,entry))
                     }
                 }
+            }
+            #[cfg(target_os = "macos")]
+            if matches!(group.title.as_str(), "編集" | "Edit") {
+                text_commands(window, &top, group.title == "編集")?;
             }
             menu.append(&top)?;
         }
