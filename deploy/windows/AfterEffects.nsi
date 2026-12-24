@@ -62,8 +62,8 @@ LangString Note ${LANG_JAPANESE} "After Effects を終了してください。�
   LangString Usage ${LANG_ENGLISH} "Open PMM files and import or export VMD files. Includes the renderer. M3WE is not required."
   LangString Usage ${LANG_JAPANESE} "PMM の読み込みと VMD の読み書きに使います。描画プログラムを含むため、M3WE 本体は不要です。"
 !else
-  LangString Usage ${LANG_ENGLISH} "Open projects from File > Import > M3WE Project. Install M3WE separately. Shared Adobe plug-ins will stay unchanged."
-  LangString Usage ${LANG_JAPANESE} "「ファイル → 読み込み → M3WE Project」から作品を開けます。別途 M3WE 本体が必要です。Adobe 共通のフォルダーには追加しません。"
+  LangString Usage ${LANG_ENGLISH} "Open M3WE projects from File > Import > M3WE Project. Requires the M3WE editor."
+  LangString Usage ${LANG_JAPANESE} "「ファイル → 読み込み → M3WE Project」から作品を開けます。M3WE 本体が必要です。"
 !endif
 LangString Absent ${LANG_ENGLISH} "No registered After Effects installation was found (version 25 or later)."
 LangString Absent ${LANG_JAPANESE} "After Effects 25 以降のインストール先が見つかりません。"
@@ -172,6 +172,7 @@ FunctionEnd
   !endif
   !insertmacro ${OP} "LICENSE"
   !insertmacro ${OP} "THIRD_PARTY_NOTICES.txt"
+  !insertmacro ${OP} "AE-NOTICES.md"
   !insertmacro ${OP} "Guide.md"
   !insertmacro ${OP} "Installed.ini"
   !insertmacro ${OP} "Uninstall.exe"
@@ -254,6 +255,7 @@ Section "Install"
   !endif
   File "${SOURCE}\LICENSE"
   File "${SOURCE}\THIRD_PARTY_NOTICES.txt"
+  File /oname=AE-NOTICES.md "${SOURCE}\docs\ae-notices.md"
   File /oname=Guide.md "${GUIDE}"
   WriteINIStr "$Stage\Installed.ini" "Link" "Owner" "${OWNER}"
   WriteINIStr "$Stage\Installed.ini" "Link" "Host" "$Host"

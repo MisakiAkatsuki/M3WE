@@ -53,11 +53,11 @@ node deploy/inventory.mjs
 3. main で [Prepare signed draft](../.github/workflows/release.yml) を手動実行します。`version` には版名、`checks` には上記の実行 ID を指定します。コミットとハッシュの照合後、検証済みのファイルに署名し、未公開のリリースを作成します。
 4. インストーラー、`.exe.sig`、`latest.json`、`SHA256SUMS` と変更履歴を照合します。更新情報の URL はタグとファイル名の両方に一致する必要があります。リポジトリが非公開の間や下書きの間は、一般ユーザーには配信されません。
 
-## After Effects 用の配布物
+## 本体と After Effects 用プラグインをまとめて配布する
 
-[プラグインの手順](../plugins/after-effects/README.md)に従い、同じ版のソースと各 SDK を用意した環境でビルドします。専用インストーラーのテスト後に M3WE Link と MMD Link を別々に用意します。本体の更新先にはプラグインを指定しません。任意の MediaCore 用ファイルは Adobe 共通フォルダーに影響するため、導入条件を明示します。
+[統合版と MMD Link 単体版の作成手順](link-installers.md)を参照してください。本体の自動更新には上記の本体専用インストーラーを使い、プラグインの選択画面がある統合版は初回導入用に配布します。
 
-GitHub の自動ビルドの対象は本体と単体描画プログラムです。サイトで案内する AE 用のファイルは同じリリースの下書きに別途添付します。`M3WELink_日付.番号_x64-setup.exe`、`MMDLink_日付.番号_x64-setup.exe`、必要に応じて `ImporterM3WE.prm` を確認します。本体の `SHA256SUMS` と混同しないよう、AE 版の一覧には別のファイル名を付けます。配布ページのハッシュとサイズは、実際に配布するファイルから取得してください。
+個別の Windows 用インストーラーは[プラグインの手順](../plugins/after-effects/README.md)で作成できます。任意の MediaCore 用ファイル `ImporterM3WE.prm` は別途扱います。配布ページのハッシュとサイズは、実際に配布するファイルから取得してください。
 
 ## 更新が止まったとき
 

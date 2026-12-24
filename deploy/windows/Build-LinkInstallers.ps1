@@ -5,6 +5,8 @@
 param(
     [ValidateSet('M3WE','MMD','Both')][string]$Product='Both',
     [string]$MakeNsis=(Join-Path $env:LOCALAPPDATA 'tauri/NSIS/makensis.exe'),
+    [string]$PayloadRoot,
+    [string]$Destination,
     [switch]$Test
 )
 $ErrorActionPreference='Stop'
@@ -15,6 +17,8 @@ if($LASTEXITCODE -or $version -notmatch '^\d+\.\d+\.\d+$'){throw 'Version mismat
 $label=& node "$root/deploy/release.mjs" label
 if($LASTEXITCODE -or $label -notmatch '^\d{8}\.\d+$'){throw 'Invalid date'}
 $out=Join-Path $root 'app/target/release/bundle/after-effects'
+if ($Destination) {$out=[IO.Path]::GetFullPath($Destination)}
+if (!$PayloadRoot) {$PayloadRoot=Join-Path $root 'app/target/release/AfterEffects'}
 if($Test) {
     $out=Join-Path $env:TEMP ('M3WE-link-test-'+[guid]::NewGuid().ToString('N'))
 }
@@ -35,7 +39,7 @@ foreach($edition in @('M3WE','MMD')) {
     if($Product -notin @('Both',$edition)){continue}
     $mmd=$edition -eq 'MMD'
     $title=if ($mmd){'MMD Importer & Exporter'}else{'M3WE Importer'}
-    $source=Join-Path $root "app/target/release/AfterEffects/$title"
+    $source=Join-Path $PayloadRoot $title
     $entries=@("$title.aex","$edition Importer - Render.aex")
     if($mmd){$entries+='MMDFileHost.exe'}
     foreach ($file in $entries) {
