@@ -107,8 +107,20 @@ impl<'a> Input<'a> {
     }
 }
 
-fn local_asset(dir: &Path, raw: &str, extensions: &[&str]) -> Option<PathBuf> {
-    crate::relink::pmm_asset(dir, raw, extensions).ok().flatten()
+pub(crate) const PMM_VIDEO: &[&str] = &["avi", "mp4", "m4v", "mov", "wmv", "mkv"];
+pub(crate) const PMM_IMAGE: &[&str] = &["jpeg", "jpg", "bmp", "png", "tga", "tiff", "tif"];
+
+pub(crate) fn missing_pmm_assets(file: &Path) -> Result<Vec<PathBuf>> {
+    let bytes = read_file(file)?;
+    let root = file.parent().context("PMM の親フォルダーがありません")?;
+    let mut missing = Vec::new();
+    for (field, allowed) in crate::pmm_out::asset_fields(&bytes)? {
+        let raw = Input(field).field(256)?;
+        if !raw.trim().is_empty() && matches!(crate::relink::pmm_asset(root, &raw, allowed), Ok(None)) {
+            missing.push(raw.into());
+        }
+    }
+    Ok(missing)
 }
 
 use crate::model::{self, Model};
@@ -710,7 +722,7 @@ fn accessory_path(
         )?;
         let placement = path.file_name().filter(|_| !replaced)
             .map(|file| file.to_string_lossy().into_owned());
-        return Ok((mesh, replaced, placement));
+        return Ok((mesh, selected || replaced, placement));
     }
     Ok((path, selected, None))
 }
@@ -993,7 +1005,7 @@ pub(crate) fn decode_pmm(
         count,
         accessories,
         &mut budget,
-        root,
+        &session,
         &mut settings,
         &mut order,
         imported.unwrap_or([true; 3]),
@@ -1189,7 +1201,7 @@ fn pmm_shadows(
     models: usize,
     accessories: usize,
     budget: &mut usize,
-    root: &Path,
+    session: &crate::relink::Session<'_>,
     settings: &mut crate::project::Settings,
     order: &mut PmmOrder,
     imported: [bool; 3],
@@ -1202,7 +1214,7 @@ fn pmm_shadows(
     let sound = r.byte()? != 0;
     let wav = r.field(256)?;
     if sound && imported[0] {
-        job.audio = local_asset(root, &wav, &["wav"]);
+        job.audio = session.optional(&wav, &["wav"])?;
         if job.audio.is_none() {
             settings
                 .warnings
@@ -1221,11 +1233,9 @@ fn pmm_shadows(
     let state = r.int()?;
     let image = plate(r)?;
     let show = r.byte()? != 0;
-    let video_ext: &[&str] = &["avi", "mp4", "m4v", "mov", "wmv", "mkv"];
-    let image_ext: &[&str] = &["jpeg", "jpg", "bmp", "png", "tga", "tiff", "tif"];
     for ((x, y, scale, path), active, ext, movie) in [
-        (&video, state == 1, video_ext, true),
-        (&image, show, image_ext, false),
+        (&video, state == 1, PMM_VIDEO, true),
+        (&image, show, PMM_IMAGE, false),
     ] {
         // 64 and 65 denote unused movie records. Do not probe their paths.
         // A real record at state 0 keeps its media, transform and visibility.
@@ -1239,7 +1249,7 @@ fn pmm_shadows(
             }
             continue;
         }
-        if let Some(file) = local_asset(root, path, ext) {
+        if let Some(file) = session.optional(path, ext)? {
             let (x, y, scale) = backdrop_transform(
                 *x, *y, *scale, job.plate_base, which, &mut settings.warnings,
             );

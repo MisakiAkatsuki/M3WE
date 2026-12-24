@@ -133,13 +133,10 @@ impl Editor {
             // A missing reference may need a dialog. Wait for the window only
             // in that case, and resume with the original diagnostic.
             let result=if let Some(first)=initial{
-                first.join().unwrap_or_else(|_|Err(anyhow::anyhow!("作品の読み込みが中断されました")))
-                    .or_else(|e|{
-                        if !e.is::<crate::relink::Missing>(){return Err(e)}
-                        let path=project::local(&path,false)?;
-                        let doc=super::relocation::resolve_project(&path,en,&window,Err(e))?;
-                        Ok(Box::new(doc))
-                    }).map(Item::Project)
+                let result=first.join().unwrap_or_else(|_|Err(anyhow::anyhow!("作品の読み込みが中断されました")));
+                project::local(&path,false).and_then(|path|
+                    super::relocation::resolve_project(&path,en,&window,result.map(|d|*d)))
+                    .map(|doc|Item::Project(Box::new(doc)))
             }else{read_item(path,en,&window,open,plate)};
             let _=tx.send(Mail::File{batch,result});
         })?;

@@ -14,6 +14,8 @@ pub(crate) mod thumbnail;
 const MAX_PROJECT: u64 = 256 << 20;
 pub(crate) const MAX_ACTORS: usize = 510;
 const VERSION: u32 = 2;
+#[path = "project_repair.rs"]
+pub(crate) mod repair;
 const SIGNATURE: &[u8; 8] = b"M3WE\r\n\x1a\n";
 const HEADER: usize = 16;
 
@@ -264,6 +266,10 @@ fn local_mount(path: &Path) -> Result<()> {
 // Check every component before resolving it. This rejects junctions leading to
 // a share as well as UNC paths, mapped drives, device paths and NTFS streams.
 pub(crate) fn local(path: &Path, new_file: bool) -> Result<PathBuf> {
+    local_path(path,new_file,false)
+}
+
+fn local_path(path: &Path, new_file: bool, folder: bool) -> Result<PathBuf> {
     use std::path::Component;
     let full = std::path::absolute(path)?;
     #[cfg(windows)]
@@ -316,7 +322,8 @@ pub(crate) fn local(path: &Path, new_file: bool) -> Result<PathBuf> {
             );
         }
         if current == full {
-            ensure!(info.is_file(), "ファイルを指定してください");
+            if folder { ensure!(info.is_dir(), "フォルダーを指定してください"); }
+            else { ensure!(info.is_file(), "ファイルを指定してください"); }
         }
     }
     Ok(full)
@@ -689,6 +696,7 @@ fn load_scene(path:&Path,choices:&crate::relink::Choices,mut doc:Document,base:u
     {
         relocate_sources(&mut doc, &previous, current)?;
     }
+    choices.replacements().apply(path,&mut doc)?;
     let j = &doc.settings.job;
     if let Some(p) = &j.shared_toon {
         toon_dir(p)?;

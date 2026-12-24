@@ -52,7 +52,7 @@ impl fmt::Display for Missing {
 }
 impl std::error::Error for Missing {}
 #[derive(Default, Clone)]
-pub struct Choices(HashMap<Missing, PathBuf>, HashMap<usize, PathBuf>);
+pub struct Choices(HashMap<Missing, PathBuf>, HashMap<usize, PathBuf>, project::repair::Replacements);
 fn ext(path: &Path) -> String {
     path.extension()
         .and_then(|s| s.to_str())
@@ -61,6 +61,11 @@ fn ext(path: &Path) -> String {
 }
 
 impl Choices {
+    pub(crate) fn replacements(&self)->&project::repair::Replacements {&self.2}
+    pub(crate) fn accept_folder(&mut self,list:&mut project::repair::Inventory,plan:project::repair::Replacements) {
+        list.accept(plan,&mut self.2);
+    }
+
     pub(crate) fn legacy_model(&self, source: &Path, slot: usize) -> Result<PathBuf> {
         let missing = Missing {
             source: source.to_owned(),
@@ -203,6 +208,15 @@ fn reference_parts<'a>(
     Ok((raw, parts, user))
 }
 impl Session<'_> {
+    pub(crate) fn optional(&self, raw: &str, allowed: &[&str]) -> Result<Option<PathBuf>> {
+        let root = self.source.parent().context("PMM の親フォルダーがありません")?;
+        match pmm_asset(root, raw, allowed) {
+            Ok(None) => self.choices.replacements().pmm(self.source, raw),
+            Ok(found) => Ok(found),
+            Err(_) => Ok(None),
+        }
+    }
+
     pub fn resolve(
         &mut self,
         root: &Path,
@@ -244,6 +258,11 @@ impl Session<'_> {
         }
         if let Some(found) = find_pmm_asset(root, spec)? {
             return Ok((found, false));
+        }
+        if let Some(path) = self.choices.replacements().pmm(self.source, reference)? {
+            self.selected_slots.insert(slot);
+            self.notices.push(format!("参照先を再指定　{} → {}", missing.name, path.display()));
+            return Ok((path, true));
         }
         Err(missing.into())
     }

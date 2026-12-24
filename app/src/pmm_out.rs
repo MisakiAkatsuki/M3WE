@@ -16,6 +16,32 @@ use std::{collections::BTreeSet, path::Path};
 pub(crate) mod origin;
 #[path = "pmm_spans.rs"]
 mod spans;
+
+// Use the same validated sections as duplicate export. Reading this list
+// never opens a model, an optional track or an obsolete editor record.
+pub(crate) fn asset_fields(bytes: &[u8]) -> Result<Vec<(&[u8], &'static [&'static str])>> {
+    let layout = spans::parse(bytes)?;
+    let mut paths: Vec<(&[u8], &'static [&'static str])> = Vec::new();
+    for model in layout.models {
+        paths.push((&bytes[model.path], &["pmd", "pmx"]));
+    }
+    for item in layout.accessories {
+        paths.push((&bytes[item.path], &["vac", "x"]));
+    }
+    if !layout.media.is_empty() {
+        let audio = &bytes[layout.audio];
+        if audio[0] != 0 {
+            paths.push((&audio[1..], &["wav"]));
+        }
+        let movie = &bytes[layout.video];
+        if matches!(i32::from_le_bytes(movie[268..272].try_into()?), 0 | 1) {
+            paths.push((&movie[12..268], crate::motion::PMM_VIDEO));
+        }
+        paths.push((&bytes[layout.image][12..268], crate::motion::PMM_IMAGE));
+    }
+    Ok(paths)
+}
+
 #[path = "pmm_rows.rs"]
 mod rows;
 #[path = "pmm_copy.rs"]
