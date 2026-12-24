@@ -39,7 +39,7 @@ import {DialogueList} from './Dialogue'
 import {Library,catalog} from './Library'
 import {MouthPanel} from './MouthPanel'
 import {Backdrop} from './Backdrop'
-import {Quality,looks,displayColors} from './Quality'
+import {Quality,looks,displayColors,isQualityPage} from './Quality'
 import {GroundPanel} from './Ground'
 import {Output,RenderStatus,openOutput} from './Output'
 import {Motion,Staged,transfer} from './Motion'
@@ -429,7 +429,8 @@ function Editor({s}:{s:Workspace}){
       <span className="text">{s.compositeOpen?t('コンポジット　レイヤー ','Compositing · Layers ')+s.compositing.layers.length:
         assembling?<>{s.project.name}　{t('シーン数 ','Scenes ')}{s.project.scenes.length}　{t('区間数 ','Cuts ')}{s.project.cuts.length}</>:
         <>{s.actors[s.actor]?.name}　{s.dialogue?t('セリフ ','Phrases ')+s.dialogue.tracks.length:(s.events.rows.find(r=>JSON.stringify(r.target)===JSON.stringify(s.events.active))?.name??s.title)+'　'+t('選択','Selected')+' '+s.events.count}</>}</span>
-      <span className="spring"/><button className="preview-info text" title={t('プレビューの画質','Preview quality')} onClick={()=>pane.set('quality')}>{s.quality.profile!=='srgb'&&displayColors[s.quality.profile]+' · '}{s.info?.gpu||gpu||t('画質','Quality')}</button></footer>
+      <span className="spring"/><button className="preview-info text" title={s.quality.profile!=='srgb'?t('色の確認','Preview color space'):t('描画方式とGPUの設定','Renderer and GPU settings')}
+        onClick={()=>pane.set(s.quality.profile!=='srgb'?'quality':'quality-gpu')}>{s.quality.profile!=='srgb'&&displayColors[s.quality.profile]+' · '}{s.info?.gpu||gpu||t('画質','Quality')}</button></footer>
     {guide}{find&&<CommandSearch entries={commands} close={()=>search(false)}/>}
   </main>
 }
@@ -439,7 +440,7 @@ function Application(){
   return <>{s?<><Editor s={s}/>{tool==='backdrop'&&<Backdrop s={s} key={s.tab}/>}
     {tool==='updates'&&<UpdatePanel/>}
     {tool==='layouts'&&<LayoutList s={s}/>}
-    {tool==='quality'&&<Quality s={s}/>}
+    {isQualityPage(tool)&&<Quality s={s} page={tool}/>}
     {tool==='ground'&&<GroundPanel s={s} key={s.tab}/> }
     {tool==='access'&&<AccessPanel s={s}/>}
     {tool==='vmd-review'&&<VmdExport s={s}/>}
