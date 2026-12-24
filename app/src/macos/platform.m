@@ -58,6 +58,31 @@ void *m3we_stage_layer(void *ptr) {
     return (__bridge void *)stage.layer;
 }
 
+// ColorSync interprets only the bytes presented in this window. The
+// render targets read by exporters and the file host are never retagged.
+bool m3we_stage_color(void *ptr, uint32_t profile) {
+    if (!ptr || ![NSThread isMainThread]) return false;
+    NSWindow *window = (__bridge NSWindow *)ptr;
+    CFStringRef name;
+    switch (profile) {
+        case 0: name = kCGColorSpaceSRGB; break;
+        case 1: name = kCGColorSpaceDisplayP3; break;
+        case 2: name = kCGColorSpaceITUR_709; break;
+        default: return false;
+    }
+    for (NSView *view in window.contentView.subviews) {
+        if (![view isKindOfClass:M3WEStageView.class]) continue;
+        CAMetalLayer *layer = (CAMetalLayer *)view.layer;
+        CGColorSpaceRef space = CGColorSpaceCreateWithName(name);
+        if (!space) return false;
+        layer.colorspace = space;
+        bool matches = layer.colorspace && CFEqual(space, layer.colorspace);
+        CGColorSpaceRelease(space);
+        return matches;
+    }
+    return false;
+}
+
 int64_t m3we_window_number(void *ptr) {
     if (![NSThread isMainThread] || !ptr) return -1;
     NSWindow *window = (__bridge NSWindow *)ptr;

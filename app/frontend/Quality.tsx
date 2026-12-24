@@ -22,7 +22,9 @@ export function LookSwitch({s}:{s:Workspace}){
 export const shadowTypes=()=>[
   ['scene',t('シーン設定','Scene')],['off',t('影なし','No shadows')],['floor',t('接地影','Ground shadows')],
   ['soft',t('柔らかい影','Soft shadows')],['dxr',t('レイトレーシング','Ray tracing')]]
+export const displayColors={srgb:'sRGB',displayP3:'Display P3',rec709:'Rec.709'} as const
 export type QualityState={
+  profile:keyof typeof displayColors,
   dxrAvailable:boolean,dxr:Dxr,
   device:Api,busy:boolean,toon:string|null,
   deform:boolean,models:number,accelerated:number,
@@ -46,6 +48,14 @@ export function Quality({s}:{s:Workspace}){
   return <Panel title={t('プレビューの画質','Preview quality')} width={338}>
     <LookSwitch s={s}/>
     <p>{t('スタイルは作品に保存され、書き出しにも反映されます。','Saved with the project and used for export.')}</p>
+    <section>
+      <b className="section-title">{t('色の確認','Preview color space')}</b>
+      <div className="strip">{Object.entries(displayColors).map(([profile,label])=>
+        <Btn key={profile} tip={t(`${label}で表示を確認`, `Proof the display in ${label}`)} active={q.profile===profile} disabled={lock}
+          onClick={()=>update('color',{profile})}>{label}</Btn>)}</div>
+      <p>{t('編集画面と出力モニターの表示だけが変わります。書き出しやAEに渡す色は変わりません。','Applies to the viewport and output monitor only. Export and AE colors stay unchanged.')}</p>
+      {!isMac&&q.profile==='displayP3'&&<p>{t('この画面ではsRGBの色域内で近似します。','Approximated within the sRGB gamut.')}</p>}
+    </section>
     <div className="strip"><b className="section-title">{t('描画方式','Renderer')}</b>
       <span className="spring"/><span>{q.busy&&!q.preparingSprings?t('変更中…','Updating…'):s.info?.backend==='Dx12'?'DirectX 12':s.info?.backend}</span></div>
     <div className="strip">{devices.map(([device,name])=><Btn key={device} disabled={q.busy}

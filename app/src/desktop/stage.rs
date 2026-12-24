@@ -20,6 +20,7 @@ pub(super) struct Prefs {
     pub bounds:Option<(i32,i32,u32,u32)>,
     pub quality:LiveQuality,
     pub preview_device:quality::Device,
+    pub display_color:crate::render::present::DisplayColor,
     pub cpu_skin:bool,
     pub gpu_physics:bool,
     pub model_occlusion:bool,
@@ -345,6 +346,7 @@ impl Editor {
         gpu.prepare_wire(&d.scene.actors,&poses,wire)?;
         let extra=crate::render::present::View{
             preview_hz:d.preview_hz,
+            color:self.prefs.display_color,
             #[cfg(windows)]
             playing,
             grid:work&&!portrait&&self.prefs.grid.unwrap_or(d.pmm_view.axes),gate:[gate*aspect,gate],

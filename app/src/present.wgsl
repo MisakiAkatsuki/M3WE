@@ -1,6 +1,6 @@
 struct Vertex { @builtin(position) position: vec4f, @location(0) uv: vec2f };
 struct Info {
-    bg: vec4f, flags: vec4u, eye: vec4f, right: vec4f, up:vec4f, forward:vec4f,
+    bg: vec4f, flags: vec4u, color: vec4u, eye: vec4f, right: vec4f, up:vec4f, forward:vec4f,
     primary: vec4f, still: vec4f, plate:vec4f, gate:vec4f,
 };
 @group(0) @binding(0) var source: texture_2d<f32>;
@@ -15,6 +15,26 @@ struct Info {
 fn linear(c:vec3f) -> vec3f {
     return select(pow((c+0.055)/1.055,vec3f(2.4)),c/12.92,c<=vec3f(0.04045));
 }
+// SDR surface fallback. P3 has the sRGB transfer curve and D65 white.
+// Convert its linear primaries before clipping to the available gamut.
+fn displayColor(code:vec3f, profile:u32, srgbTarget:bool)->vec3f {
+    if profile==0u {return select(code,linear(code),srgbTarget);}
+    var rgb:vec3f;
+    if profile==1u {
+        let p=linear(code);
+        rgb=vec3f(
+            dot(vec3f(1.22494018,-0.22494018,0.),p),
+            dot(vec3f(-0.04205695,1.04205695,0.),p),
+            dot(vec3f(-0.01963755,-0.07863605,1.09827360),p));
+    }else{
+        // Rec.709 uses sRGB primaries with a different signal curve.
+        rgb=select(pow((code+0.099)/1.099,vec3f(1./0.45)),code/4.5,code<vec3f(0.081));
+    }
+    rgb=clamp(rgb,vec3f(0.),vec3f(1.));
+    if srgbTarget {return rgb;}
+    return select(1.055*pow(rgb,vec3f(1./2.4))-0.055,12.92*rgb,rgb<=vec3f(0.0031308));
+}
+
 fn plane(uv:vec2f,base:vec3f)->vec3f {
     let xy=uv*vec2(2.,-2.)+vec2(-1.,1.);
     let delta=xy.x*info.right.xyz+xy.y*info.up.xyz;
@@ -56,5 +76,5 @@ fn layer(uv:vec2f,coords:vec4f,img:texture_2d<f32>,opacity:f32)->vec4f{
         let mask=select(vec3f(0.11),vec3f(0.89),info.flags.w!=0u);
         col=select(col*0.8,mask,info.gate.z>0.);
     }
-    return vec4f(select(col,linear(col),info.flags.x!=0u),1.);
+    return vec4f(displayColor(col,info.color.x,info.flags.x!=0u),1.);
 }
