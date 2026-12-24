@@ -2,9 +2,14 @@ use super::*;
 use serde::Serialize;
 use crate::{language::UiLanguage,scene};
 
+#[derive(Clone,Copy,Default,Deserialize,Serialize)]
+#[serde(rename_all="camelCase")]
+pub(super) enum ScrollMode { #[default] Auto, Pan, Zoom }
+
 #[derive(Default,Clone,Deserialize,Serialize)]
 #[serde(default,rename_all="camelCase")]
 pub(super) struct Prefs {
+    pub scroll_mode:ScrollMode,
     pub theme:usize,
     pub layout:super::layout::Layout,
     pub saved_layout:Option<super::layout::Layout>,

@@ -31,6 +31,7 @@
 !/app/scripts/build-macos.sh
 !/app/scripts/notices-macos.mjs
 !/app/scripts/check-macos.py
+!/app/scripts/test-gestures.mjs
 !/app/assets/README.md
 !/app/assets/M3WE.svg
 !/app/assets/M3WE-small.svg

@@ -122,6 +122,12 @@ fn distance(value: f32, change: f32) -> f32 {
 #[cfg(not(windows))]
 fn wheel_units(_: bool) -> f32 { 3. }
 
+pub(crate) fn magnify_work_view(c:&mut Camera, ratio:f32) {
+    if !ratio.is_finite() || ratio<=0. || ratio==1. { return; }
+    let sign=if c.distance>0. {1.} else {-1.};
+    c.distance=sign*(c.distance.abs().max(0.01)/ratio.clamp(0.1,10.)).clamp(0.01,100_000.);
+}
+
 pub(crate) fn wheel_work_view(c: &mut Camera, change: f32) {
     c.distance = distance(c.distance, change);
 }
@@ -1072,6 +1078,24 @@ mod tests {
         assert!(d.orbit.is_none());
         assert_eq!(d.target, Target::Camera);
         assert_eq!(d.scene.camera, keys);
+    }
+
+    #[test]
+    fn pinch_scales_only_the_work_distance_without_crossing_the_target() {
+        for initial in [-45., 45.] {
+            let mut c = Camera { distance:initial, ..Camera::default() };
+            let before = c;
+            magnify_work_view(&mut c, 1.5);
+            assert_eq!(c.distance, initial/1.5);
+            magnify_work_view(&mut c, 2./3.);
+            assert!((c.distance-initial).abs()<0.0001);
+            assert_eq!(c.target,before.target);
+            assert_eq!(c.rotation,before.rotation);
+            for _ in 0..50 { magnify_work_view(&mut c,10.); }
+            assert_eq!(c.distance,0.01*initial.signum());
+            for ratio in [f32::NAN,0.,-1.] { magnify_work_view(&mut c,ratio); }
+            assert!(c.distance.is_finite());
+        }
     }
 
     #[test]

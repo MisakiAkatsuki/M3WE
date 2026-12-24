@@ -1,3 +1,4 @@
+import {navigation} from './gestures'
 import {commandKey,isMac} from './platform'
 import {monitorItems,Overlay} from './Projector'
 import {useEffect,useLayoutEffect,useMemo,useRef,useState} from 'react'
@@ -128,7 +129,12 @@ export function Stage({s,composite,showScope}:{s:Workspace,showScope?:boolean,co
       sending=false
     }
   },[s.tab])
-  const wheel=useMemo(()=>burst((change:number)=>send('zoom',{change},s.tab)),[s.tab])
+  const pad=useRef<HTMLDivElement>(null)
+  const navigateView=!composite&&s.project.active!==0&&!s.dialogue&&s.library?.preview==null&&!s.startScreen
+  useLayoutEffect(()=>{
+    if(pad.current&&navigateView)return navigation(pad.current,s.prefs.scrollMode,(op,args)=>send(op,args,s.tab))
+  },[navigateView,s.prefs.scrollMode,s.tab])
+  const motionHint=t('ピンチでズーム、2本指で移動、Option／Alt＋2本指で回転。Shift＋ホイールでも移動できます。','Pinch to zoom, scroll with two fingers to pan, Option/Alt + scroll to orbit. Shift + wheel also pans.')
   const objects:[typeof tool,string][]=[['pointer',t('選択','Select')],['orbit',t('視点を回転  右ドラッグ','Orbit  Right drag')],['pan',t('平行移動  中ドラッグ','Pan  Middle drag')],['zoom',t('ズーム  Ctrl＋右ドラッグ','Zoom  Ctrl + right drag')]]
   const sizes=[t('三分割','Thirds'),t('中央','Center'),t('セーフエリア','Safe areas')]
   const styles=looks(),shades=shadowTypes(),dxrUnavailable=!s.quality.dxrAvailable
@@ -156,7 +162,12 @@ s.dialogue?<><Icon name="morph"/><strong className="text">{s.actors[s.actor]?.na
       {divider}
       <Menu items={[...cameraOptions(s),'',
         ...[t('面を表示','Solid'),t('ワイヤーを重ねて表示','Wireframe overlay'),t('ワイヤーのみ','Wireframe only')]
-          .map((label,mode)=>({label,checked:mode===s.drawing.wire,disabled:mode>0&&!s.actors.length,run:()=>send('wire',{mode})}))
+          .map((label,mode)=>({label,checked:mode===s.drawing.wire,disabled:mode>0&&!s.actors.length,run:()=>send('wire',{mode})})),
+        '',t('スクロール操作','Scroll controls'),
+        ...(['auto','pan','zoom'] as const).map((mode,i)=>({
+          label:[t('自動判定','Automatic'),t('常に平行移動','Always pan'),t('常にズーム','Always zoom')][i],
+          hint:motionHint,checked:mode===s.prefs.scrollMode,run:()=>send('scrollMode',{mode})
+        }))
       ]} tip={t('視点とモデルの表示','View and model display')}>{t('視点','View')}</Menu>
       <Tracking s={s}/>
       <Menu style={{width:s.english?160:136,justifyContent:'space-between'}} tip={t('描画スタイル・輪郭線・影','Rendering style, outlines and shadows')} items={[
@@ -191,7 +202,7 @@ s.dialogue?<><Icon name="morph"/><strong className="text">{s.actors[s.actor]?.na
       <CaptureTools/>
     </CommandStrip>
     <div className="stage" ref={surface}>
-      {s.project.active!==0&&!s.dialogue&&s.library?.preview==null&&<div className="interaction" data-tool={tool}
+      {s.project.active!==0&&!s.dialogue&&s.library?.preview==null&&<div className="interaction" ref={pad} data-tool={tool}
         onPointerDown={e=>{
           if(e.button===0&&tool==='pointer')return
           e.preventDefault()
@@ -205,11 +216,10 @@ s.dialogue?<><Icon name="morph"/><strong className="text">{s.actors[s.actor]?.na
           b.x=e.clientX;b.y=e.clientY
         }}
         onLostPointerCapture={()=>{if(drag.current){drag.current=null;void send('state')}}}
-        onWheel={e=>void wheel(clamp(-e.deltaY*.06,-48,48))}
         onDoubleClick={()=>send('fit')}><Handles s={s} interactive={tool==='pointer'}/></div>}
       <div className={'gate '+(s.prefs.hideOutside?'mask':'')} style={{width:gh*ratio,height:gh}}><Reference s={s}/>{!s.dialogue&&<Guides guide={guide}/>}</div>
       {!s.dialogue&&<TitleOverlay w={gh*ratio} h={gh}/>}
-      {s.project.active!==0&&!s.dialogue&&s.library?.preview==null&&<div className="view-tools floating">{objects.map(([k,label])=><Btn key={k} icon={k} tip={label} active={k===tool} onClick={()=>toolSet(k)}/>)}
+      {s.project.active!==0&&!s.dialogue&&s.library?.preview==null&&<div className="view-tools floating">{objects.map(([k,label])=><Btn key={k} icon={k} tip={k==='pointer'?label:label+'\n'+motionHint} active={k===tool} onClick={()=>toolSet(k)}/>)}
         <Btn icon="focus" tip={t('モデル全体を表示','Frame model')} onClick={()=>send('fit')}/>
       </div>}
       <ToolsBar s={s} pointer={()=>toolSet("pointer")}/>
