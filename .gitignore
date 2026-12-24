@@ -43,6 +43,9 @@
 !/app/frontend/**/*.css
 !/app/frontend/index.html
 !/app/frontend/tsconfig.json
+!/plugins/explorer/Cargo.toml
+!/plugins/explorer/Cargo.lock
+!/plugins/explorer/src/*.rs
 !/plugins/after-effects/README.md
 !/plugins/after-effects/build.ps1
 !/plugins/after-effects/build-macos.sh

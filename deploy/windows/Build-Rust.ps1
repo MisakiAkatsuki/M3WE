@@ -1,6 +1,6 @@
 # Keep local file names in compiler diagnostics out of distributable binaries.
 [CmdletBinding()]
-param([ValidateSet('M3WE','MMDFileHost')][string]$Product='M3WE')
+param([ValidateSet('M3WE','MMDFileHost','Explorer')][string]$Product='M3WE')
 $ErrorActionPreference='Stop'
 $root=(Resolve-Path -LiteralPath "$PSScriptRoot/../..").Path
 $prior=$env:CARGO_ENCODED_RUSTFLAGS
@@ -20,13 +20,17 @@ foreach ($inputPath in @($env:USERPROFILE,$env:TEMP,$env:CARGO_HOME,$env:RUSTUP_
 Push-Location -LiteralPath (Join-Path $root 'app')
 try {
     $env:CARGO_ENCODED_RUSTFLAGS=$flags -join [char]31
-    if ($Product -eq 'M3WE') {
+    $binary="target/release/$Product.exe"
+    if ($Product -eq 'Explorer') {
+        $binary='target/release/m3we_explorer.dll'
+        & cargo build --release --locked --manifest-path ../plugins/explorer/Cargo.toml --target-dir target
+    } elseif ($Product -eq 'M3WE') {
         & node node_modules/@tauri-apps/cli/tauri.js build --ci --no-bundle -- --locked
     } else {
         & cargo build --release --locked --features mmd-io --bin MMDFileHost
     }
     if ($LASTEXITCODE) {throw "Could not build $Product"}
-    & node ../deploy/check-payload.mjs "target/release/$Product.exe"
+    & node ../deploy/check-payload.mjs $binary
     if ($LASTEXITCODE) {throw "Inspect the release binary for $Product"}
 } finally {
     $env:CARGO_ENCODED_RUSTFLAGS=$prior

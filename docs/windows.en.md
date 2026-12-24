@@ -10,6 +10,10 @@ Use Windows 11 x64 with a graphics adapter and driver that support Vulkan or Dir
 2. Run the installer under the Windows account you use for editing.
 3. Open M3WE from the Start menu. Use **View** to change the language or theme. Both follow your system settings by default.
 
+## Preview projects in File Explorer
+
+Use large icons or press Alt+P to open the preview pane. Explorer reads the image embedded in each `.m3we` file without loading external models or audio. Projects saved without an embedded image have no preview.
+
 ## Make a first cut
 
 | Task | How to do it |

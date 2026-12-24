@@ -19,13 +19,18 @@ try {
     $version=& node ../deploy/release.mjs version
     if ($LASTEXITCODE) { throw 'Version mismatch' }
     Invoke-Checked cargo @('fetch','--locked','--target','x86_64-pc-windows-msvc')
+    Invoke-Checked cargo @('fetch','--locked','--manifest-path','../plugins/explorer/Cargo.toml','--target','x86_64-pc-windows-msvc')
     Invoke-Checked node @('../deploy/notices.mjs','--check')
+    & "$PSScriptRoot/Build-Rust.ps1" -Product Explorer
     & "$PSScriptRoot/Build-Rust.ps1" -Product M3WE
     $argsList=@($cli,'bundle','--ci','--bundles','nsis')
-    if ($Mode -eq 'Candidate') {
-        [IO.File]::WriteAllText($override,'{"bundle":{"createUpdaterArtifacts":false}}',[Text.Encoding]::ASCII)
-        $argsList+=@('--config',$override)
-    }
+    # Use a distinct filename on upgrades while the previous short-lived
+    # Explorer host can still have the old module mapped.
+    $bundle=@{resources=@{'target/release/m3we_explorer.dll'="M3WEExplorer-$version.dll"}}
+    if ($Mode -eq 'Candidate') { $bundle.createUpdaterArtifacts=$false }
+    $config=@{bundle=$bundle} | ConvertTo-Json -Depth 5 -Compress
+    [IO.File]::WriteAllText($override,$config,[Text.Encoding]::ASCII)
+    $argsList+=@('--config',$override)
     try {
         if ($Mode -eq 'Local') {
             $keyPath=Join-Path $env:LOCALAPPDATA 'M3WE-Release/updater.key.dpapi'
