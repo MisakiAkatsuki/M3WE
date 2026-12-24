@@ -116,6 +116,7 @@ impl Editor {
             "rays":self.live.rays,"rayModels":self.live.ray_models,"rayTriangles":self.live.ray_triangles,
             "accelerated":self.gpu.as_ref().filter(|_|!self.live.cpu_skin).map_or(0,
                 |gpu|gpu.deformation_plan().into_iter().filter(|&on|on).count()),
+            "memoryCap":self.memory.active().then(||self.memory.cap(self.prefs.preview_cap)),
             "support":support.map(|s|json!({"msaa":s.msaa,"aniso":s.anisotropy,"active":s.active}))})
     }
     fn background_quality(&mut self,op:impl FnOnce()->Result<Prepared>+Send+'static)->Result<()>{

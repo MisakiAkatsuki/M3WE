@@ -3,6 +3,31 @@
 #import <QuartzCore/CAMetalLayer.h>
 #import <CoreText/CoreText.h>
 #include <stdbool.h>
+#include <stdatomic.h>
+
+// Dispatch notifies us even when the editor is paused. Keep AppKit and GPU
+// objects on their owning threads and publish only the most recent level.
+uint32_t m3we_memory_pressure(void) {
+    static dispatch_once_t once;
+    static dispatch_source_t source;
+    static atomic_uint level;
+    dispatch_once(&once, ^{
+        unsigned long mask = DISPATCH_MEMORYPRESSURE_NORMAL |
+            DISPATCH_MEMORYPRESSURE_WARN | DISPATCH_MEMORYPRESSURE_CRITICAL;
+        source = dispatch_source_create(DISPATCH_SOURCE_TYPE_MEMORYPRESSURE, 0, mask,
+            dispatch_get_global_queue(QOS_CLASS_UTILITY, 0));
+        if (!source) return;
+        dispatch_source_set_event_handler(source, ^{
+            unsigned long data = dispatch_source_get_data(source);
+            unsigned int next = (data & DISPATCH_MEMORYPRESSURE_CRITICAL) ? 2 :
+                (data & DISPATCH_MEMORYPRESSURE_WARN) ? 1 : 0;
+            atomic_store_explicit(&level, next, memory_order_relaxed);
+        });
+        dispatch_activate(source);
+    });
+    return atomic_load_explicit(&level, memory_order_relaxed);
+}
+
 
 bool m3we_prefers_japanese(void) {
     @autoreleasepool {

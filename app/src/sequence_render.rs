@@ -54,6 +54,29 @@ fn scene_sequence_combine_keeps_layer_and_effect_ids_unique(){
     combine(&Arc::default(),&stack).validate(0).unwrap();
 }
 impl Player {
+    // Retain at most the sources visible in the current frame. Keep the
+    // upload stamp monotonic so the viewport cannot mistake a new image for
+    // the previous one after eviction.
+    pub(crate) fn trim_preview(&mut self, reel:Option<&Arc<Reel>>, frame:f32) {
+        let Some(reel) = reel else {
+            self.last = None;
+            self.slots.clear();
+            return;
+        };
+        if self.last.as_ref().is_some_and(|(p, f, ..)| p.as_ptr() != Arc::as_ptr(reel) || *f != frame) {
+            self.last = None;
+        }
+        let Some((i, weight)) = locate(&reel.spans, frame) else {
+            self.slots.clear();
+            return;
+        };
+        let first = if i > 0 && weight < 1. { i - 1 } else { i };
+        let size = self.last.as_ref().map(|(.., image)|image.dimensions());
+        self.slots.retain(|slot| size.is_none_or(|current| current == slot.size)
+            && reel.spans[first..=i].iter().any(|span| {
+                reel.sources.get(&span.cut.scene).is_some_and(|s| slot.source.as_ptr() == Arc::as_ptr(s))
+            }));
+    }
     fn source(&mut self,reel:&Reel,span:&Span,frame:f32,size:(u32,u32),scale:u32,output_height:u32)->Result<Vec<u8>>{
         let source=reel.sources.get(&span.cut.scene).context("シーケンスの参照先がありません")?;
         let s=&source.scene;
@@ -121,6 +144,40 @@ impl Player {
         Ok((self.stamp,&self.last.as_ref().unwrap().4))
     }
 }
+
+#[cfg(test)]
+#[test]
+#[ignore = "requires a GPU adapter"]
+fn trimming_preview_keeps_dissolve_and_fresh_upload_stamp() -> Result<()> {
+    use crate::assembly::{Cut, arrange};
+    let mut cuts = [Cut::new(1, 1), Cut::new(2, 2)];
+    cuts[1].dissolve = 4;
+    let reel = Arc::new(Reel {
+        spans: arrange(&cuts, |_| Some(9))?,
+        sources: [1, 2].into_iter().map(|id| (id, Arc::new(Source {
+            scene: crate::test_scene::scene(),
+            job: Job::default(),
+            cache: Cache::default(),
+        }))).collect(),
+    });
+    let mut preview = Player::default();
+    let size = (320, 180);
+    let (first, rgba) = preview.image(&reel, 7., size, 1, 1080)?;
+    let expected = rgba.clone();
+    preview.trim_preview(Some(&reel), 7.);
+    assert_eq!(preview.slots.len(), 2);
+    assert_eq!(preview.image(&reel, 7., size, 1, 1080)?.0, first);
+    preview.image(&reel, 12., size, 1, 1080)?;
+    preview.trim_preview(Some(&reel), 12.);
+    assert_eq!(preview.slots.len(), 1);
+    preview.trim_preview(None, 12.);
+    assert!(preview.slots.is_empty() && preview.last.is_none());
+    let (next, rgba) = preview.image(&reel, 7., size, 1, 1080)?;
+    assert_ne!(next, first);
+    assert_eq!(*rgba, expected);
+    Ok(())
+}
+
 pub(crate) fn configure(job:&mut Job){
     job.use_plate=true;
     job.plate=None;

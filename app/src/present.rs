@@ -158,6 +158,22 @@ pub(super) fn placement(layers:&[Option<Backdrop>;2],job:&crate::export::Job,siz
     }
     [info.primary,info.still,info.plate]
 }
+pub(crate) fn fit_preview(w: u32, h: u32, limit: u32) -> (u32, u32) {
+    let side = w.max(h);
+    if limit < 720 || side <= limit { return (w, h); }
+    let scale = |v: u32| ((v as u64 * limit as u64 + side as u64 / 2) / side as u64).max(1) as u32;
+    (scale(w), scale(h))
+}
+
+#[test]
+fn preview_limits_preserve_aspect_and_never_upscale() {
+    assert_eq!(fit_preview(3840, 2160, 1440), (1440, 810));
+    assert_eq!(fit_preview(2160, 3840, 960), (540, 960));
+    assert_eq!(fit_preview(640, 360, 960), (640, 360));
+    assert_eq!(fit_preview(3840, 2160, 0), (3840, 2160));
+    assert_eq!(fit_preview(16384, 1, 960), (960, 1));
+}
+
 pub(crate) struct View<'a>{
     pub preview_hz:u32,
     #[cfg(windows)]
@@ -167,6 +183,7 @@ pub(crate) struct View<'a>{
     pub grid:bool,
     pub mask:bool,
     pub monitor:Option<Camera>,
+    pub preview_cap:u32,
     pub hidden:&'a [usize],
     pub fade:Option<(usize,f32)>,
 }
@@ -378,7 +395,7 @@ impl Display {
         }else{None};
         let scene_start=stamp();
         let feed=second.as_ref().map(|(_,area,size,_)|(*area,*size))
-            .or_else(||r.monitor.map(|[x,y,w,h]|(Rect{x,y,w,h,..r},(w,h))));
+            .or_else(||r.monitor.map(|[x,y,w,h]|(Rect{x,y,w,h,..r},fit_preview(w,h,options.preview_cap))));
         let mut graph=graph::Graph::default();
         // The output monitor must see all visible actors, including those
         // temporarily hidden in the work view. Its pose buffers seed both passes.

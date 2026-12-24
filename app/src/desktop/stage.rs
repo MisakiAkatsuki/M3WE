@@ -41,13 +41,6 @@ pub(super) struct Prefs {
     pub export_dir:Option<PathBuf>,
 }
 impl Prefs {
-    pub fn image_size(&self,w:u32,h:u32)->(u32,u32){
-        let limit=self.preview_cap;
-        let side=w.max(h);
-        if limit<720 || side<=limit{return (w,h)}
-        let scaled=|v:u32| ((v as u64*limit as u64+side as u64/2)/side as u64).max(1) as u32;
-        (scaled(w),scaled(h))
-    }
     pub fn load(theme:usize,windowed:bool)->Self{
         let mut prefs=Self::path().ok()
             .and_then(|p|std::fs::read(p).ok())
@@ -170,10 +163,10 @@ impl Editor {
         // Geometry and textures have no dependency on viewport dimensions.
         // Their transfer can overlap the first layout and menu installation.
         if !r.valid(){
-            if !self.d().scene.actors.is_empty(){self.ensure_preview(playing)?;}
+            if !self.d().scene.actors.is_empty(){self.ensure_preview()?;}
             return Ok(())
         }
-        if !self.ensure_preview(playing)? || self.residency.opening{return Ok(())}
+        if !self.ensure_preview()? || self.residency.opening{return Ok(())}
         self.restore_springs();
         let host=if self.display.is_none() && detached {
             super::layout::Panel::View.window(&self.window).context("ビューワーが閉じられました")?
@@ -195,7 +188,8 @@ impl Editor {
         gpu.set_stage_receivers(&d.output.shadow_mattes.stages);
         gpu.surfaces.clone_from(&d.output.surfaces);
         gpu.draw_order.clone_from(&d.scene.draw_order);
-        let size=self.target_image.unwrap_or_else(||self.prefs.image_size(r.w,r.h));
+        let cap=self.memory.cap(self.prefs.preview_cap);
+        let size=self.target_image.unwrap_or_else(||crate::render::present::fit_preview(r.w,r.h,cap));
         let aspect=d.scene.width.max(1) as f32/d.scene.height.max(1) as f32;
         let comp=self.composite.open(d);
         let margin=if !comp&&self.prefs.overscan{self.prefs.margin.scale()}else{1.0};
@@ -350,11 +344,12 @@ impl Editor {
             grid:work&&!portrait&&self.prefs.grid.unwrap_or(d.pmm_view.axes),gate:[gate*aspect,gate],
             mask:self.prefs.hide_outside,job:projection.as_ref().unwrap_or(&d.output),hidden:&hidden,
             fade:if work&&!portrait{d.faded_actor().map(|i|(i,d.preview_opacity))}else{None},
+            preview_cap:cap,
             monitor:(self.prefs.monitor||self.monitor.is_some()).then_some(output),
         };
         let main=Rect{monitor:if self.monitor.is_some(){None}else{r.monitor},..r};
         let second=match self.monitor.as_mut(){
-            Some(m)=>m.prepare(gpu,aspect,&self.prefs,r.light)?,
+            Some(m)=>m.prepare(gpu,aspect,cap,r.light)?,
             None=>None,
         };
         if !playing{startup::mark("draw-start");}
