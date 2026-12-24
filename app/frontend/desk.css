@@ -78,7 +78,12 @@ dialog.palette{margin:0;bottom:auto;right:auto;max-height:84dvh;color:var(--text
 .model-list,.track-list,.ins-content{overflow:auto}
 .track-list{padding:0 4px 4px;flex:1}
 .tree button.scene-row{display:flex;justify-content:flex-start;width:calc(100% - 8px);margin:0 4px;gap:7px;padding-inline:8px;background:transparent;text-align:left;color:var(--soft)}
-.tree .track-list button.scene-row{width:100%;margin:0;height:22px}
+.tree .track-list button.scene-row{width:100%;margin:0;height:24px}
+.tree-filter:has(input[type=search]:focus)+.track-list .scene-row[data-candidate],
+.tree .track-list .scene-row:focus-visible{outline:2px solid var(--focus);outline-offset:-2px;color:var(--text)}
+.tree-filter:has(input[type=search]:focus)+.track-list .scene-row[data-candidate]:not([aria-current=true]){
+  background:var(--hover)
+}
 .tree .scene-row:hover{background:var(--hover)}
 .tree .scene-row[aria-current=true]{background:var(--chosen);color:var(--chosen-text)}
 .scene-row svg{color:var(--faint)}

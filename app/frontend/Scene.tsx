@@ -1,6 +1,6 @@
 import {commandKey} from './platform'
 import {navigation} from './store'
-import {useState,useMemo,useEffect,useRef} from 'react'
+import {useState,useMemo,useEffect,useRef,useId,useLayoutEffect} from 'react'
 import {Grip} from './Dock'
 import {pane,clock,t,send,equal} from './store'
 import type {Workspace} from './store'
@@ -17,7 +17,10 @@ import {ObjectPanel,Models,objectPanel,addAssetItems} from './Objects'
 import {Physics,Compass,physicsSection} from './Physics'
 import {RecordButton} from './SceneTracks'
 export function Scene({s}:{s:Workspace}){
-  const [q,search]=useState('')
+  const [q,setQuery]=useState('')
+  const [cursor,point]=useState<number|null>(null)
+  const search=(value:string)=>{setQuery(value);point(null)}
+  const listId=useId()
   const [filter,set]=useState('all')
   const {labels,index}=s.display
   const display=(i:number,select=false)=>send('displayFrame',{index:i,actor:s.actor,select},s.tab)
@@ -39,11 +42,22 @@ export function Scene({s}:{s:Workspace}){
       &&(!text||normal(r.name).includes(text)||typeof r.target==='object'&&
         normal('Bone' in r.target?r.target.Bone[1]:'Face' in r.target?r.target.Face[1]:'').includes(text)))
   },[filter,q,s.treeRows,s.display,index])
+  const searchBox=useRef<HTMLInputElement>(null)
   const selected=JSON.stringify(s.target)
-  useEffect(()=>{part.current?.querySelector('[aria-current="true"]')?.scrollIntoView({block:'nearest'})},[selected,filter,expanded])
+  const chosen=useMemo(()=>rows.findIndex(r=>equal(r.target,s.target)),[rows,s.target])
+  const typing=!!q.trim()
+  const current=Math.min(cursor??(typing?0:Math.max(0,chosen)),rows.length-1)
+  const rowId=(i:number)=>listId+'-track-'+i
+  const reveal=(i:number)=>document.getElementById(rowId(i))?.scrollIntoView({block:'nearest'})
+  const focusRow=(i:number)=>document.getElementById(rowId(i))?.focus()
+  useLayoutEffect(()=>{
+    if(expanded&&typing&&current>=0)reveal(current)
+  },[current,q,filter,expanded])
+  useEffect(()=>{
+    if(expanded&&chosen>=0&&(!typing||!searchBox.current?.matches(':focus')))reveal(chosen)
+  },[selected,chosen,typing,filter,expanded])
   const intent=navigation.use()
   const lastIntent=useRef(intent)
-  const searchBox=useRef<HTMLInputElement>(null)
   useEffect(()=>{
     if(!intent||intent===lastIntent.current)return
     lastIntent.current=intent
@@ -55,11 +69,14 @@ export function Scene({s}:{s:Workspace}){
     }
     requestAnimationFrame(()=>{searchBox.current?.focus();searchBox.current?.select()})
   },[intent])
-  const render=(row:Workspace['treeRows'][number],n:number)=>{
+  const render=(row:Workspace['treeRows'][number],n:number,track=false)=>{
     const active=!s.events.active&&equal(row.target,s.target)
     const bone=typeof row.target==='object'&&'Bone' in row.target?row.target.Bone[1]:null
+    const included=!!bone&&s.handles.picked.includes(bone)
     return <button key={n} className={'scene-row '+row.kind} aria-current={active}
-      data-included={bone&&s.handles.picked.includes(bone)||undefined}
+      {...(track?{id:rowId(n),role:'option',tabIndex:current===n?0:-1,'aria-selected':active||included,
+        'data-candidate':typing&&current===n||undefined,'data-index':n}:{})}
+      data-included={included||undefined}
       title={row.name} onClick={e=>{
         if(bone&&!s.dialogue&&(e.shiftKey||commandKey(e))){
           const list=rows.filter(row=>row.kind==='bone'),a=list.findIndex(r=>equal(r.target,s.target)),b=list.indexOf(row)
@@ -73,7 +90,7 @@ export function Scene({s}:{s:Workspace}){
   }
   // All model rows may stay mounted for scrolling and keyboard search.
   // Selection on a frame, without a track change, leaves their DOM intact.
-  const entries=useMemo(()=>rows.map(render),[rows,s.actor,s.target,!!s.events.active,s.handles.picked,!!s.dialogue,s.english])
+  const entries=useMemo(()=>rows.map((r,i)=>render(r,i,true)),[rows,current,typing,s.actor,s.target,!!s.events.active,s.handles.picked,!!s.dialogue,s.english])
   return <section className="tree panel">
     <header className="heading"><Grip panel="scene"/>{t('シーン','Scene')}<span className="spring"/>
       <Menu className="scene-create" icon="plus" tip={t('シーンに追加','Add to scene')} items={[
@@ -83,7 +100,7 @@ export function Scene({s}:{s:Workspace}){
       <Btn tip={t('ファイルを開く  Ctrl＋O','Open file  Ctrl+O')} icon="open" onClick={()=>send('open')}/>
     </header>
     <div className="scene-wrap">
-      {s.treeRows.slice(0,3).map(render)}
+      {s.treeRows.slice(0,3).map((r,i)=>render(r,i))}
       <div className="models-heading">
         <button className="subhead" aria-expanded={modelOpen} title={t('モデルとアクセサリ','Models & accessories')} onClick={()=>toggleModels(!modelOpen)}>
           <Icon name={modelOpen?'down':'right'} size={13}/><span className="text">{t('モデルとアクセサリ','Models & accessories')}</span>
@@ -94,8 +111,8 @@ export function Scene({s}:{s:Workspace}){
       {modelOpen&&<Models s={s}/>}
     </div>
     {s.actors[s.actor]&&<>
-      <button className="subhead" title={s.actors[s.actor].name} onClick={()=>toggle(!expanded)}>
-        <Icon name={expanded?'down':'right'} size={13}/><span className="text">{s.actors[s.actor].name}</span><span className="count">{rows.length}</span></button>
+      <button className="subhead" aria-expanded={expanded} title={s.actors[s.actor].name} onClick={()=>toggle(!expanded)}>
+        <Icon name={expanded?'down':'right'} size={13}/><span className="text">{s.actors[s.actor].name}</span><span className="count">{typing&&rows.length>0?`${current+1} / ${rows.length}`:rows.length}</span></button>
       {expanded&&<>
         <div className="tree-filter">
           {labels.length>0&&!s.dialogue&&<div className="display-frame">
@@ -109,10 +126,26 @@ export function Scene({s}:{s:Workspace}){
               onClick={()=>display(index,true)}>{t('枠内選択','Select')}</Btn>
           </div>}
           <SearchBox field={searchBox} label={t('ボーン・モーフを検索','Find a bone or morph')} value={q} change={search}
-            onEnter={rows[0]?()=>void send('choose',{target:rows[0].target}):undefined}/>
-          <Switch options={[[ 'all',t('すべて','All')],['bone',t('ボーン','Bones')],['morph',t('モーフ','Morphs')],['keyed',t('キーあり','Keyed')]]} value={filter} change={set}/>
+            suggestions={{id:listId,active:rows.length?rowId(current):undefined,
+              move:step=>{if(!typing&&chosen<0)focusRow(step===1?0:rows.length-1)
+                else{const i=Math.min(rows.length-1,Math.max(0,current+step));if(typing)point(i);else focusRow(i)}}}}
+            onEnter={rows[current]?()=>{focusRow(current);void send('choose',{target:rows[current].target})}:undefined}/>
+          <Switch options={[[ 'all',t('すべて','All')],['bone',t('ボーン','Bones')],['morph',t('モーフ','Morphs')],['keyed',t('キーあり','Keyed')]]} value={filter} change={value=>{set(value);point(null)}}/>
         </div>
-        <div className="track-list" ref={part}>{entries}{!rows.length&&<p className="empty">{t('該当する項目なし','No matches')}</p>}</div>
+        <div className="track-list" ref={part} id={listId} role="listbox" aria-multiselectable={!s.dialogue} aria-label={t('ボーンとモーフ','Bones and morphs')}
+          onFocus={e=>{if(e.target instanceof HTMLButtonElement)point(Number(e.target.dataset.index))}}
+          onBlur={e=>{if(!typing&&!e.currentTarget.contains(e.relatedTarget as Node|null))point(null)}}
+          onKeyDown={e=>{
+            if(commandKey(e)||e.altKey||e.shiftKey||e.nativeEvent.isComposing||!(e.target instanceof HTMLButtonElement))return
+            const from=Number(e.target.dataset.index)
+            const next=e.key==='Home'?0:e.key==='End'?rows.length-1:e.key==='ArrowUp'?from-1:e.key==='ArrowDown'?from+1:null
+            if(next===null&&e.key!=='Escape')return
+            e.preventDefault();e.stopPropagation()
+            if(next===null){searchBox.current?.focus();searchBox.current?.select()}
+            else focusRow(Math.max(0,Math.min(next,rows.length-1)))
+          }}>
+          {entries}{!rows.length&&<p role="status" className="empty">{t('該当する項目なし','No matches')}</p>}
+        </div>
       </>}
     </>}
   </section>
