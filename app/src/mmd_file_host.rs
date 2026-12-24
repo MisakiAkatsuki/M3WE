@@ -14,6 +14,8 @@ mod corrections;
 mod edit;
 mod export;
 mod express;
+mod focus;
+mod gaze;
 #[cfg_attr(target_os = "macos", path = "macos/clipboard.rs")]
 mod frame_clipboard;
 mod frame_png;
@@ -42,6 +44,7 @@ mod scene;
 mod sheet;
 mod sound;
 mod studio;
+mod target_camera;
 mod title;
 mod track;
 mod transfer;
