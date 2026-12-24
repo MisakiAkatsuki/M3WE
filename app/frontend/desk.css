@@ -64,7 +64,9 @@ dialog.palette{margin:0;bottom:auto;right:auto;max-height:84dvh;color:var(--text
 .tab{display:flex;gap:5px;background:var(--base);align-items:center;max-width:270px;flex:none;height:29px;border-radius:var(--radius) var(--radius) 0 0;padding:0 3px 0 1px;color:var(--soft)}
 .tab[aria-current=true]{background:var(--layer);color:var(--text);font-weight:600}
 .tab button:first-child{flex:1;min-width:108px;justify-content:start;text-align:left;max-width:224px}
-.tab i{background:var(--hot);width:6px;aspect-ratio:1;border-radius:50%}
+.tab .tab-index{flex:none;font-variant-numeric:tabular-nums;color:var(--soft)}
+.tab button[role=tab]:focus-visible{outline:2px solid var(--focus);outline-offset:-2px}
+.tab i{background:var(--hot);width:6px;flex:none;aspect-ratio:1;border-radius:50%}
 .tab button.icon{width:var(--row);height:var(--row);color:var(--soft)}
 .upper{display:grid;grid-template-columns:min(var(--left),26vw) 4px minmax(0,1fr) 4px min(var(--right),28vw)}
 .splitter{background:var(--desk);cursor:col-resize;touch-action:none}
