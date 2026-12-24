@@ -16,15 +16,19 @@
 .save-actions button:focus-visible{outline:1px solid var(--accent);outline-offset:1px}
 .save-decision.recovery{width:min(490px,calc(100vw - 20px))}
 .recovery p{line-height:1.55;color:var(--soft)}
-.recovery .save-items{gap:1px;min-height:0}
+.recovery:not(:has(.save-items)){width:min(354px,calc(100vw - 20px))}
+.recovery .save-items{gap:1px;min-height:0;max-height:min(48vh,374px)}
 .recovery .save-actions{justify-content:flex-end}
 .recovery select{max-width:100%;height:27px}
 .recovery label{display:flex;align-items:center;gap:8px}
 .recovery label select{flex:1;min-width:0}
-.recovery .entry{width:100%;height:auto;display:grid;grid-template-columns:minmax(0,1fr) auto;text-align:left;gap:3px 10px;padding:8px 10px;line-height:1.45;border-radius:0;flex-shrink:0}
-.recovery .entry>*{min-width:0;text-overflow:ellipsis;overflow:hidden}
-.recovery .entry span{color:var(--soft);font-variant-numeric:tabular-nums}
-.recovery .entry:focus-visible{outline:1px solid var(--accent);outline-offset:-2px}
-.recovery .entry[aria-pressed=true]{background:var(--chosen);color:var(--chosen-text)}
-.recovery .entry[aria-pressed=true] span{color:inherit}
-.recovery .entry :nth-child(even){text-align:right}
+.recovery .entry{width:100%;height:auto;display:grid;grid-template-columns:minmax(0,1fr) auto;text-align:left;gap:3px 10px;padding:7px 10px;line-height:1.45;border-radius:0;flex:none;white-space:nowrap}
+.recovery .entry>*,.recovery .version-title>*{min-width:0;text-overflow:ellipsis;overflow:hidden}
+.recovery .entry> :nth-child(even){text-align:right}
+.recovery .entry time,.recovery .entry span{color:var(--soft);font-variant-numeric:tabular-nums}
+.recovery .entry .version-title{display:flex;align-items:baseline;gap:9px;color:var(--text)}
+.recovery .version-title span{max-width:55%;flex-shrink:0}
+.recovery .entry:focus-visible{outline:2px solid var(--focus);outline-offset:-2px}
+.recovery .entry[aria-selected=true]{background:var(--chosen);color:var(--chosen-text)}
+.recovery .entry[aria-selected=true] :is(time,span){color:inherit}
+.recovery .version-source{font-size:12px;line-height:1.5;overflow-wrap:anywhere;max-height:3em;overflow:auto;user-select:text}
