@@ -860,9 +860,12 @@ impl Document {
         }
     }
     pub(crate) fn commit_rig(&mut self, before: crate::rig::Snapshot, action: crate::rig::Action) {
+        self.commit_constraint(before, HistoryAction::Rig(action));
+    }
+    pub(crate) fn commit_constraint(&mut self, before: crate::rig::Snapshot, action: HistoryAction) {
         let previous = self.changed;
         self.push_history(HistoryChange::Rig(Box::new(before)));
-        self.describe_edit(previous, HistoryAction::Rig(action));
+        self.describe_edit(previous, action);
     }
     // Only the two affected entries change. A trim never owns the camera
     // motion, light keys or other switches, even on a multi-track scene.

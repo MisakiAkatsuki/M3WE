@@ -7,6 +7,7 @@ import type {Workspace} from './store'
 import {SearchBox,Btn,NumberBox,Icon,Menu,Switch,divider} from './widgets'
 import type {SymbolName} from './widgets'
 import {RigDetails,createItems} from './Rig'
+import {GazeControl} from './Gaze'
 import {Parent} from './Attachment'
 import {EasePanel,easeOpen} from './Curves'
 import {BoneControls,editValue,pose} from './Handles'
@@ -146,6 +147,7 @@ export function Inspector({s}:{s:Workspace}){
             onClick={()=>send('key',{axis:s.axis},s.tab)}>{t('この行のみ','This row only')}</Btn>:
           <RecordButton s={s}/>}</div>
       {kind==='bone'&&!s.dialogue&&<BoneControls key={s.tab+'-'+s.actor} s={s}/>}
+      {(kind==='bone'||shape)&&!s.dialogue&&<GazeControl key={s.tab+'-'+s.actor} s={s}/>}
       {(light||camera)&&<RigDetails s={s} light={light} frame={frame}/>}
       {s.attachment&&!s.dialogue&&<Parent s={s}/>}
       {groups.map(([label,from,to])=>from<s.labels.length&&!(light&&type==='Ambient'&&from===0)&&<details open key={from}>

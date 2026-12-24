@@ -34,6 +34,7 @@ pub(crate) enum HistoryAction {
     AddAsset,
     Order,
     Rig(crate::rig::Action),
+    Gaze,
     MoveCameraCut,
     Physics,
     Corrections,
@@ -81,6 +82,7 @@ impl HistoryAction {
             Self::PhraseEdit => action!("口パクの調整", "lip sync edit"),
             Self::WorkRange => action!("作業区間の編集", "work range edit"),
             Self::MoveCameraCut => action!("カメラの切り替え位置の移動", "camera cut move"),
+            Self::Gaze => action!("視線の追従", "gaze tracking"),
             Self::Rig(command) => {
                 use crate::rig::Action::*;
                 match command {

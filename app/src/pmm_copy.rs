@@ -14,7 +14,7 @@ pub(crate) fn structure_changed(d: &Document) -> bool {
 }
 
 pub(crate) fn check_copy(d: &Document) -> Result<()> {
-    ensure!(d.scene.rig.standard(), "カメラ切り替えや追加ライトを残すには .m3we で保存してください");
+    ensure!(d.scene.rig.standard(), "カメラやライトの追加設定、視線の追従を残すには .m3we で保存してください");
     ensure!(d.draft_count() == 0, "未登録の変更を登録または破棄してから複製してください");
     let reference = d.pmm_view.origin.as_ref()
         .context("元のPMM 0002形式の照合情報がありません。「プロジェクト PMM…」から新規に書き出してください")?;

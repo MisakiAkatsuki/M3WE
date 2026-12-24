@@ -1395,7 +1395,7 @@ fn encode_with_layout(
 }
 
 pub fn write(d: &Document, path: &Path) -> Result<()> {
-    ensure!(d.scene.rig.standard(), "カメラ切り替えや追加ライトを残すには .m3we で保存してください");
+    ensure!(d.scene.rig.standard(), "カメラやライトの追加設定、視線の追従を残すには .m3we で保存してください");
     ensure!(
         path.extension()
             .is_some_and(|s| s.eq_ignore_ascii_case("pmm")),

@@ -23,6 +23,8 @@ mod expression_studio;
 mod frame_clipboard;
 mod frame_png;
 mod preset_catalog;
+mod focus;
+mod gaze;
 mod graph;
 mod language;
 mod lip;

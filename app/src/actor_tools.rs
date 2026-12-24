@@ -78,6 +78,7 @@ fn detach_actor(scene: &mut crate::motion::Scene, removed: usize) -> crate::moti
     let fix =
         |t: Option<(usize, usize)>| t.and_then(|(i, b)| shifted(i, removed).map(|id| (id, b)));
     let actor = scene.actors.remove(removed);
+    crate::gaze::detach(&mut scene.rig.gaze, removed);
     for k in scene.camera.iter_mut().chain(scene.rig.cameras.iter_mut().flatten()) {
         let before = k.parent;
         k.parent = fix(before);
