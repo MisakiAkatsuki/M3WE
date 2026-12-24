@@ -188,6 +188,7 @@ pub struct Document {
     pub output_state: crate::ui::output_tools::State,
     pub transfer: crate::transfer::State,
     pub mcp_id: u64,
+    pub(crate) recovery_id: u64,
     pub english_ui: bool,
     pub mmd_keys: bool,
     pub preview_opacity: f32,
@@ -331,11 +332,13 @@ impl Document {
                 .is_some_and(|x| x.eq_ignore_ascii_case("m3we"))
         });
         let last = scene.end;
+        let mcp_id = crate::mcp::new_id();
         let mut d = Self {
             book: None,
             output_state: Default::default(),
             transfer: Default::default(),
-            mcp_id: crate::mcp::new_id(),
+            mcp_id,
+            recovery_id: mcp_id,
             english_ui: false,
             mmd_keys: false,
             preview_opacity: 1.,
@@ -503,7 +506,22 @@ impl Document {
         self.save_snapshot_at(playback, self.frame)
     }
     pub(crate) fn save_snapshot_at(&self, playback: (u32, u32), frame: u32) -> Result<project::SaveSnapshot> {
-        let mut data=project::snapshot(&self.scene,self.scene_settings(playback,frame))?;
+        let data=project::snapshot(&self.scene,self.scene_settings(playback,frame))?;
+        self.with_parked_scenes(data)
+    }
+    pub(crate) fn recovery_snapshot(&self) -> Result<project::SaveSnapshot> {
+        if !self.has_drafts() { return self.save_snapshot() }
+        // Record pending pose edits in a disposable scene only. Preserve the
+        // editor's keys, undo stack and pending edits until a manual save.
+        let mut copy=self.duplicate_scene()?;
+        copy.draft=self.draft.clone();
+        copy.frame=self.frame;
+        copy.validate_recording_drafts()?;
+        copy.record_pose();
+        anyhow::ensure!(copy.draft_count()==0,"未登録の変更を復旧用に保存できません");
+        self.with_parked_scenes(copy.save_snapshot()?)
+    }
+    fn with_parked_scenes(&self,mut data:project::SaveSnapshot)->Result<project::SaveSnapshot> {
         if let Some(book)=&self.book{
             let mut others=std::collections::BTreeMap::new();
             for (&id,d) in &book.parked {

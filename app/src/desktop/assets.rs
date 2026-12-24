@@ -24,6 +24,7 @@ pub(super) fn preload(paths:&[PathBuf])->Option<ProjectLoad>{
 
 pub(super) struct Batch {
     import_scene:bool,
+    recovery:Option<(String,String)>,
     pub(super) ticket:u64, pub(super) tab:u64, actor:usize, frame:u32,
     paths:VecDeque<PathBuf>,
 }
@@ -99,6 +100,11 @@ impl Editor {
         batch.import_scene=true;
         self.submit_batch(batch,None)
     }
+    pub(super) fn restore_copy(&mut self,path:PathBuf,id:String,name:String)->Result<()>{
+        let mut batch=self.start_batch(vec![path])?;
+        batch.recovery=Some((id,name));
+        self.submit_batch(batch,None)
+    }
     fn submit_batch(&mut self,batch:Batch,initial:Option<ProjectLoad>)->Result<()>{
         let ticket=batch.ticket;
         self.loading.insert(ticket);
@@ -110,7 +116,7 @@ impl Editor {
         self.ticket+=1;
         let ticket=self.ticket;
         let d=self.d();
-        Ok(Batch{import_scene:false,ticket,tab:d.mcp_id,actor:d.actor,frame:d.frame,paths:paths.into()})
+        Ok(Batch{import_scene:false,recovery:None,ticket,tab:d.mcp_id,actor:d.actor,frame:d.frame,paths:paths.into()})
     }
     fn read_next(&mut self,mut batch:Batch,initial:Option<ProjectLoad>)->Result<()> {
         let path=batch.paths.pop_front().context("ファイルを選択してください")?;
@@ -189,7 +195,14 @@ impl Editor {
             return Ok(())
         }
         let destination=match item{
-            Item::Project(doc)=>{
+            Item::Project(mut doc)=>{
+                if let Some((id,name))=batch.recovery.take(){
+                    doc.name=name;
+                    doc.path=None;
+                    doc.imported_project=None;
+                    doc.mark_project_change();
+                    self.recovery.restored(id);
+                }
                 // A second open of the same path might have completed since dispatch.
                 let reference=doc.path.as_ref().or(doc.imported_project.as_ref());
                 let existing=self.tabs.iter().position(|d|reference.is_some()&&d.path.as_ref().or(d.imported_project.as_ref())==reference);

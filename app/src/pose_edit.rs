@@ -7,7 +7,7 @@ use crate::{
 use glam::{Quat, Vec3};
 use std::collections::{BTreeMap, BTreeSet};
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub struct Draft {
     pub manual: bool,
     pub frame: u32,

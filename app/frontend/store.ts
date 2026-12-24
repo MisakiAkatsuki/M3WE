@@ -59,6 +59,7 @@ export type Workspace={
   displayStats:boolean,counts:number[],projector:{full:boolean,pin:boolean}|null,
   access:'off'|'read'|'edit',
   decision:import("./SaveDecision").SaveState|null,
+  recovery:import("./Recovery").RecoveryState|null,
   quality:import('./Quality').QualityState,
   info?:{gpu:string,backend:string}, title:string, actors:Actor[], actor:number, lens:string|null,
   tick:Tick, end:number, lastKey:number, range:[number,number], looped:boolean,hz:number,speed:number,size:[number,number],

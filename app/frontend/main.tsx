@@ -13,6 +13,7 @@ import {PathsPanel} from './Paths'
 import {Batch} from './Batch'
 import {AccessPanel,accessName,useAccess} from './Access'
 import {SaveDecision} from './SaveDecision'
+import {Recovery} from './Recovery'
 import {useState,useEffect,useLayoutEffect,useRef,useMemo} from 'react'
 import {Panels,Detached,LayoutMenu,LayoutList,detached,enlarged,zoomPanel} from './Dock'
 import {equal,panelLabel,panelSides,selectedMode,audition,doc,scratch,alertMsg,textCopy,navigate,send,boot,t,device,clock,clamp,pane,previewLabel,previewRates} from './store'
@@ -95,6 +96,7 @@ function statusMenus(s:Workspace,change:(m:Mode)=>void,timelineLarge:boolean,mod
       {label:t('保存','Save'),icon:'save',shortcut:'Ctrl+S',run:()=>send('save')},
       {label:t('名前を付けて保存…','Save as…'),shortcut:'Ctrl+Shift+S',run:()=>send('save',{copy:true})},
       {label:t('すべて保存','Save all'),shortcut:'Ctrl+Alt+S',run:()=>send('saveAll')},
+      {label:t('保存履歴と復旧…','Save history and recovery…'),run:()=>send('recovery',{command:'history'},null)},
       '',renderCommand,'',
       {label:t('ファイル選択時に作品のフォルダーを優先','Start in project folder'),checked:s.prefs.projectFolders,run:()=>send('projectFolders')},
       '',{label:t('タブを閉じる','Close tab'),shortcut:'Ctrl+W',run:()=>send('close',{id:s.tab})},
@@ -329,7 +331,7 @@ function Editor({s}:{s:Workspace}){
   const tool=pane.use()
   useAccess(s.access,!!tool||find)
   const guide=tool?.startsWith('help-')?<Guide page={tool.slice(5)} s={s} binds={binds}/>:null
-  const fallback=usePlatformMenu(menus,s.english,find||!!s.decision||!!s.modelAdd||!!s.replacement||!!s.pmd,()=>search(false))
+  const fallback=usePlatformMenu(menus,s.english,find||!!s.decision||!!s.recovery||!!s.modelAdd||!!s.replacement||!!s.pmd,()=>search(false))
   const projects=useRef<HTMLDivElement>(null)
   useLayoutEffect(()=>{projects.current?.querySelector('[aria-current=true]')?.scrollIntoView({inline:'nearest',block:'nearest'})},[s.tab])
   useEffect(()=>{
@@ -448,6 +450,7 @@ function Application(){
     {!detached&&s.modelAdd&&!s.decision&&<ModelAdd key={s.modelAdd.id} data={s.modelAdd} tab={s.tab}/>}
     {!detached&&s.replacement&&<ReviewModel s={s} plan={s.replacement}/>}
     {!detached&&s.pmd&&<Pmd key={s.tab} d={s.pmd} s={s}/>}
+    {!detached&&s.recovery&&!s.modelAdd&&!s.decision&&!s.replacement&&!s.pmd&&<Recovery data={s.recovery}/>}
     {!detached&&s.decision&&<SaveDecision key={s.decision.token} decision={s.decision}/>}
   </>:<div className="loading">M3WE</div>}<Notice/></>
 }
