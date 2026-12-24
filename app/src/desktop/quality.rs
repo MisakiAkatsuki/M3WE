@@ -30,6 +30,7 @@ impl Device {
 #[serde(tag="kind",rename_all="camelCase")]
 pub(super) enum Change {
     Msaa{enable:bool}, Filter{filter:LiveFilter}, Device{device:Device},
+    Color{profile:crate::render::present::DisplayColor},
     Deform{enable:bool}, Toon, Refresh, Clear, Cap{pixels:u32},
     Springs{enable:bool}, Rays{enable:bool}, Dxr{style:crate::render::DxrStyle},
 }
@@ -107,7 +108,7 @@ impl Editor {
     pub(super) fn quality_state(&self)->Value {
         let support=self.gpu.as_ref().and_then(|r|r.live_support());
         let path=self.d().output.shared_toon.as_deref();
-        json!({"device":self.live.device,"busy":self.live.pending,"toon":path.map(|p|p.to_string_lossy()),
+        json!({"device":self.live.device,"profile":self.prefs.display_color,"busy":self.live.pending,"toon":path.map(|p|p.to_string_lossy()),
             "deform":!self.live.cpu_skin, "models":self.gpu.as_ref().map_or(0,|gpu|gpu.gpu_actors()),
             "springs":self.live.springs,"preparingSprings":self.live.preparing_springs,"springCount":self.live.spring_count,
             "gpuBake":self.live.use_springs()&&self.owner==Some(self.d().mcp_id),
@@ -189,6 +190,17 @@ impl Editor {
         let gpu=self.gpu.as_mut().context("プレビューを準備中です")?;
         let support=gpu.live_support().context("プレビューの設定を利用できません")?;
         match change{
+            Change::Color{profile}=>{
+                let old=self.prefs.display_color;
+                if old==profile{return Ok(())}
+                self.prefs.display_color=profile;
+                if self.play.is_none() && let Err(error)=self.display_current(){
+                    self.prefs.display_color=old;
+                    return Err(error);
+                }
+                self.store_graphics();
+                Ok(())
+            }
             Change::Cap{pixels}=>{
                 ensure!(matches!(pixels,0|960|1440|1920|4096),"プレビューの長辺を確認してください");
                 self.prefs.preview_cap=pixels;
@@ -374,6 +386,15 @@ mod tests {
     fn desk_restores_preview_settings_and_accepts_existing_files(){
         let mut p:stage::Prefs=serde_json::from_str(r#"{"theme":2}"#).unwrap();
         assert_eq!(p.preview_device,Device::Auto);
+        use crate::render::present::DisplayColor;
+        assert_eq!(p.display_color,DisplayColor::Srgb);
+        for (value,expected) in [("srgb",DisplayColor::Srgb),("displayP3",DisplayColor::DisplayP3),("rec709",DisplayColor::Rec709)] {
+            let action=serde_json::json!({"kind":"color","profile":value});
+            let Change::Color{profile}=serde_json::from_value(action).unwrap() else{panic!("display color request")};
+            p.display_color=profile;
+            let copy:stage::Prefs=serde_json::from_value(serde_json::to_value(&p).unwrap()).unwrap();
+            assert_eq!(copy.display_color,expected);
+        }
         assert!(!p.cpu_skin && !p.gpu_physics && !p.model_occlusion);
         p.gpu_physics=true;
         p.model_occlusion=true;

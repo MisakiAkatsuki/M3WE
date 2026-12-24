@@ -79,7 +79,22 @@ impl Refresh {
     }
 }
 
+// Interpret the encoded viewport pixels only at final presentation.
+#[derive(Clone, Copy, Debug, Default, Deserialize, serde::Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+#[repr(u32)]
+pub(crate) enum DisplayColor {
+    #[default]
+    Srgb = 0,
+    DisplayP3 = 1,
+    Rec709 = 2,
+}
+
 pub(crate) struct Display {
+    #[cfg(target_os = "macos")]
+    window:tauri::WebviewWindow,
+    #[cfg(target_os = "macos")]
+    color:Option<DisplayColor>,
     #[cfg(windows)]
     refresh:Refresh,
     surface: gpu::Surface<'static>,
@@ -102,6 +117,7 @@ pub(crate) struct Display {
 struct SurfaceInfo {
     background: [f32; 4],
     flags: [u32; 4],
+    color: [u32; 4],
     eye:[f32;4],
     right:[f32;4],
     up:[f32;4],
@@ -159,6 +175,7 @@ pub(super) fn placement(layers:&[Option<Backdrop>;2],job:&crate::export::Job,siz
     [info.primary,info.still,info.plate]
 }
 pub(crate) struct View<'a>{
+    pub color:DisplayColor,
     pub preview_hz:u32,
     #[cfg(windows)]
     pub playing:bool,
@@ -186,6 +203,9 @@ impl SurfaceInfo {
         let [gw,gh]=if monitor{[w,h]}else{view.gate};
         let mut params=Self {
             background:bg,flags:[srgb as u32,fix as u32,grid as u32,r.light as u32],
+            // ColorSync handles the entire Metal layer, including both
+            // monitors. Converting the same signal twice would shift colors.
+            color:[if cfg!(target_os="macos"){0}else{view.color as u32},0,0,0],
             eye:eye.extend(camera.perspective as u8 as f32).to_array(),
             right:(rot*Vec3::X*(len*w/h)).extend(0.).to_array(),
             up:(rot*Vec3::Y*len).extend(0.).to_array(),forward:forward.extend(0.).to_array(),
@@ -313,12 +333,35 @@ impl Display {
         Ok(Self {
             #[cfg(windows)]
             refresh,
+            #[cfg(target_os="macos")]
+            window,
+            #[cfg(target_os="macos")]
+            color:None,
             surface,config,pipeline,bindings,sampler,frame,monitor_frame,blank:None,
             images:[None,None],frames:0,latest_submit:None,pacing:None,
         })
     }
 
     pub(crate) fn presentation(&self)->gpu::PresentMode{self.config.present_mode}
+    #[cfg(target_os="macos")]
+    fn set_color(&mut self, color:DisplayColor) -> Result<()> {
+        if self.color == Some(color) {return Ok(())}
+        let (tx,rx)=mpsc::sync_channel(1);
+        let host=self.window.clone();
+        self.window.run_on_main_thread(move || {
+            unsafe extern "C" {
+                fn m3we_stage_color(window:*mut std::ffi::c_void, profile:u32) -> bool;
+            }
+            // SAFETY: AppKit owns the window and this runs on its main thread.
+            let applied=host.ns_window().is_ok_and(|w| unsafe {m3we_stage_color(w,color as u32)});
+            let _=tx.send(applied);
+        })?;
+        ensure!(rx.recv_timeout(std::time::Duration::from_secs(5)).unwrap_or(false),
+                "Metal のプレビューの色空間を変更できません");
+        self.color=Some(color);
+        Ok(())
+    }
+
     fn acquire(&mut self, device:&gpu::Device, r:Rect,mode:gpu::PresentMode) -> Result<Option<gpu::SurfaceTexture>> {
         ensure!(r.valid(),"表示領域が無効です");
         if (r.client_w,r.client_h) != (self.config.width,self.config.height)||self.config.present_mode!=mode {
@@ -371,9 +414,13 @@ impl Display {
         let mode=if sync {gpu::PresentMode::Fifo}else{gpu::PresentMode::AutoVsync};
         #[cfg(windows)]
         let mode=if sync && external.is_none() && self.refresh.select(gpu) {gpu::PresentMode::Mailbox}else{mode};
+        #[cfg(target_os="macos")]
+        self.set_color(options.color)?;
         let Some(frame)=self.acquire(&gpu.device,r,mode)? else {return Ok(false)};
         let srgb=self.config.format.is_srgb();
         let second=if let Some((output,area,dims))=external{
+            #[cfg(target_os="macos")]
+            output.set_color(options.color)?;
             output.acquire(&gpu.device,area,mode)?.map(|swap|(output,area,dims,swap))
         }else{None};
         let scene_start=stamp();
@@ -485,4 +532,70 @@ impl Display {
         });
         Ok(true)
     }
+}
+
+#[cfg(test)]
+#[test]
+#[ignore = "requires a GPU adapter"]
+fn proof_viewport_transfer_curves_and_gamut_on_sdr_surfaces() -> Result<()> {
+    let renderer = Renderer::for_preview(LiveQuality::default())?;
+    let device = &renderer.device;
+    let module = device.create_shader_module(gpu::ShaderModuleDescriptor {
+        label: Some("Check SDR presentation"),
+        source: gpu::ShaderSource::Wgsl(concat!(include_str!("present.wgsl"), r#"
+@group(0) @binding(5) var<storage, read_write> samples: array<vec4f>;
+@compute @workgroup_size(1) fn proof() {
+    let code = vec3f(0.75, 0.4, 0.25);
+    for (var i = 0u; i < 3u; i++) {
+        samples[i] = vec4f(displayColor(code, i, false), 1.);
+        samples[3u + i] = vec4f(displayColor(code, i, true), 1.);
+    }
+    samples[6] = vec4f(displayColor(vec3f(0.02,0.05,0.08),2u,false),1.);
+    samples[7] = vec4f(displayColor(vec3f(1.,0.,0.),1u,false),1.);
+    samples[8] = vec4f(displayColor(vec3f(0.5),1u,false),1.);
+}
+"#).into()),
+    });
+    let pipeline = device.create_compute_pipeline(&gpu::ComputePipelineDescriptor {
+        label: None, layout: None, module: &module, entry_point: Some("proof"),
+        compilation_options: Default::default(), cache: None,
+    });
+    // Rows 0..2 are display codes. An sRGB render attachment needs the
+    // corresponding linear values in rows 3..5 because it encodes on write.
+    let expected: [[f32; 3]; 9] = [
+        [0.75, 0.4, 0.25], [0.803731, 0.375717, 0.206501], [0.775741, 0.452873, 0.309739],
+        [0.522522, 0.132868, 0.050876], [0.610170, 0.116481, 0.035167], [0.563522, 0.172984, 0.078154],
+        [0.055453, 0.106802, 0.141804], [1., 0., 0.], [0.5; 3],
+    ];
+    let size = (expected.len() * size_of::<[f32; 4]>()) as u64;
+    let buffer = |usage| device.create_buffer(&gpu::BufferDescriptor {
+        label: None, size, usage, mapped_at_creation: false,
+    });
+    let output = buffer(gpu::BufferUsages::STORAGE | gpu::BufferUsages::COPY_SRC);
+    let staging = buffer(gpu::BufferUsages::MAP_READ | gpu::BufferUsages::COPY_DST);
+    let group = device.create_bind_group(&gpu::BindGroupDescriptor {
+        label: None, layout: &pipeline.get_bind_group_layout(0),
+        entries: &[gpu::BindGroupEntry { binding: 5, resource: output.as_entire_binding() }],
+    });
+    let mut encoder = device.create_command_encoder(&Default::default());
+    {
+        let mut pass = encoder.begin_compute_pass(&Default::default());
+        pass.set_pipeline(&pipeline);
+        pass.set_bind_group(0, &group, &[]);
+        pass.dispatch_workgroups(1, 1, 1);
+    }
+    encoder.copy_buffer_to_buffer(&output, 0, &staging, 0, size);
+    let done = renderer.queue.submit([encoder.finish()]);
+    let slice = staging.slice(..);
+    let (tx, rx) = mpsc::channel();
+    slice.map_async(gpu::MapMode::Read, move |result| { let _ = tx.send(result); });
+    device.poll(gpu::Maintain::WaitForSubmissionIndex(done));
+    rx.recv()??;
+    let data = slice.get_mapped_range();
+    for (rgb, got) in expected.iter().zip(bytemuck::cast_slice::<u8, [f32; 4]>(&data)) {
+        for i in 0..3 {
+            assert!((got[i] - rgb[i]).abs() < 0.0003, "expected {rgb:?}, got {got:?}");
+        }
+    }
+    Ok(())
 }
