@@ -131,13 +131,14 @@ summary{cursor:pointer;list-style:none}
 summary::before{display:inline-block;content:'';margin:0 8px 2px 4px;width:5px;height:5px;border:solid currentColor;border-width:0 1.5px 1.5px 0;transform:rotate(-45deg)}
 details[open]>summary::before{transform:translateY(-1px) rotate(45deg)}
 summary:hover{background:var(--hover)}
-.axis-group{padding:6px 8px;display:grid;gap:3px}
+.axis-group{padding:6px 8px;display:grid;grid-template-columns:minmax(0,1fr);gap:3px}
 .axis{display:flex;align-items:center;gap:4px;--ch:var(--soft)}
 .ch0{--ch:var(--x)}.ch1{--ch:var(--y)}.ch2{--ch:var(--z)}
-.axis>button:first-child{width:52px;justify-content:start;font-weight:600;color:var(--ch);padding:0 6px;background:transparent}
+.axis>button:first-child{width:52px;flex:none;justify-content:start;font-weight:600;color:var(--ch);padding:0 6px;background:transparent}
+.axis:lang(en)>button:first-child{width:66px}
 .axis[aria-current=true]>button:first-child{background:color-mix(in srgb,var(--ch) 13%,var(--panel))}
 .axis>button:first-child:hover{background:var(--hover)}
-.axis input[type=range]{margin:0;flex:1.8;padding:0;accent-color:var(--accent)}
+.axis input[type=range]{margin:0;min-width:0;flex:1.8;padding:0;accent-color:var(--accent)}
 .axis .number{flex:1;min-width:60px}
 .axis[aria-current=true] .number{border-color:color-mix(in srgb,var(--ch) 60%,transparent)}
 .ins-content dl{display:grid;gap:5px;margin:8px 12px}
