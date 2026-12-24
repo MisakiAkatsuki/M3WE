@@ -1,3 +1,4 @@
+import {commandKey} from './platform'
 import {useEffect,useState} from 'react'
 import {invoke} from '@tauri-apps/api/core'
 import {error,pane,t,send,textCopy} from './store'
@@ -109,7 +110,7 @@ function NoteField({s,slot,content,labels}:{s:Workspace,slot:number,content:stri
       <Btn tip={t('内容をコピー','Copy text')} disabled={!value} icon="copy" onClick={()=>textCopy(value)}/>
     </div>
     <textarea aria-label={label} placeholder={slot===0?t('公開する表記を入力するか、「素材名を挿入」を選んでください。反映後にTXTで書き出せます。','Type your public credits or insert the asset names. Choose Apply to enable TXT export.'):undefined} maxLength={32000} className="credit-body" value={value} onChange={e=>write(e.target.value)}
-      onKeyDown={e=>{if(e.ctrlKey&&e.key==='Enter'&&!e.nativeEvent.isComposing){e.preventDefault();void apply()}}}/>
+      onKeyDown={e=>{if(commandKey(e)&&e.key==='Enter'&&!e.nativeEvent.isComposing){e.preventDefault();void apply()}}}/>
     <div className="strip">
       {slot===0?<Btn disabled={changed||!value.trim()} tip={t('公開用の内容だけをテキストに書き出す','Export only the public credit text')} onClick={()=>send('saveAsset',{kind:'credits'})}>{t('TXT書き出し…','Export TXT…')}</Btn>
         :<span className="faint">{t('TXT出力の対象外','Excluded from TXT')}</span>}

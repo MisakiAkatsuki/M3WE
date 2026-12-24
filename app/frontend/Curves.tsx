@@ -1,3 +1,4 @@
+import {commandKey} from './platform'
 import {composing} from './typing'
 import {useState,useRef} from 'react'
 import {atom,shared,clamp,send,t} from './store'
@@ -117,7 +118,7 @@ export function EasePanel({s}:{s:Workspace}){
     <div className="ease-lanes">
       {from.map((_,n)=><Btn key={n} tip={(n===3?labels[n]:s.labels[axis(n)])+t('　Ctrl＋クリックで複数選択',' · Ctrl+click to select multiple')} active={channels.includes(n)}
         onClick={e=>{
-          if(!(e.ctrlKey||e.shiftKey))choose([n],n)
+          if(!(commandKey(e)||e.shiftKey))choose([n],n)
           else if(!channels.includes(n))choose([...channels,n],n)
           else if(channels.length>1){
             const rest=channels.filter(i=>i!==n)

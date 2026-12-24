@@ -9,6 +9,38 @@
 namespace link3 {
 // Optional, process-local diagnostics. No project names, paths or pixels.
 // The normal render path neither opens a file nor takes a tracing lock.
+#ifdef __APPLE__
+inline constexpr auto renderFramework=PF_GPU_Framework_METAL;
+inline constexpr const char* gpuLabel="metal";
+class RenderLog {
+    FileDescriptor file;
+public:
+    bool verifyPixels=false;
+    RenderLog() noexcept {
+        const char *flag=getenv("SM_LINK_TRACE");
+        if(!flag || (strcmp(flag,"1") && strcmp(flag,"2")))return;
+        verifyPixels=flag[0]=='2';
+        char path[PATH_MAX]{};
+        size_t length=confstr(_CS_DARWIN_USER_TEMP_DIR,path,sizeof path);
+        if(!length || length+45>=sizeof path)return;
+        snprintf(path+length-1,sizeof path-length+1,"/SM-Link-%d-%s.tsv",getpid(),brand);
+        file.reset(::open(path,O_WRONLY|O_CLOEXEC|O_APPEND|O_CREAT|O_EXCL|O_NOFOLLOW,0600));
+    }
+    void event(const char *stage,int lane,double time,int detail) noexcept {
+        if(file.fd<0)return;
+        using namespace std::chrono;
+        auto us=duration_cast<microseconds>(steady_clock::now().time_since_epoch()).count();
+        uint64_t thread=0;
+        pthread_threadid_np(nullptr,&thread);
+        char line[160];
+        int n=snprintf(line,sizeof line,"%lld\t%llu\t%s\t%d\t%.6f\t%d\n",
+                       static_cast<long long>(us),thread,stage,lane,time,detail);
+        if(n>0 && n<int(sizeof line))::write(file.fd,line,size_t(n));
+    }
+};
+#else
+inline constexpr auto renderFramework=PF_GPU_Framework_CUDA;
+inline constexpr const char* gpuLabel="cuda";
 class RenderLog {
     Handle file;
 public:
@@ -34,6 +66,7 @@ public:
         if(length>0)WriteFile(file.value,line,DWORD(length),&bytes,nullptr);
     }
 };
+#endif
 inline RenderLog& renderLog() noexcept {
     static RenderLog log;
     return log;
@@ -139,7 +172,7 @@ struct RenderRequest {
 
 // AE can prepare multiple frames concurrently but grant GPU access for
 // one at a time. Start one other *already requested* scene when actual
-// rendering begins, keeping all AE suites and CUDA resources on AE threads.
+// rendering begins, keeping all AE suites and GPU resources on AE threads.
 // No speculative time offsets, work on bounds queries alone, or input-layer
 // prefetches. Pending results are bounded even when AE changes render order.
 class SmartFrame {
@@ -179,7 +212,7 @@ public:
     explicit SmartFrame(RenderRequest r):job(std::move(r)){}
     void registerGPU(const PF_PreRenderInput& args) {
         const auto& rect=args.output_request.rect;
-        if(args.what_gpu!=PF_GPU_Framework_CUDA || !args.gpu_data || job.operation!=1 ||
+        if(args.what_gpu!=renderFramework || !args.gpu_data || job.operation!=1 ||
            rect.right<=rect.left || rect.bottom<=rect.top || !args.output_request.channel_mask)return;
         device=args.device_index;
         auto& b=batch();

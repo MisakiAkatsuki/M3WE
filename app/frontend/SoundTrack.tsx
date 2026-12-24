@@ -1,3 +1,4 @@
+import {commandKey} from './platform'
 import {composing} from './typing'
 import {useRef,useState,useEffect} from 'react'
 import type {PointerEvent as PE,ReactNode} from 'react'
@@ -25,7 +26,7 @@ function drag(e:PE,move:(d:Delta,done:boolean)=>void,cancel:()=>void){
     moved||=Math.hypot(x,y)>2
     const done=p.type==='pointerup'
     if(done)clear()
-    move({x,y,moved,near:p.ctrlKey||e.ctrlKey},done)
+    move({x,y,moved,near:commandKey(p)||commandKey(e)},done)
   }
   const stop=()=>{clear();cancel()}
   const key=(p:KeyboardEvent)=>{if(!composing(p)&&p.key==='Escape')stop()}
@@ -64,7 +65,7 @@ export function SoundTrack({s,x,dx,frame,width,height,wheel}:Props){
     if(!el)return
     const handle=(e:WheelEvent)=>{
       e.preventDefault()
-      const zoom=e.ctrlKey||e.altKey
+      const zoom=commandKey(e)||e.altKey
       if(!zoom&&e.shiftKey){
         lanes.current?.scrollBy(0,Math.sign(e.deltaY||e.deltaX)*90)
       }else scroll.current(e.deltaX,e.deltaY,zoom,false,e.clientX-left())
@@ -145,7 +146,7 @@ export function SoundTrack({s,x,dx,frame,width,height,wheel}:Props){
     if(!q)return
     if(e.shiftKey||picking)return box(e)
     const selected=edgeSel.includes(i)
-    const edges=selected?edgeSel:e.ctrlKey?[...edgeSel,i]:[i]
+    const edges=selected?edgeSel:commandKey(e)?[...edgeSel,i]:[i]
     const first=Math.min(...edges),last=Math.max(...edges)
     const before=q.notes.slice(0,first),after=q.notes.slice(last)
     const spare=(items:typeof before)=>items.reduce((sum,n)=>sum+(n.lock?0:n.hi-n.lo-1),0)
@@ -154,7 +155,7 @@ export function SoundTrack({s,x,dx,frame,width,height,wheel}:Props){
       const delta=clamp(Math.round(x/dx),ripple?1-(before.at(-1)!.hi-before.at(-1)!.lo):-spare(before),ripple?1000000-q.end:spare(after))
       if(done){
         cancel()
-        update({edges:!moved&&selected&&e.ctrlKey?edges.filter(n=>n!==i):edges,slot:q.slot})
+        update({edges:!moved&&selected&&commandKey(e)?edges.filter(n=>n!==i):edges,slot:q.slot})
         if(moved&&delta)void action({kind:'boundary',first,last,delta,near,ripple})
       }else preview({edges,shift:delta})
     },cancel)

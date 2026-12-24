@@ -68,6 +68,22 @@ impl Default for Camera {
         }
     }
 }
+/// MMD 9.32 writes this neutral key when saving an untouched project.
+/// Keep the empty-track fallback unchanged for existing M3WE projects.
+pub(crate) fn initial_light() -> LightKey {
+    LightKey {
+        frame: 0,
+        direction: Vec3::new(-0.5, -1., 0.5),
+        color: Vec3::splat(0.602),
+    }
+}
+
+pub(crate) fn new_project() -> Scene {
+    let mut scene = blank();
+    scene.lights.push(initial_light());
+    scene
+}
+
 pub fn blank() -> Scene {
     Scene {
         rig: Default::default(),

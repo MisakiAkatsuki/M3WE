@@ -2,7 +2,7 @@
 //! a motion, or the scene. Applying one only changes the active document.
 use std::{
     collections::{BTreeMap, HashMap, HashSet},
-    env, fs,
+    fs,
     io::{ErrorKind, Read, Write},
     path::{Path, PathBuf},
     sync::Arc,
@@ -1217,9 +1217,7 @@ pub fn preview(d: &Document, kind: Kind) -> Result<Item> {
 }
 
 fn library() -> Result<PathBuf> {
-    let base = PathBuf::from(env::var_os("LOCALAPPDATA").context("LOCALAPPDATA が見つかりません")?);
-    ensure!(base.is_absolute(), "LOCALAPPDATA が絶対パスではありません");
-    Ok(base.join("studio.m3we.editor").join("Presets"))
+    Ok(crate::locations::profile()?.join("Presets"))
 }
 
 pub(crate) enum Registration {
@@ -2098,6 +2096,7 @@ impl PendingPlacement {
 
 #[cfg(test)]
 mod tests {
+    use std::env;
     use super::*;
     use crate::{
         model::{Model, Morph},

@@ -14,6 +14,12 @@ const VERSION: u32 = 2;
 const SIGNATURE: &[u8; 8] = b"M3WE\r\n\x1a\n";
 const HEADER: usize = 16;
 
+#[cfg(target_os = "macos")]
+pub(crate) fn guid() -> Result<String> {
+    Ok(uuid::Uuid::new_v4().to_string())
+}
+
+#[cfg(windows)]
 pub(crate) fn guid() -> Result<String> {
     // SAFETY: CoCreateGuid returns a new value and has no caller-owned inputs.
     let id = unsafe { windows::Win32::System::Com::CoCreateGuid() }?.to_u128();
@@ -237,6 +243,20 @@ fn local_drive(path: &Path) -> Result<()> {
     Ok(())
 }
 
+#[cfg(target_os = "macos")]
+fn local_mount(path: &Path) -> Result<()> {
+    use std::os::unix::ffi::OsStrExt;
+    let name = std::ffi::CString::new(path.as_os_str().as_bytes())?;
+    let mut fs = std::mem::MaybeUninit::<libc::statfs>::uninit();
+    // SAFETY: name is NUL-terminated and statfs initializes fs on success.
+    if unsafe { libc::statfs(name.as_ptr(), fs.as_mut_ptr()) } != 0 {
+        return Err(std::io::Error::last_os_error().into());
+    }
+    ensure!(unsafe { fs.assume_init() }.f_flags & libc::MNT_LOCAL as u32 != 0,
+        "ローカルドライブを指定してください");
+    Ok(())
+}
+
 // Check every component before resolving it. This rejects junctions leading to
 // a share as well as UNC paths, mapped drives, device paths and NTFS streams.
 pub(crate) fn local(path: &Path, new_file: bool) -> Result<PathBuf> {
@@ -244,6 +264,17 @@ pub(crate) fn local(path: &Path, new_file: bool) -> Result<PathBuf> {
     let full = std::path::absolute(path)?;
     #[cfg(windows)]
     local_drive(&full)?;
+    #[cfg(target_os = "macos")]
+    let full = {
+        // /tmp and /var are system aliases. Don't follow any other symlink,
+        // including links below these directories.
+        ensure!(!full.starts_with("/net") && !full.starts_with("/Network"), "ネットワークパスは指定できません");
+        if full.starts_with("/tmp") || full.starts_with("/var") {
+            Path::new("/private").join(full.strip_prefix("/")?)
+        } else { full }
+    };
+    #[cfg(target_os = "macos")]
+    let mut mount = None;
     let mut current = PathBuf::new();
     for item in full.components() {
         current.push(item.as_os_str());
@@ -264,6 +295,14 @@ pub(crate) fn local(path: &Path, new_file: bool) -> Result<PathBuf> {
             Err(e) => return Err(e).with_context(|| current.display().to_string()),
         };
         ensure!(!info.is_symlink(), "リンク先のファイルは使用できません");
+        #[cfg(target_os = "macos")]
+        {
+            use std::os::unix::fs::MetadataExt;
+            if mount != Some(info.dev()) {
+                local_mount(&current)?;
+                mount = Some(info.dev());
+            }
+        }
         #[cfg(windows)]
         {
             use std::os::windows::fs::MetadataExt;
@@ -544,29 +583,7 @@ pub struct Settings {
     pub selected_frames: crate::edit::Selection,
 }
 
-// Resolve dot components without touching the original drive. Only the
-// current, already checked project folder may provide the new drive root.
-fn moved_path(previous: &Path, current: &Path, source: &Path) -> Option<PathBuf> {
-    use std::path::{Component, Prefix};
-    let disk_path = |p: &Path| {
-        p.is_absolute()
-            && matches!(p.components().next(), Some(Component::Prefix(pre))
-                if matches!(pre.kind(), Prefix::Disk(_) | Prefix::VerbatimDisk(_)))
-            && p.components().all(|part| !matches!(part, Component::ParentDir))
-    };
-    if !disk_path(previous) || !disk_path(source) {
-        return None;
-    }
-    let mut result = current.to_owned();
-    for component in crate::vac::relative(previous, source).components() {
-        match component {
-            Component::ParentDir if result.pop() => {}
-            Component::Normal(name) => result.push(name),
-            _ => return None,
-        }
-    }
-    (result != source).then_some(result)
-}
+use crate::asset_path::moved as moved_path;
 
 fn relocate_sources(doc: &mut Document, previous: &Path, current: &Path) -> Result<()> {
     let relocate = |source: &mut PathBuf| {
@@ -745,7 +762,7 @@ pub fn open(path: &Path) -> Result<(Scene, Settings)> {
         "m3we" => return load_project(&path, &Default::default()),
         "pmm" => return motion::open_pmm(&path),
         "pmd" | "pmx" | "x" | "vac" => {
-            let mut scene = crate::scene::blank();
+            let mut scene = crate::scene::new_project();
             scene.actors.push(if extension(&path) == "vac" {
                 crate::vac::load(&path)?
             } else {
@@ -781,7 +798,19 @@ pub(crate) fn publish_new(staged: &Path, target: &Path) -> std::io::Result<()> {
     Ok(())
 }
 
-#[cfg(not(windows))]
+#[cfg(target_os = "macos")]
+pub(crate) fn publish_new(staged: &Path, target: &Path) -> std::io::Result<()> {
+    use std::{ffi::CString, os::unix::ffi::OsStrExt};
+    let from = CString::new(staged.as_os_str().as_bytes())?;
+    let to = CString::new(target.as_os_str().as_bytes())?;
+    // SAFETY: both paths remain alive for this synchronous, exclusive rename.
+    if unsafe { libc::renamex_np(from.as_ptr(), to.as_ptr(), libc::RENAME_EXCL) } != 0 {
+        return Err(std::io::Error::last_os_error());
+    }
+    Ok(())
+}
+
+#[cfg(not(any(windows, target_os = "macos")))]
 pub(crate) fn publish_new(staged: &Path, target: &Path) -> std::io::Result<()> {
     fs::hard_link(staged, target)?;
     fs::remove_file(staged)
@@ -1321,7 +1350,7 @@ mod tests {
         let from = Path::new(r"C:\制作\shots");
         let to = Path::new(r"D:\別の制作\shots");
         let resolve = |path: &str| moved_path(from, to, Path::new(path));
-        assert_eq!(resolve(r"C:\制作\shots\voice.wav"), Some(to.join("voice.wav")));
+        assert_eq!(resolve(r"C:\制作\shots\voice.wav"), Some(PathBuf::from(r"D:\別の制作\shots\voice.wav")));
         assert_eq!(
             resolve(r"C:\制作\素材\model.pmx"),
             Some(PathBuf::from(r"D:\別の制作\素材\model.pmx")),
@@ -1564,6 +1593,33 @@ mod tests {
         assert_eq!(doc.output.style.dxr, dxr);
         assert_eq!(doc.output.shadow_mattes, shadows);
         assert_eq!(doc.output.maps, maps);
+        Ok(())
+    }
+
+    #[test]
+    fn new_light_matches_mmd_and_preserves_saved_lighting() -> Result<()> {
+        use crate::edit::Document;
+        use glam::Vec3;
+        let mut doc = Document::new_blank();
+        assert_eq!(doc.scene.lights.len(), 1);
+        let light = &doc.scene.lights[0];
+        assert_eq!(light.frame, 0);
+        assert_eq!(light.direction, Vec3::new(-0.5, -1., 0.5));
+        assert_eq!(doc.scene.light_at(0, 70.).color, Vec3::splat(0.602));
+        for value in [Some(0.602), Some(0.7), None] {
+            if let Some(value) = value {
+                doc.scene.lights[0].color = Vec3::splat(value);
+            } else {
+                doc.scene.lights.clear();
+            }
+            let saved = doc.save_snapshot()?.0;
+            let file = decode_document(&encode_document(&saved)?)?;
+            let mut scene = crate::scene::blank();
+            scene.lights = file.lights;
+            let loaded = Document::from_open(Path::new("light.m3we"), scene, file.settings)?;
+            assert_eq!(loaded.scene.lights.len(), usize::from(value.is_some()));
+            assert_eq!(loaded.scene.light_at(0, 0.).color, Vec3::splat(value.unwrap_or(0.95)));
+        }
         Ok(())
     }
 

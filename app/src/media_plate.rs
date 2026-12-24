@@ -1,17 +1,21 @@
 //! The editor and exporter composite onto the same aspect-preserving plate.
 //! One reader stays attached to the current local file. Presentation timestamps
 //! determine frame coverage even for variable frame-rate sources.
-use super::{Job, media_mp4::Session};
+use super::Job;
+#[cfg(windows)]
+use super::media_mp4::Session;
+#[cfg(windows)]
+use std::os::windows::ffi::OsStrExt;
 use anyhow::{Context, Result, ensure};
 use image::RgbaImage;
 use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
 use std::{
     io::Read,
-    os::windows::ffi::OsStrExt,
     path::{Path, PathBuf},
     sync::{Arc, mpsc},
 };
+#[cfg(windows)]
 use windows::{
     Win32::{Media::MediaFoundation::*, System::Com::StructuredStorage::PROPVARIANT},
     core::{GUID, PCWSTR},
@@ -707,6 +711,10 @@ impl Movie {
     }
 }
 
+#[cfg(target_os = "macos")]
+include!("macos/movie.rs");
+
+#[cfg(windows)]
 struct MovieReader {
     next: Option<(i64, IMFSample)>,
     reader: IMFSourceReader,
@@ -725,8 +733,10 @@ struct MovieReader {
     until: i64,
     picture: Option<RgbaImage>,
 }
+#[cfg(windows)]
 const VIDEO: u32 = MF_SOURCE_READER_FIRST_VIDEO_STREAM.0 as u32;
 const TICKS: i64 = 10_000_000;
+#[cfg(windows)]
 impl MovieReader {
     fn open(path: &Path) -> Result<Self> {
         // Reject streams, playlists and remote URLs before invoking the source resolver.

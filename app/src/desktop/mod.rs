@@ -18,6 +18,7 @@ mod attachment;
 mod bakes;
 mod forces;
 mod time;
+#[cfg_attr(target_os = "macos", path = "../macos/clock.rs")]
 mod clock;
 mod library;
 mod assets;
@@ -180,7 +181,28 @@ fn run_engine(paths:Vec<PathBuf>, theme:usize, windowed:bool, toon:Option<PathBu
         let status=application.run_return(|_,_|{});
         ensure!(status==0,"検証画面が終了しました（{status}）");
     } else {
+        #[cfg(windows)]
         application.run(|_,_|{});
+        #[cfg(target_os = "macos")]
+        application.run(|app,event| match event {
+            tauri::RunEvent::Opened { urls } => {
+                let files: Vec<_> = urls.into_iter().filter(|url| url.scheme()=="file" && url.host().is_none())
+                    .filter_map(|url| url.to_file_path().ok()).collect();
+                if !files.is_empty() {
+                    let _=app.state::<Bridge>().tx.send(Mail::Files(files));
+                    if let Some(window)=app.get_webview_window("main"){
+                        let _=window.unminimize();
+                        let _=window.set_focus();
+                    }
+                }
+            }
+            tauri::RunEvent::ExitRequested{code:None,api,..}=>{
+                if app.get_webview_window("main").is_some() && app.state::<Bridge>().tx.send(Mail::Quit).is_ok(){
+                    api.prevent_exit();
+                }
+            }
+            _=>{}
+        });
     }
     Ok(())
 }

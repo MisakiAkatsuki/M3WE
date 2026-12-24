@@ -7,7 +7,7 @@
   --grid:#333840;--grid2:#292d34;--lane:#20232a;--track:#1d2026;--danger:#ff8e89;
   --row-rule:#32373f;--range-bar:#7089a5;--range-boundary:#94b5d35c;--outside-range:#04090f38;
   --radius:4px;--surface-radius:8px;--flyout-radius:6px;--bar:32px;--row:24px;--gap:4px;--small:11px;
-  font:12px/1.4 "Segoe UI","Yu Gothic UI",Meiryo,sans-serif;color:var(--text);
+  font:12px/1.4 -apple-system,"Segoe UI","Hiragino Sans","Yu Gothic UI",Meiryo,sans-serif;color:var(--text);
   font-variant-numeric:tabular-nums;
 }
 :root[data-theme=light]{

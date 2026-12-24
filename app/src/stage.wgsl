@@ -15,6 +15,7 @@ struct Camera {
     // w: output pixels per world unit at unit view depth.
     output_pixels: vec4f,
     ray_window: vec4f,
+    sampling: vec4u,
 };
 
 struct Material {
@@ -101,12 +102,13 @@ struct Surface {
     @location(5) cosine:f32,
     @location(6) mouth_detail:f32,
     @location(7) occlusion:f32,
+    @location(8) @interpolate(flat) first_index:u32,
 };
 
-@vertex fn model(v: Vertex) -> Surface {
+@vertex fn model(v: Vertex, @builtin(instance_index) first:u32) -> Surface {
     let cosine = saturate(dot(-camera.light_ray.xyz, v.normal));
     return Surface(camera.world_to_clip * vec4f(v.position, 1), v.position, v.normal, v.uv, v.opacity, v.extra_uv, cosine,
-        select(0.,1.,v.mouth_detail>0.), v.occlusion);
+        select(0.,1.,v.mouth_detail>0.), v.occlusion, first);
 }
 
 // Four rotated pairs cover both axes without a screen-space noise pattern.
@@ -371,14 +373,20 @@ fn read_ramp(y: f32, pad: f32) -> vec3f {
     return textureSampleLevel(toon,linear_repeat,vec2f(0.5,clamp(y,pad,1.0-pad)),0.0).rgb;
 }
 
+fn unit_normal(n:vec3f) -> vec3f {
+    return n * inverseSqrt(max(dot(n,n),1e-12));
+}
 @fragment fn shade(v: Surface) -> @location(0) vec4f {
     // Derivatives must be taken before any alpha or material divergence.
     let du = dpdx(v.uv);
     let dv = dpdy(v.uv);
-    let n = v.normal * inverseSqrt(max(dot(v.normal, v.normal), 1e-12));
+    let n = unit_normal(v.normal);
     let l = -camera.light_ray.xyz;
     let d = dot(n, l);
     let footprint_d = clamp(0.5 * fwidth(d), 0.0001, 0.16);
+    return shade_body(v,du,dv,n,l,d,footprint_d,read_texel(v.uv));
+}
+fn shade_body(v:Surface,du:vec2f,dv:vec2f,n:vec3f,l:vec3f,d:f32,footprint_d:f32,texel:vec4f) -> vec4f {
     var view_z=0.;
     var gradient=vec2f(0.);
     if camera.light_count.y!=0u {
@@ -386,7 +394,6 @@ fn read_ramp(y: f32, pad: f32) -> vec3f {
         gradient=vec2f(dpdx(view_z),dpdy(view_z));
     }
     let style = camera.shadow_params.z;
-    let texel = read_texel(v.uv);
     // Match the live renderer's cutoff, including a single 8-bit alpha
     // level. Matte and beauty passes must cover the same pixels.
     let alpha = saturate(texel.a * material.diffuse.a * v.opacity);
@@ -411,7 +418,9 @@ fn read_ramp(y: f32, pad: f32) -> vec3f {
     // seam. Restore the original bilinear color only around mouth vertices.
     // Keep coverage identical to the shadow, matte and outline passes.
     var paint_color = texel.rgb;
-    if v.mouth_detail > 0.0 && material.flags.y < 0.5 && textureNumLevels(paint) > 1u {
+    // A live switch can retain all mips while the sampler uses only level
+    // zero. Match a fresh base-level upload in that case.
+    if camera.sampling.x == 0u && v.mouth_detail > 0.0 && material.flags.y < 0.5 && textureNumLevels(paint) > 1u {
         // Integrate a single screen pixel, not an isotropic atlas mip.
         // A lone level-zero tap can miss the centre of a thin lip at distance.
         let dims = vec2f(textureDimensions(paint));

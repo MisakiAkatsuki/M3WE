@@ -1,3 +1,4 @@
+import {commandKey} from './platform'
 import {composing,editingText} from './typing'
 import {useState,useEffect,useRef,useMemo,useLayoutEffect} from 'react'
 import {Grip} from './Dock'
@@ -156,9 +157,9 @@ function Reading({s}:{s:Workspace}){
       onBlur={()=>{if(text.trim())void commit();else set(q?.text??'')}} onKeyDown={e=>{
         if(composing(e))return
         if(e.key==='Escape'){skip.current=true;set(q?.text??'');ref.current?.blur()}
-        if(e.key==='Enter'||(e.ctrlKey&&e.key.toLowerCase()==='s')){
+        if(e.key==='Enter'||(commandKey(e)&&e.key.toLowerCase()==='s')){
           e.preventDefault()
-          void commit().then(()=>{if(e.ctrlKey)void send('save',{copy:e.shiftKey})})
+          void commit().then(()=>{if(commandKey(e))void send('save',{copy:e.shiftKey})})
         }
       }}/></label>
     <Btn className="prominent" tip={t('入力した読みを区間に反映  Enter','Apply reading  Enter')} disabled={!text.trim()||text===q?.text}

@@ -1,6 +1,6 @@
-//! Per-worker GPU exchange for After Effects. The worker exports its own
-//! unnamed NT handles only. It never accepts a process ID or handle to open.
-//! Pipe replies are also the CPU-side completion signal, not an image payload.
+//! Per-worker GPU exchange for After Effects. Windows exports unnamed NT
+//! handles. Metal maps the private memory inherited from the parent process.
+//! Pipe replies signal completion and carry only a fixed-size descriptor.
 use super::*;
 use crate::render::link::Image;
 use wgpu as gpu;
@@ -14,13 +14,13 @@ pub(super) struct Target {
     pub input: u64,
 }
 
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "macos"))]
 use native::SurfaceBuffer;
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "macos"))]
 #[derive(Default)]
 pub(super) struct Slots([Option<SurfaceBuffer>; 3]);
 
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "macos"))]
 impl Slots {
     fn get(
         &mut self,
@@ -38,7 +38,7 @@ impl Slots {
             .is_none_or(|s| !s.matches(device, size, target.luid))
         {
             ensure!(target.input == 0, "調整レイヤーの共有画像が変更されました");
-            *slot = Some(SurfaceBuffer::new(device, queue, size, target.luid)?);
+            *slot = Some(SurfaceBuffer::new(device, queue, size, target.luid, target.slot)?);
         }
         Ok(slot.as_mut().unwrap())
     }
@@ -96,13 +96,17 @@ impl Slots {
     }
 }
 
-#[cfg(not(windows))]
+#[cfg(target_os = "macos")]
+#[path = "macos/ae_surface.rs"]
+mod native;
+
+#[cfg(not(any(windows, target_os = "macos")))]
 #[derive(Default)]
 pub(super) struct Slots;
-#[cfg(not(windows))]
+#[cfg(not(any(windows, target_os = "macos")))]
 impl Slots {
     pub(super) fn publish(&mut self, _: Target, _: &Image) -> Result<Vec<u8>> {
-        bail!("Windows 専用です")
+        bail!("この OS では GPU 共有を利用できません")
     }
     pub(super) fn reserve(
         &mut self,
@@ -111,7 +115,7 @@ impl Slots {
         _: &gpu::Queue,
         _: (u32, u32),
     ) -> Result<Vec<u8>> {
-        bail!("Windows 専用です")
+        bail!("この OS では GPU 共有を利用できません")
     }
     pub(super) fn input(
         &mut self,
@@ -120,7 +124,7 @@ impl Slots {
         _: &gpu::Queue,
         _: (u32, u32),
     ) -> Result<gpu::Texture> {
-        bail!("Windows 専用です")
+        bail!("この OS では GPU 共有を利用できません")
     }
 }
 
@@ -235,6 +239,7 @@ mod native {
             queue: &gpu::Queue,
             extent: (u32, u32),
             luid: u64,
+            _slot: u8,
         ) -> Result<Self> {
             let pitch = (extent.0 * 4).next_multiple_of(gpu::COPY_BYTES_PER_ROW_ALIGNMENT);
             let size = u64::from(pitch) * u64::from(extent.1);

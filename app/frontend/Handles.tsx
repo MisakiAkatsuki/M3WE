@@ -1,3 +1,4 @@
+import {commandKey} from './platform'
 import {composing} from './typing'
 import {useEffect,useRef,useState} from 'react'
 import type {PointerEvent as PEvent} from 'react'
@@ -81,8 +82,8 @@ export function Handles({s,interactive}:{s:Workspace,interactive:boolean}){
   useEffect(()=>()=>{const g=current.current;if(g&&g.axis>=0)move(g,g.start,true,false,true);current.current=null},[s.tab])
   if(!data||data.tab!==s.tab||tick.playing||s.camera||data.actor!==s.actor||!equal(s.target,data.target))return null
   const {size,joints,axes,position,movement}=data
-  const select=(names:string[],e:{shiftKey:boolean,ctrlKey:boolean})=>{
-    if(names.length)void pose('pick',{actor:s.actor,names,extend:e.shiftKey,toggle:e.ctrlKey},s.tab)
+  const select=(names:string[],e:{shiftKey:boolean,ctrlKey:boolean,metaKey?:boolean})=>{
+    if(names.length)void pose('pick',{actor:s.actor,names,extend:e.shiftKey,toggle:commandKey(e)},s.tab)
   }
   function begin(e:PEvent<SVGSVGElement>){
     if(!data||!interactive||current.current||e.button!==0)return
@@ -119,12 +120,12 @@ export function Handles({s,interactive}:{s:Workspace,interactive:boolean}){
       select(joints.filter(([[x,y]])=>x>=b.x&&y>=b.y&&x<=b.x+b.width&&y<=b.y+b.height).map(j=>j[1]),e)
     }else{
       const hit=nearest(joints,p)
-      if(!hit){if(!e.ctrlKey&&!e.shiftKey)void pose('select',{mode:'clear'});return}
+      if(!hit){if(!commandKey(e)&&!e.shiftKey)void pose('select',{mode:'clear'});return}
       const list=joints.filter(j=>squared(hit[0],j[0])<=9)
       if(e.altKey&&list.length>1)pick(list)
       else{
         const i=list.findIndex(j=>j[4])
-        const joint=i>=0&&!e.ctrlKey&&!e.shiftKey?list[(i+1)%list.length]:hit
+        const joint=i>=0&&!commandKey(e)&&!e.shiftKey?list[(i+1)%list.length]:hit
         select([joint[1]],e)
       }
     }

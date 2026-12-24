@@ -75,7 +75,7 @@ impl LightPreset {
             Self::Top => -Vec3::Y,
             Self::Front => Vec3::Z,
             Self::Backlight => Vec3::new(0., -0.4, -1.),
-            Self::Reset => Vec3::new(-0.5, -1., 0.5),
+            Self::Reset => crate::scene::initial_light().direction,
         }
     }
 }
@@ -231,7 +231,7 @@ impl Document {
             keys[index] = kind.initial(frame);
         } else {
             keys[index].direction = direction;
-            if reset { keys[index].color = glam::Vec3::ONE; }
+            if reset { keys[index].color = crate::scene::initial_light().color; }
         }
         self.axis = if kind == crate::rig::Kind::Ambient { 3 } else { 0 };
         self.sel = [frame].into();
@@ -507,7 +507,7 @@ mod light_tests {
         }
         let prior = d.scene.lights.clone();
         d.key_light_preset(LightPreset::Reset);
-        assert_eq!(d.scene.lights[1].color, Vec3::ONE);
+        assert_eq!(d.scene.lights[1].color, Vec3::splat(0.602));
         assert_eq!(d.scene.lights[1].direction, Vec3::new(-0.5, -1., 0.5));
         assert_eq!(d.undo.len(), 6);
         d.history(false);

@@ -7,7 +7,8 @@ use std::{
     path::Path,
 };
 
-#[path = "audio_reader.rs"]
+#[cfg_attr(windows, path = "audio_reader.rs")]
+#[cfg_attr(target_os = "macos", path = "macos/audio_reader.rs")]
 mod compressed;
 const MAX_SAMPLES: usize = 128 * 1024 * 1024;
 

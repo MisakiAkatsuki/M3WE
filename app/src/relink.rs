@@ -81,16 +81,18 @@ impl Choices {
     ) -> Result<PathBuf> {
         let extension = ext(reference);
         ensure!(
-            reference.is_absolute() && matches!(extension.as_str(), "pmd" | "pmx" | "x"),
+            (reference.is_absolute() || crate::asset_path::file_name(reference).is_some())
+                && matches!(extension.as_str(), "pmd" | "pmx" | "x"),
             "参照先にはローカルのモデルまたはアクセサリを指定してください"
         );
-        if let Some(existing) = local_candidate(reference)? {
+        if reference.is_absolute() && let Some(existing) = local_candidate(reference)? {
             return Ok(existing);
         }
         let missing = Missing {
             source: source.to_owned(),
             slot,
-            name: reference.file_name().unwrap_or_default().to_string_lossy().into_owned(),
+            name: crate::asset_path::file_name(reference).map(str::to_owned)
+                .unwrap_or_else(|| reference.file_name().unwrap_or_default().to_string_lossy().into_owned()),
             reference: reference.to_string_lossy().into_owned(),
             extension,
             legacy_model: false,
@@ -175,9 +177,7 @@ fn reference_parts<'a>(
 ) -> Result<(&'a Path, Vec<&'a str>, usize)> {
     let raw = Path::new(reference);
     let parts: Vec<_> = reference.split(['\\', '/']).collect();
-    let disk = reference.as_bytes().get(1) == Some(&b':')
-        && reference.as_bytes()[0].is_ascii_alphabetic()
-        && raw.is_absolute();
+    let disk = crate::asset_path::drive(reference);
     let user = parts
         .iter()
         .rposition(|p| p.eq_ignore_ascii_case("UserFile"))
@@ -188,7 +188,7 @@ fn reference_parts<'a>(
     let anchored = reference.starts_with(['\\', '/']);
     ensure!(
         !reference.is_empty()
-            && (!anchored || user > 0)
+            && (!anchored || user > 0 || reference.starts_with('/'))
             && !reference.contains('\0')
             && allowed.contains(&ext(raw).as_str())
             && parts[usize::from(disk || anchored)..]
@@ -268,11 +268,13 @@ fn find_pmm_asset(root: &Path, (raw, parts, user): (&Path, Vec<&str>, usize)) ->
     if user > 0 && let Some(found) = local_candidate(&root.join(relative(user - 1)))? {
         return Ok(Some(found));
     }
+    let text = raw.to_str().unwrap_or_default();
+    let absolute = crate::asset_path::drive(text) || text.starts_with(['/', '\\']);
     if raw.is_absolute() && raw.starts_with(project_dir) {
         if let Some(found) = local_candidate(raw)? {
             return Ok(Some(found));
         }
-    } else if !raw.is_absolute() && !raw.has_root()
+    } else if !absolute
         && let Some(found) = local_candidate(&root.join(relative(0)))?
     {
         return Ok(Some(found));
@@ -280,12 +282,12 @@ fn find_pmm_asset(root: &Path, (raw, parts, user): (&Path, Vec<&str>, usize)) ->
     if user > 0 && let Some(found) = local_candidate(&root.join(relative(user)))? {
         return Ok(Some(found));
     }
-    if let Some(name) = raw.file_name()
+    if let Some(name) = parts.last()
         && let Some(found) = local_candidate(&root.join(name))?
     {
         return Ok(Some(found));
     }
-    if user > 0 && raw.is_absolute() {
+    if user > 0 && raw.is_absolute() && crate::asset_path::drive(text) {
         return local_candidate(raw);
     }
     Ok(None)

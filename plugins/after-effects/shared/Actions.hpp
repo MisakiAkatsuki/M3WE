@@ -26,7 +26,7 @@ inline void queueAction(SPBasicSuite* basic,AEGP_SuiteHandler& s,AEGP_CompH comp
     host(s.LayerSuite9()->AEGP_GetLayerID(layer,&a.layer));
     const void* api=nullptr;
     check(!basic->AcquireSuite(actionName,actionVersion,&api) && api,
-          isMmd?"MMD Importer & Exporter の両方の .aex が必要です":"M3WE Importer の両方の .aex が必要です");
+          isMmd?"MMD Importer & Exporter と MMD Link の両方が必要です":"M3WE Importer と M3WE Link の両方が必要です");
     const auto err=static_cast<const Actions*>(api)->submit(&a);
     basic->ReleaseSuite(actionName,actionVersion);
     check(!err,"処理が混み合っています。少し待ってからもう一度お試しください");

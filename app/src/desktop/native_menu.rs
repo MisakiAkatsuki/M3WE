@@ -42,6 +42,24 @@ impl Installed {
     fn install(window:&WebviewWindow,groups:Vec<Group>)->tauri::Result<Self>{
         super::startup::mark("menu-start");
         let menu=Menu::new(window)?;
+        #[cfg(target_os = "macos")]
+        {
+            // The first submenu is always the macOS application menu. Do not
+            // let macOS rename the editor's File menu or swallow its actions.
+            let app = Submenu::new(window, "M3WE", true)?;
+            let japanese = groups[0].title.contains("ファイル");
+            app.append(&PredefinedMenuItem::about(window, None, None)?)?;
+            app.append(&PredefinedMenuItem::separator(window)?)?;
+            app.append(&PredefinedMenuItem::services(window, None)?)?;
+            app.append(&PredefinedMenuItem::separator(window)?)?;
+            app.append(&PredefinedMenuItem::hide(window, None)?)?;
+            app.append(&PredefinedMenuItem::hide_others(window, None)?)?;
+            app.append(&PredefinedMenuItem::show_all(window, None)?)?;
+            app.append(&PredefinedMenuItem::separator(window)?)?;
+            app.append(&MenuItem::with_id(window, "quit-editor",
+                if japanese { "M3WE を終了" } else { "Quit M3WE" }, true, Some("Cmd+Q"))?)?;
+            menu.append(&app)?;
+        }
         let mut items=vec![];
         for (g,group) in groups.iter().enumerate(){
             let top=Submenu::new(window,&group.title,true)?;
@@ -78,6 +96,13 @@ impl Installed {
             }
             menu.append(&top)?;
         }
+        #[cfg(target_os = "macos")]
+        {
+            use tauri::Manager;
+            window.app_handle().set_menu(menu)?;
+        }
+        #[cfg(windows)]
+        {
         // SetMenu consumes non-client space. Preserve the restored client size
         // once so a normal window does not shrink on every launch.
         let first=window.menu().is_none();
@@ -85,6 +110,7 @@ impl Installed {
         window.set_menu(menu)?;
         if first&&!window.is_maximized()? && !window.is_minimized()? && !window.is_fullscreen()? && size.width>0 && size.height>0{
             window.set_size(size)?;
+        }
         }
         super::startup::mark("menu-ready");
         Ok(Self{groups,items})
@@ -133,6 +159,18 @@ pub(super) fn sync_menu(window:WebviewWindow,state:tauri::State<'_,Bar>,groups:V
 }
 
 pub(super) fn listen(window:&WebviewWindow){
+    #[cfg(target_os = "macos")]
+    {
+        use tauri::Manager;
+        window.app_handle().on_menu_event(|app, event| {
+            let id: &str = event.id().as_ref();
+            if let Some(main) = app.get_webview_window("main") {
+                if id == "quit-editor" { let _ = main.close(); }
+                else if id.starts_with("m3we-") { let _ = main.emit("menu-action", id); }
+            }
+        });
+    }
+    #[cfg(windows)]
     window.on_menu_event(|window,event|{
         let id:&str=event.id().as_ref();
         if window.label()=="main" && id.starts_with("m3we-"){

@@ -1,3 +1,4 @@
+import {commandKey} from './platform'
 import {composing} from './typing'
 import {Btn,Icon,NumberBox,Menu,divider} from './widgets'
 import {send,t,clamp,equal} from './store'
@@ -107,7 +108,7 @@ export function TrackName({r,s,expand,graph,opened}:{r:Track,s:Workspace,opened:
   const child=r.part==='base'||r.part==='front'
   return <div className={'track-row '+(child?'child ':'')+(r.part??'')} aria-current={active&&(!child||r.bands[0].editingBase===(r.part==='base'))}>
     {!child&&r.bands.length>0&&<Btn icon={opened?'down':'right'} size={14} onClick={expand} tip={opened?t('行をまとめる','Collapse layers'):t('クリップと元の動きを表示','Expand clip and original')}/>}
-    <button onClick={e=>e.ctrlKey?selectRow(r,true):send('choose',{target:r.target,axis:r.axis,base:r.axis==null?togglePart(r):undefined})} onDoubleClick={()=>graph(true)}
+    <button onClick={e=>commandKey(e)?selectRow(r,true):send('choose',{target:r.target,axis:r.axis,base:r.axis==null?togglePart(r):undefined})} onDoubleClick={()=>graph(true)}
       onContextMenu={e=>{e.preventDefault();void selectRow(r,e.shiftKey)}}
       title={r.name+'　'+t('ダブルクリックでグラフ','Double-click for graph')+'\n'+rowTip()}>
       {r.axis!=null?<i className={'swatch ch'+r.axis%3}/>:<Icon name={r.part==='front'?'clip':r.kind} size={14}/>} <span className="text">{r.name}</span><span className="spring"/>

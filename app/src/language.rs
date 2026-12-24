@@ -41,7 +41,13 @@ impl UiLanguage {
         // formatting and the current keyboard can be different languages.
         static DISPLAY_LANGUAGE: std::sync::LazyLock<u16> = std::sync::LazyLock::new(|| {
             // SAFETY: no arguments or caller-owned resources.
+            #[cfg(windows)]
             unsafe { windows::Win32::Globalization::GetUserDefaultUILanguage() }
+            #[cfg(target_os = "macos")]
+            {
+                unsafe extern "C" { fn m3we_prefers_japanese() -> bool; }
+                if unsafe { m3we_prefers_japanese() } { 0x0411 } else { 0x0409 }
+            }
         });
         self.resolve(*DISPLAY_LANGUAGE) == Self::English
     }

@@ -1,3 +1,4 @@
+import {commandKey} from './platform'
 import {useEffect,useState} from 'react'
 import {t} from './store'
 import {composing} from './typing'
@@ -36,7 +37,7 @@ function TextBody({desk:d}:Props){
     onChange={e=>(e.nativeEvent as InputEvent).isComposing?set(e.target.value):change(e.target.value)}
     onCompositionEnd={e=>change(e.currentTarget.value)}
     onBlur={e=>{if(draft!=null)change(e.currentTarget.value)}}
-    onKeyDown={e=>{if(!composing(e)&&(e.key==='Escape'||e.ctrlKey&&e.key==='Enter'))e.currentTarget.blur()}}/>
+    onKeyDown={e=>{if(!composing(e)&&(e.key==='Escape'||commandKey(e)&&e.key==='Enter'))e.currentTarget.blur()}}/>
 }
 export function TitleStyle({desk:d}:Props){
   const l=d.current,body=l.text!

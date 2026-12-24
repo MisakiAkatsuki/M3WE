@@ -3,10 +3,12 @@
 #ifndef NOMINMAX
 #define NOMINMAX
 #endif
+#ifndef __APPLE__
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 #ifdef SM_MMD_IO
 #include <shellapi.h>
+#endif
 #endif
 #include <algorithm>
 #include <array>
@@ -21,7 +23,11 @@
 #include <string>
 #include <string_view>
 #include <vector>
-#ifndef SM_MMD_IO
+#ifdef __APPLE__
+#include <sstream>
+#include <iomanip>
+#include "../macos/Platform.hpp"
+#elif !defined(SM_MMD_IO)
 #pragma comment(lib, "Advapi32.lib")
 #endif
 
@@ -44,6 +50,7 @@ inline constexpr std::wstring_view prefix=L"M3WE: ";
 #endif
 
 inline void check(bool ok, const char *what) { if (!ok) throw std::runtime_error(what); }
+#ifndef __APPLE__
 inline wstring unicode(std::string_view text) {
     if (text.empty()) return {};
     int size = MultiByteToWideChar(CP_UTF8,MB_ERR_INVALID_CHARS,text.data(),int(text.size()),nullptr,0);
@@ -60,6 +67,11 @@ inline string encode(std::wstring_view text, UINT page=CP_UTF8) {
     WideCharToMultiByte(page,0,text.data(),int(text.size()),out.data(),size,nullptr,nullptr);
     return out;
 }
+inline bool absolutePath(std::wstring_view path){
+    return path.size()>=4 && path[1]==L':' && (path[2]==L'\\' || path[2]==L'/');
+}
+inline uint64_t ticks(){return GetTickCount64();}
+#endif
 inline string quote(std::string_view s) {
     string q="\"";
     for(unsigned char c : s) {
@@ -73,15 +85,41 @@ inline string quote(std::string_view s) {
 }
 template<class N> string number(N v) {
     check(std::isfinite(double(v)),"数値が無効です");
+#ifdef __APPLE__
+    // Floating-point to_chars is unavailable on macOS 13.0–13.2.
+    if constexpr(std::is_floating_point_v<N>){
+        std::ostringstream out;
+        out.imbue(std::locale::classic());
+        out<<std::setprecision(std::numeric_limits<N>::max_digits10)<<v;
+        return out.str();
+    }else
+#endif
+    {
     std::array<char,64> b{};
     auto end = std::to_chars(b.data(),b.data()+b.size(),v);
     check(end.ec==std::errc{},"数値が大きすぎます");
     return string(b.data(),end.ptr);
+    }
 }
 inline bool suffix(const wstring& path,std::wstring_view ext){
+#ifdef __APPLE__
+    return path.size()>ext.size() && !wcsncasecmp(path.data()+path.size()-ext.size(),ext.data(),ext.size());
+#else
     return path.size()>ext.size() && !_wcsnicmp(path.data()+path.size()-ext.size(),ext.data(),ext.size());
+#endif
 }
 inline bool extension(const wstring& path) { return suffix(path,isMmd?L".pmm":L".m3we"); }
+#ifdef __APPLE__
+inline bool signature(const wstring& path) {
+    if(!extension(path) || !absolutePath(path))return false;
+    FileDescriptor file(::open(encode(path).c_str(),O_RDONLY|O_CLOEXEC|O_NOFOLLOW|O_NONBLOCK));
+    struct stat attrs{};
+    char magic[8]{};
+    return file.fd>=0 && !fstat(file.fd,&attrs) && S_ISREG(attrs.st_mode) &&
+           ::read(file.fd,magic,sizeof magic)==sizeof magic &&
+           !memcmp(magic,isMmd?"Polygon ":"M3WE\r\n\x1a\n",8);
+}
+#else
 // Use the exact local file from the installer's App Paths registration. Never
 // look on PATH, in the current directory, or beside an untrusted project.
 inline wstring moduleDirectory(){
@@ -138,17 +176,23 @@ struct Handle {
     }
     ~Handle() { reset(); }
 };
+#endif
 struct Header {
     uint32_t magic,kind,w,h,fps,frames,rate,bytes;
 };
 static_assert(sizeof(Header)==32);
-// The process pipe transports this fixed-size descriptor only. Its handle
-// is meaningful exclusively in the process we launched for this lane.
+// The pipe carries only a descriptor, scoped to the worker session.
+// handle identifies a Windows resource or a one-based Metal slot.
 struct SharedDesc {
     uint64_t handle, generation, luid, allocation, capacity;
     uint32_t pitch, backend;
 };
 static_assert(sizeof(SharedDesc)==48);
+#ifdef __APPLE__
+} // namespace link3
+#include "../macos/Worker.hpp"
+namespace link3 {
+#else
 struct SharedFrame {
     static constexpr size_t perWorker=3; // current plus at most two pending
     SharedDesc desc{};
@@ -157,6 +201,7 @@ struct SharedFrame {
     size_t lane=0, slot=0;
     int width=0, height=0;
     size_t index() const {return lane*perWorker+slot;}
+    bool valid() const {return local.value!=nullptr;}
     void accept(HANDLE child,uint64_t processSession,const Header& head,const SharedDesc& data){
         const uint64_t row=(uint64_t(width)*4+255)&~uint64_t(255);
         check(width>0 && height>0 && head.w==width && head.h==height && data.handle &&
@@ -176,6 +221,7 @@ struct SharedFrame {
         session=processSession;
     }
 };
+#endif
 struct Reply {
     std::shared_ptr<SharedFrame> shared;
     Header head{};
@@ -183,12 +229,14 @@ struct Reply {
     string text() const {return string(data.begin(),data.end());}
     void image(uint32_t width,uint32_t height) const {
         check((head.kind==1 || head.kind==7) && head.w==width && head.h==height &&
-              (shared ? shared->local.value!=nullptr : data.size()==uint64_t(width)*height*4),"画像サイズが一致しません");
+              (shared ? shared->valid() : data.size()==uint64_t(width)*height*4),"画像サイズが一致しません");
     }
 };
 
+#ifdef __APPLE__
+class Client : private MacWorker {
+#else
 class Client {
-    std::mutex lock;
     Handle process,send,receive;
     inline static std::atomic<uint64_t> nextSession{1};
     uint64_t session=0;
@@ -244,6 +292,8 @@ class Client {
             count-=n;p+=n;
         }
     }
+#endif
+    std::mutex lock;
 public:
     Reply ask(const wstring& path,int op,const string& fields,std::string_view input,
               const std::shared_ptr<SharedFrame>& shared={}) {
@@ -262,12 +312,22 @@ public:
         std::lock_guard guard(lock);
         Reply r;
         try {
+#ifdef __APPLE__
+            start(bool(shared));
+#else
             start();
+#endif
             if(shared && shared->session)check(shared->session==session,"描画プロセスが切り替わりました");
+#ifdef __APPLE__
+            auto end=ticks()+(op==3?300000:90000);
+            write(line,end);
+            write(input,end);
+#else
             DWORD n=0;
             check(WriteFile(send.value,line.data(),DWORD(line.size()),&n,nullptr) && n==line.size(),"ファイル処理を開始できません");
             if(!input.empty())check(WriteFile(send.value,input.data(),DWORD(input.size()),&n,nullptr) && n==input.size(),"入力データを渡せません");
             auto end=GetTickCount64()+(op==3?300000:90000);
+#endif
             read(&r.head,sizeof(Header),end);
             check(r.head.magic==0x314c334d && r.head.bytes<=128*1024*1024,"応答形式が無効です");
             if(shared && r.head.kind!=255) {
@@ -275,7 +335,11 @@ public:
                       "共有画像の応答形式が違います");
                 SharedDesc desc{};
                 read(&desc,sizeof desc,end);
+#ifdef __APPLE__
+                shared->accept(memory,session,r.head,desc);
+#else
                 shared->accept(process.value,session,r.head,desc);
+#endif
                 r.head.kind&=0x7fffffffu;
                 r.shared=shared;
             }else{
@@ -297,7 +361,17 @@ inline string frame(int w,int h,double seconds) {
     return ",\"time\":"+number(seconds)+",\"w\":"+number(w)+",\"h\":"+number(h);
 }
 inline void edit(const wstring& path) {
-#ifdef SM_MMD_IO
+#ifdef __APPLE__
+    check(signature(path),"元のファイルが見つかりません");
+    NSURL *url=[NSURL fileURLWithPath:nativeString(path)];
+    if(isMmd){
+        [NSWorkspace.sharedWorkspace activateFileViewerSelectingURLs:@[url]];
+    }else{
+        NSURL *app=[NSURL fileURLWithPath:editorPath() isDirectory:YES];
+        [NSWorkspace.sharedWorkspace openURLs:@[url] withApplicationAtURL:app
+            configuration:NSWorkspaceOpenConfiguration.configuration completionHandler:nil];
+    }
+#elif defined(SM_MMD_IO)
     check(signature(path),"PMM ファイルが見つかりません");
     const auto dir=path.substr(0,path.find_last_of(L"\\/"));
     check(reinterpret_cast<INT_PTR>(ShellExecuteW(nullptr,L"open",dir.c_str(),nullptr,nullptr,SW_SHOWNORMAL))>32,"フォルダーを開けません");

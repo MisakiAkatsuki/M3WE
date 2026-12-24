@@ -4,6 +4,7 @@
 !/.gitignore
 !/LICENSE
 !/README.md
+!/docs/macos.md
 !/THIRD_PARTY_NOTICES.txt
 !/CHANGELOG.md
 !/docs/**/*.md
@@ -24,6 +25,12 @@
 !/app/package.json
 !/app/package-lock.json
 !/app/tauri.conf.json
+!/app/tauri.macos.conf.json
+!/app/src/macos/*.m
+!/app/src/macos/*.h
+!/app/scripts/build-macos.sh
+!/app/scripts/notices-macos.mjs
+!/app/scripts/check-macos.py
 !/app/assets/README.md
 !/app/assets/M3WE.svg
 !/app/assets/M3WE-small.svg
@@ -38,6 +45,7 @@
 !/app/frontend/tsconfig.json
 !/plugins/after-effects/README.md
 !/plugins/after-effects/build.ps1
+!/plugins/after-effects/build-macos.sh
 !/plugins/after-effects/m3we-link/README.md
 !/plugins/after-effects/mmd-link/README.md
 !/plugins/after-effects/*/*.cpp

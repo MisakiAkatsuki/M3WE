@@ -2,7 +2,7 @@
 use crate::{
     edit::Document,
     expression_capture, expression_catalog, model,
-    motion::{CameraKey, LightKey},
+    motion::CameraKey,
     project,
     render::Renderer,
     scene,
@@ -255,11 +255,7 @@ pub(crate) fn run(args: &[String]) -> Result<()> {
     let morphs=slots.map(|index|json!({"index":index,"name":model.face_source(index),"panel":model.morphs[index].panel}));
     let mut data = json!({"model":model.name,"morphs":morphs,"editorImage":"expressions.png"});
     scene.camera.push(face_camera(model, slots, studio)?);
-    scene.lights.push(LightKey {
-        frame: 0,
-        color: Vec3::splat(0.602),
-        direction: Vec3::new(-0.5, -1., 0.5),
-    });
+    scene.lights = vec![scene::initial_light()];
     scene.end = if studio { 240 } else { 60 };
     scene.width = 1280;
     scene.height = 720;

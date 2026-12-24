@@ -6,7 +6,7 @@ use base64::{Engine as _, engine::general_purpose::STANDARD};
 use serde::{Deserialize, Serialize};
 use std::{
     collections::{BTreeMap, BTreeSet},
-    path::{Component, Path, PathBuf},
+    path::{Path, PathBuf},
 };
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -30,13 +30,8 @@ struct Media {
 }
 
 pub(crate) fn digest(bytes: &[u8]) -> Result<String> {
-    use windows::Win32::Security::Cryptography::{BCryptHash, BCRYPT_SHA256_ALG_HANDLE};
     ensure!(u32::try_from(bytes.len()).is_ok(), "照合するデータが大きすぎます");
-    let mut out = [0u8; 32];
-    // SAFETY: the built-in SHA-256 provider takes no key. Both buffers live
-    // for the entire synchronous call and the output has the digest size.
-    unsafe { BCryptHash(BCRYPT_SHA256_ALG_HANDLE, None, bytes, &mut out) }
-        .ok().context("PMM の照合値を計算できません")?;
+    let out = crate::model::pmd_digest(bytes).context("PMM の照合値を計算できません")?;
     Ok(STANDARD.encode(out))
 }
 
@@ -76,16 +71,9 @@ impl Reference {
     }
 
     pub fn validate(&self) -> Result<()> {
-        use std::path::Prefix;
-        let name = &self.file_name;
-        ensure!(name.is_absolute() && name.extension().is_some_and(|v| v.eq_ignore_ascii_case("pmm"))
-            && name.components().all(|c| match c {
-                Component::Prefix(p) => matches!(p.kind(), Prefix::Disk(_) | Prefix::VerbatimDisk(_)),
-                Component::RootDir => true,
-                Component::Normal(n) => n.to_str().is_some_and(|s|
-                    !s.contains([':', '\0', '*', '?', '"', '<', '>', '|']) && !s.ends_with([' ', '.'])),
-                _ => false,
-            }), "元の PMM のパスが不正です");
+        ensure!(crate::asset_path::file_name(&self.file_name)
+            .and_then(|name| Path::new(name).extension())
+            .is_some_and(|ext| ext.eq_ignore_ascii_case("pmm")), "元の PMM のパスが不正です");
         let valid = |s: &str| s.len() == 44 && STANDARD.decode(s).is_ok_and(|d| d.len() == 32);
         let mut ids = BTreeSet::new();
         ensure!(valid(&self.digest) && self.actors.len() <= 256 && self.actors.iter().all(|s|

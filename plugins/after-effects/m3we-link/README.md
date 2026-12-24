@@ -1,6 +1,8 @@
 # After Effects で M3WE の作品を開く
 
-Windows 版 After Effects で `.m3we` を参照し、再生位置の映像を M3WE で描画します。M3WE の編集画面を開いたままにする必要はありません。初めて使うときは、先に[M3WE Importer を導入](#導入と取り外し)してください。PMM や VMD を扱う場合は [MMD Importer & Exporter](../mmd-link/README.md) を使います。
+[macOS 版の導入方法](../../../docs/macos.md#after-effects-と連携する) を参照してください。このページのインストールとビルドの手順は Windows 用です。
+
+After Effects で `.m3we` を参照し、再生位置の映像を M3WE で描画します。M3WE の編集画面を開いたままにする必要はありません。初めて使うときは、先に[M3WE Importer を導入](#導入と取り外し)してください。PMM や VMD を扱う場合は [MMD Importer & Exporter](../mmd-link/README.md) を使います。
 
 ## 最初の読み込み
 

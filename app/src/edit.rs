@@ -283,7 +283,7 @@ impl Graph {
 }
 impl Document {
     pub(crate) fn new_blank() -> Self {
-        let mut doc = Self::new(scene::blank(), None);
+        let mut doc = Self::new(scene::new_project(), None);
         doc.restore_work_camera(None);
         doc
     }

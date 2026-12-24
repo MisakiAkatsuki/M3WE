@@ -1,3 +1,4 @@
+import {commandKey} from './platform'
 import {selectRow,rowTip} from './ClipTracks'
 import {pose} from './Handles'
 import type {MenuItem} from './widgets'
@@ -14,7 +15,7 @@ export function EventName({r,s}:{r:EventTrack,s:Workspace}){
   const choose=()=>send('choose',{target:r.target})
   return <div className="track-row" aria-current={here}>
     <button title={r.name+'　'+t('行を選択して設定を表示','Select the row to edit settings')+'\n'+rowTip()}
-      onContextMenu={e=>{e.preventDefault();void selectRow(r,e.shiftKey)}} onClick={e=>e.ctrlKey?selectRow(r,true):choose()}>
+      onContextMenu={e=>{e.preventDefault();void selectRow(r,e.shiftKey)}} onClick={e=>commandKey(e)?selectRow(r,true):choose()}>
       <Icon name={icon} size={14}/>
       <span className="text">{r.name}</span><span className="spring"/>
       <span className="count">{r.frames.length||''}</span>

@@ -1,3 +1,4 @@
+import {commandKey} from './platform'
 import {useLayoutEffect,useEffect,useRef,useState} from 'react'
 import {invoke} from '@tauri-apps/api/core'
 import {playhead,send,t,clamp,error,burst,shared,isLight} from './store'
@@ -88,7 +89,7 @@ export function AudioTrack({s,start,end,margin,wheel}:{s:Workspace,start:number,
           else toggle(!controls)
           set(null);drag.current=null
         }} onPointerCancel={()=>{drag.current=null;set(null)}}
-        onWheel={e=>wheel(e.deltaX,e.deltaY,e.ctrlKey||e.altKey,e.shiftKey,e.clientX-e.currentTarget.getBoundingClientRect().x)}/>
+        onWheel={e=>wheel(e.deltaX,e.deltaY,commandKey(e)||e.altKey,e.shiftKey,e.clientX-e.currentTarget.getBoundingClientRect().x)}/>
         <div ref={cursor} className="wave-time"/>
         {offset!==null&&<span className="badge">{offset} F</span>}
       </>:<span className="faint">{t('WAV・MP3・FLAC など','WAV, MP3, FLAC and more')}</span>}

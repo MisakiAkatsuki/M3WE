@@ -1,3 +1,4 @@
+import {platformLabel} from './platform'
 import {invoke} from '@tauri-apps/api/core'
 import {listen,emit,emitTo} from '@tauri-apps/api/event'
 import {getCurrentWebviewWindow} from '@tauri-apps/api/webviewWindow'
@@ -142,7 +143,7 @@ export function anticipateFrame(tab:string,at:number){
 export const alertMsg=atom('')
 export const device=atom('')
 export const isLight=atom(false)
-export function t(ja:string,en:string){return doc.get()?.english?en:ja}
+export function t(ja:string,en:string){return platformLabel(doc.get()?.english?en:ja)}
 export const previewRates=[0,24,30,60,120]
 export function previewLabel(hz:number){
   return hz===0?t('モニター同期','Monitor sync'):hz+' fps'

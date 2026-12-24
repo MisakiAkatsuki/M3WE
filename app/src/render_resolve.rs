@@ -58,6 +58,7 @@ pub(super) fn fine_edges(
     cache: &std::sync::OnceLock<gpu::RenderPipeline>,
     msaa: &super::MultisampleViews,
     target: &gpu::TextureView,
+    coverage: bool,
 ) {
     const { assert!(super::SAMPLES == 4); }
     let label = "Fine edge resolve";
@@ -72,7 +73,7 @@ pub(super) fn fine_edges(
             ],
         })
     });
-    draw(encoder, label, target, filter, group, 0);
+    draw(encoder, label, target, filter, group, u32::from(coverage));
 }
 
 

@@ -1,3 +1,4 @@
+import {commandKey} from './platform'
 import {useEffect,useLayoutEffect,useMemo,useRef,useState} from 'react'
 import {invoke} from '@tauri-apps/api/core'
 import {anticipateFrame,burst,clock,doc,error,playhead,send,t} from './store'
@@ -252,7 +253,7 @@ export function useComposite(s:Workspace){
       if(e.key==='Escape'&&liveTrial.current){e.preventDefault();resetPreview();return}
       if(e.key==='Escape'&&browsing){e.preventDefault();browse(false);return}
       if(e.key==='Escape'&&(picker||mask)){e.preventDefault();setView(mode)}
-      if(e.ctrlKey&&e.shiftKey&&e.key.toLowerCase()==='z'){e.preventDefault();void send('redo')}
+      if(commandKey(e)&&e.shiftKey&&e.key.toLowerCase()==='z'){e.preventDefault();void send('redo')}
       if(e.ctrlKey||e.altKey||e.metaKey||e.shiftKey)return
       if(e.key.toLowerCase()==='j'||e.key.toLowerCase()==='k'){e.preventDefault();jump(e.key.toLowerCase()==='k')}
     }

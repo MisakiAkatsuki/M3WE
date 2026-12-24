@@ -1,3 +1,4 @@
+import {commandKey,isMac} from './platform'
 import {createContext,useContext,useEffect,useState} from 'react'
 import type {ReactNode} from 'react'
 import {useComposite,drag} from './compositeEditor'
@@ -64,21 +65,21 @@ function useStateForMedia(s:Workspace,mode:string){
       if((e.target as Element).closest('.tree, .view-tools, .interaction, .clip-motion'))close()
     }
     const key=(e:KeyboardEvent)=>{
-      if(e.defaultPrevented||composing(e)||pane.get()||e.altKey||e.metaKey||e.shiftKey||
+      if(e.defaultPrevented||composing(e)||pane.get()||e.altKey||(!isMac&&e.metaKey)||e.shiftKey||
         (e.target as Element).closest?.('input,textarea,select,[contenteditable=true],.project-panel,.project-nav')||document.querySelector('.popup,[role=dialog]'))return
       if(sceneCut!=null){
-        const kind=e.ctrlKey&&e.key.toLowerCase()==='d'?'duplicate':
-          !e.ctrlKey&&(e.key==='Delete'||e.key==='Backspace')?'delete':null
+        const kind=commandKey(e)&&e.key.toLowerCase()==='d'?'duplicate':
+          !commandKey(e)&&(e.key==='Delete'||e.key==='Backspace')?'delete':null
         if(!kind)return
         if(!e.repeat)void send('sequence',{command:{kind,id:sceneCut}},s.tab)
       }else if(e.key==='Escape')close()
-      else if(!e.ctrlKey&&(e.key==='Delete'||e.key==='Backspace')){
+      else if(!commandKey(e)&&(e.key==='Delete'||e.key==='Backspace')){
         if(point)removeKey()
         else if(layer&&mode==='clips')desk.remove(layer)
         else if(shot&&s.rig.cuts[shot.start]!=null)cut(shot.start)
-      }else if(e.ctrlKey&&e.key.toLowerCase()==='d'&&layer&&mode==='clips'){
+      }else if(commandKey(e)&&e.key.toLowerCase()==='d'&&layer&&mode==='clips'){
         if(desk.layers.length<maxLayers)desk.copy(layer)
-      }else if(e.ctrlKey&&['a','v','x','c','d'].includes(e.key.toLowerCase())||e.key==='s'&&!e.ctrlKey){
+      }else if(commandKey(e)&&['a','v','x','c','d'].includes(e.key.toLowerCase())||e.key==='s'&&!commandKey(e)){
         // Do not send a layer edit to the previously selected bone.
       }else return
       e.preventDefault();e.stopImmediatePropagation()
