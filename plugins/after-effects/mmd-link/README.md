@@ -4,6 +4,10 @@ Windows 版 After Effects で PMM を開き、VMD のモーションを読み書
 
 ## 導入
 
+Windows x64 向けです。After Effects を閉じて **MMDLink_バージョン_x64-setup.exe** を実行し、使う After Effects のバージョンを選びます。更新時も同じ操作で 3 ファイルを一緒に入れ替えます。複数のバージョンに入れたい場合は、1 つずつ実行してください。削除するときは Windows の「設定」→「アプリ」から対象の **MMD Link for After Effects** を選びます。
+
+### 手動で配置する場合
+
 After Effects を終了し、`MMD Importer & Exporter` フォルダーを、使用する After Effects の `Support Files\Plug-ins` にコピーします。以下の 3 ファイルは同じフォルダーに置いてください。すでに読み込まれている場合は、重複して配置しないでください。
 
 | ファイル | 役割 |
@@ -12,7 +16,7 @@ After Effects を終了し、`MMD Importer & Exporter` フォルダーを、使�
 | `MMD Importer - Render.aex` | **MMD Link** で PMM の映像をコンポジションに表示する |
 | `MMDFileHost.exe` | PMM と VMD の解析、描画、VMD の生成。プラグインから自動的に起動 |
 
-取り外すときは After Effects を終了し、自分で配置したフォルダーだけを取り外します。別の PC でプロジェクトを開く場合も、この 3 ファイルと元の素材が必要です。`MMDFileHost.exe` は Windows x64 用の Microsoft Visual C++ ランタイム（`MSVCP140.dll`）を使用します。
+手動で取り外すときは After Effects を終了し、自分で配置したフォルダーだけを取り外します。別の PC でプロジェクトを開く場合も、この 3 ファイルと元の素材が必要です。手動で配置したコピーを残したままインストーラーを使うと、二重に読み込むことがあります。元のコピーは事前に Plug-ins の外に移してください。
 
 ## PMM の映像を使う
 

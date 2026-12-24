@@ -12,6 +12,7 @@
 !/.github/pull_request_template.md
 !/deploy/windows/*.ps1
 !/deploy/windows/*.nsh
+!/deploy/windows/*.nsi
 !/deploy/*.mjs
 !/app/tauri.windows.conf.json
 !/app/tauri.macos.conf.json
