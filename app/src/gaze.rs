@@ -162,7 +162,7 @@ pub(crate) fn apply(s: &Scene, frame: f32, rigs: &mut [Skeleton]) {
             } else {
                 *camera.get_or_insert_with(|| {
                     let c = scene::view_with_rigs(s, frame, rigs);
-                    c.target + scene::rotate(-c.rotation) * Vec3::Z * c.distance
+                    crate::target_camera::eye(&c)
                 })
             };
             point.is_finite().then_some((actor, g, point))

@@ -44,6 +44,7 @@ mod scene;
 mod sheet;
 mod sound;
 mod studio;
+mod target_camera;
 mod title;
 mod track;
 mod transfer;

@@ -57,6 +57,8 @@ pub struct Lamp {
 pub struct Rig {
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub(crate) gaze: BTreeMap<usize, crate::gaze::Gaze>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub(crate) targets: BTreeMap<usize, crate::target_camera::TargetCamera>,
     pub cameras: Vec<Vec<CameraKey>>,
     pub lights: Vec<Lamp>,
     pub camera: usize,
@@ -72,6 +74,7 @@ impl Default for Rig {
     fn default() -> Self {
         Self {
             gaze: BTreeMap::new(),
+            targets: BTreeMap::new(),
             cameras: vec![vec![]],
             lights: vec![Lamp::default()],
             camera: 0,
@@ -89,6 +92,7 @@ impl Rig {
             && self.lights.len() == 1
             && self.cuts.is_empty()
             && self.gaze.is_empty()
+            && self.targets.is_empty()
             && !self.lights[0].off
     }
 
@@ -205,9 +209,6 @@ impl Scene {
         }
     }
 
-    pub fn output_track(&self, f: f32) -> &[CameraKey] {
-        self.camera_track(self.rig.output_at(f as u32))
-    }
 
     pub fn light_at(&self, n: usize, f: f32) -> LightKey {
         use crate::track::Channel;
@@ -303,6 +304,7 @@ pub enum Action {
     Picker,
     Light(usize),
     AddCamera,
+    AddTargetCamera,
     AddLight(Kind),
     Base,
     Cut,
@@ -424,13 +426,13 @@ impl Document {
         }
         let before = Snapshot::capture(s);
         match action {
-            AddCamera => {
+            AddCamera | AddTargetCamera => {
                 // Start independent of any character attachment. Keep the
                 // world view at this frame without copying the animation.
                 let index = self.follow.finder.filter(|&i| i < s.rig.cameras.len())
                     .unwrap_or_else(|| s.rig.output_at(f));
                 let c = self.orbit.filter(|_| !self.follow.edit)
-                    .unwrap_or_else(|| scene::view_of_track(s, f as f32, s.camera_track(index)));
+                    .unwrap_or_else(|| scene::view_of_track(s, f as f32, index));
                 let n = s.rig.cameras.len();
                 s.rig.cameras.push(vec![CameraKey {
                     frame: 0,
@@ -442,6 +444,9 @@ impl Document {
                     curves: [scene::LINE; 6],
                     ..Default::default()
                 }]);
+                if action==AddTargetCamera {
+                    s.rig.targets.insert(n, crate::target_camera::TargetCamera::from_view(c));
+                }
                 s.activate_camera(n);
             }
             AddLight(kind) => {
@@ -464,6 +469,7 @@ impl Document {
                 );
                 s.activate_camera(0);
                 s.rig.cameras.remove(cam);
+                crate::target_camera::detach_camera(&mut s.rig.targets,cam);
                 for id in std::iter::once(&mut s.rig.output).chain(s.rig.cuts.values_mut()) {
                     if *id > cam {
                         *id -= 1;

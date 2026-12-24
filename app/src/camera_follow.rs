@@ -412,7 +412,7 @@ impl Document {
             Self::keep_camera_values(keys);
             return Ok(());
         }
-        if !keys.iter().any(crate::parenting::hooked) {
+        if !crate::target_camera::active(&self.scene,self.scene.rig.camera) && !keys.iter().any(crate::parenting::hooked) {
             return Ok(());
         }
         let samples = crate::parenting::sample_camera(
@@ -674,7 +674,7 @@ impl Document {
         if let Some(g) = self.gesture() && self.scene.rig.output_at(f as u32) == self.scene.rig.camera {
             let mut pending = g.pending;
             self.scene.illumination(f, &mut pending);
-            crate::parenting::transform(pending, self.camera_basis(poses))
+            crate::scene::projected_camera(&self.scene, f, poses, self.scene.rig.camera, pending)
         } else {
             crate::scene::view_with_pose(&self.scene, f, poses)
         }
@@ -685,9 +685,9 @@ impl Document {
     }
     pub(crate) fn camera_projection(&self, poses: &[Pose], f: f32, i: usize) -> Camera {
         if i == self.scene.rig.camera && let Some(g) = self.gesture() {
-            return crate::parenting::transform(g.pending, self.camera_basis(poses));
+            return crate::scene::projected_camera(&self.scene, f, poses, i, g.pending);
         }
-        crate::scene::track_view_with_pose(&self.scene, f, poses, self.scene.camera_track(i))
+        crate::scene::track_view_with_pose(&self.scene, f, poses, i)
     }
     pub(crate) fn capture_camera(&mut self) -> Camera {
         let Some(work) = self.orbit else {

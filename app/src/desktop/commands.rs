@@ -42,6 +42,7 @@ pub(super) enum Action {
     Parent{command:super::attachment::Control,target:Target,frame:u32,version:String},
     ParentOptions{index:usize}, Bake{kind:super::bakes::Task},
     FocusOptions{index:usize}, Gaze{actor:usize,revision:String,setting:Option<crate::gaze::Gaze>},
+    TargetCamera{index:usize,revision:String,setting:Option<crate::target_camera::TargetCamera>},
     Force{version:String,command:super::forces::Command},
     Quit, New, Open, Tab {id:String}, Close {id:String}, Save { #[serde(default)] copy:bool }, SaveAll,
     Appearance { theme:usize, language:UiLanguage },
@@ -219,7 +220,7 @@ impl Editor{
             |Background{..}|Physics{..}|Bake{..}|Rig{..}|Follow{..}|EditCut{..}|PlaceCut{..}
             |RecordRow|RecordEvent{..}|Key{..}|Property{..}|SaveAsset{..}|Paste|Object{..}
             |LightPreset{..}|Look{..}|Shadows{..}|ShadowKey{..}|Mattes{..}|Ground{..}
-            |Library{..}|Shelf{..}|Force{..}|Gaze{..}|Parent{..}|Handles{..}){
+            |Library{..}|Shelf{..}|Force{..}|TargetCamera{..}|Gaze{..}|Parent{..}|Handles{..}){
             anyhow::bail!(if self.d().english_ui{"Open a source scene to edit this."}else{"「シーン」に切り替えてから操作してください"});
         }
         if (self.d().is_sequence()||self.expression||self.composite.open(self.d())) && matches!(action,Wire{..}|Orbit{..}|Zoom{..}|Magnify{..}|Fit|View{..}|Perspective|Camera{..}|CameraValues{..}|BindView) {
@@ -256,6 +257,7 @@ impl Editor{
             Object{actor,command}=>self.object_command(actor,command)?,
             Parent{command,target,frame,version}=>super::attachment::change(self.dm(),command,target,frame,version)?,
             Gaze{actor,revision,setting}=>crate::gaze::change(self.dm(),actor,revision,setting)?,
+            TargetCamera{index,revision,setting}=>crate::target_camera::set(self.dm(),index,revision,setting)?,
             ParentOptions{..}|FocusOptions{..}=>unreachable!(),
             ReadNotes|ReadAssignment=>unreachable!(),
             WriteNotes{actor,slot,value,previous}=>{

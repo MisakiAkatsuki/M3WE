@@ -12,7 +12,7 @@ impl Request {
                 self.camera <= s.rig.cameras.len(),
                 "指定したカメラがありません"
             );
-            scene::track_view_with_pose(s, t, pose, s.camera_track(self.camera - 1))
+            scene::track_view_with_pose(s, t, pose, self.camera - 1)
         };
         if let Some([ex, ey, ez, fx, fy, fz, ux, uy, uz, fov]) = self.view {
             let eye = Vec3::new(ex, ey, ez);
