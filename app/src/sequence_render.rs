@@ -19,6 +19,7 @@ pub(crate) struct Player {
     // A transition can only need two renderers. A reused shot shares its mesh
     // upload, including when the next cut references the same source.
     slots:Vec<Slot>,
+    transparent:bool,
     last:Option<(Weak<Reel>,f32,u32,u32,RgbaImage)>,
     stamp:i64,
 }
@@ -71,7 +72,8 @@ impl Player {
             j.format=super::Format::Png;
             j.compositing=combine(&job.compositing,effects);
             j.reel=None;
-            j.transparent=false;
+            j.transparent=self.transparent;
+            if self.transparent { j.use_plate=false; }
             let surface=Box::new(Surface::new(s,&j)?);
             Slot{source:key,surface,simulation:source.cache.clone(),effects:effects.clone(),size,scale}
         };
@@ -110,7 +112,7 @@ impl Player {
                 }
                 pixels
             }else{
-                [0,0,0,255].repeat(size.0 as usize*size.1 as usize)
+                [0,0,0,if self.transparent {0} else {255}].repeat(size.0 as usize*size.1 as usize)
             };
             let pixels=RgbaImage::from_raw(size.0,size.1,bytes).context("シーケンスの画素数が一致しません")?;
             self.stamp=self.stamp.wrapping_add(1);
@@ -141,7 +143,8 @@ impl Pass{
         j.reel.as_ref()?;
         let mut job=j.clone();
         configure(&mut job);
-        Some(Box::new(Self{job,player:Player::default()}))
+        let player=Player{transparent:j.transparent_reel(),..Default::default()};
+        Some(Box::new(Self{job,player}))
     }
 }
 pub(crate) fn capture(scene:&crate::motion::Scene,job:&Job,frame:f32,size:(u32,u32))->Result<Vec<u8>>{

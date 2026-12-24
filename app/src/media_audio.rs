@@ -360,13 +360,13 @@ impl Pcm {
     }
     pub fn new(path: &Path, job: &super::Job) -> Result<Self> {
         let source = Wave::open(path)?;
-        let mp4 = job.format == super::Format::Mp4;
-        let rate = if mp4 && !matches!(source.rate, 44100 | 48000) {
+        let pcm16 = job.format == super::Format::Mp4 || job.format.prores();
+        let rate = if pcm16 && !matches!(source.rate, 44100 | 48000) {
             48000
         } else {
             source.rate
         };
-        let bits = if !mp4 && source.bits == 8 && source.valid == 8 {
+        let bits = if !pcm16 && source.bits == 8 && source.valid == 8 {
             8
         } else {
             16

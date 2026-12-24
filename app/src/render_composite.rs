@@ -422,7 +422,7 @@ impl State {
         self.gate = gate;
         self.background = job.use_plate.then(|| {
             let [a, b, c] = job.background.map(|x| x as f32 / 255.);
-            [a, b, c, 1.]
+            [a, b, c, if job.transparent_reel() { 0. } else { 1. }]
         });
         if job.use_plate {
             self.plate = present::placement(&self.images, job, size, gate);
