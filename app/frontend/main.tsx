@@ -285,6 +285,72 @@ function CommandSearch({entries,close}:{entries:Entry[],close:()=>void}){
     <div className="command-hints"><kbd>↑ ↓</kbd>{t('選択','Select')}<kbd>Enter</kbd>{t('実行','Run')}<kbd>Esc</kbd>{t('閉じる','Close')}</div>
   </dialog>
 }
+function ProjectTabs({s}:{s:Workspace}){
+  const docs=useRef<HTMLDivElement>(null)
+  const [focused,focus]=useState<string|null>(null)
+  const stop=focused&&s.tabs.some(tab=>tab.id===focused)?focused:s.tab
+  const tabs=s.tabs
+  const shared=useMemo(()=>{
+    const names=new Set<string>(),duplicates=new Set<string>()
+    for(const tab of tabs){if(names.has(tab.name))duplicates.add(tab.name);names.add(tab.name)}
+    return duplicates
+  },[tabs])
+  useLayoutEffect(()=>{
+    const list=docs.current!
+    const active=list.querySelector<HTMLElement>('.tab[aria-current=true]')
+    if(!active)return
+    const show=(tab:Element)=>tab.scrollIntoView({block:'nearest',inline:'nearest'})
+    if(list.querySelector('[role=tab]:focus'))active.querySelector<HTMLElement>('[role=tab]')?.focus({preventScroll:true})
+    show(active)
+    const observer=new ResizeObserver(()=>show(list.querySelector('[role=tab]:focus')?.parentElement??active))
+    observer.observe(list)
+    for(const tab of list.children)observer.observe(tab)
+    return ()=>observer.disconnect()
+  },[s.tab,tabs.length])
+  const label=t('開いている作品','Open projects')
+  return <nav className="file-tabs" aria-label={label}>
+    <div className="docs" ref={docs} role="tablist" aria-label={label}
+      onWheel={e=>{if(!e.deltaX&&!e.ctrlKey)e.currentTarget.scrollLeft+=e.deltaY*(e.deltaMode===1?24:1)}}
+      onKeyDown={e=>{
+        if(e.key==='Tab'){
+          e.currentTarget.querySelector('.tab[aria-current=true]')?.scrollIntoView({inline:'nearest',block:'nearest'})
+          return
+        }
+        if(e.altKey||e.shiftKey||e.metaKey||e.ctrlKey||composing(e))return
+        const items=Array.from(e.currentTarget.querySelectorAll<HTMLButtonElement>('[role=tab]'))
+        const i=items.indexOf(e.target as HTMLButtonElement)
+        if(i<0)return
+        const next=e.key==='ArrowRight'?(i+1)%items.length:e.key==='ArrowLeft'?(i+items.length-1)%items.length:
+          e.key==='Home'?0:e.key==='End'?items.length-1:e.key==='Escape'?tabs.findIndex(tab=>tab.id===s.tab):null
+        if(next===null){
+          if(['Delete','Backspace'].includes(e.key))e.preventDefault()
+          return
+        }
+        e.preventDefault();e.stopPropagation()
+        items[next]?.focus({preventScroll:true})
+        items[next]?.parentElement?.scrollIntoView({inline:'nearest',block:'nearest'})
+      }}>
+      {tabs.map((tab,i)=>{
+        const current=tab.id===s.tab
+        const number=shared.has(tab.name)?String(i+1):''
+        const title=(number?number+'. ':'')+tab.name+(tab.dirty?t('　未保存',' • Unsaved'):'')
+        const close=t('「'+title+'」を閉じる','Close '+title)+(current?t('  Ctrl＋W','  Ctrl+W'):'')
+        return <div key={tab.id} className="tab" role="presentation" aria-current={current}>
+          <button role="tab" id={current?'active-project-tab':undefined} aria-controls={current?'project-desk':undefined}
+            aria-selected={current} title={title} aria-label={title} tabIndex={stop===tab.id?0:-1}
+            onFocus={()=>focus(tab.id)} onBlur={()=>focus(null)} onClick={()=>{if(!current)void send('tab',{id:tab.id})}}>
+            {tab.dirty&&<i/>}{number&&<span className="tab-index">{number}.</span>}<span className="text">{tab.name}</span>
+          </button>
+          <Btn icon="close" size={14} tabIndex={-1} tip={close} onClick={()=>send('close',{id:tab.id})}/>
+        </div>
+      })}
+    </div>
+    <Btn icon="plus" tip={t('新規プロジェクト  Ctrl＋N','New project  Ctrl+N')} onClick={()=>send('new')}/>
+    {tabs.length>1&&<Menu tip={t('開いている作品  Ctrl＋Tab','Open projects  Ctrl+Tab')} icon="list" arrow={false}
+      items={tabs.map((tab,i)=>({label:(i+1)+'　'+tab.name+(tab.dirty?t('　未保存',' • Unsaved'):''),checked:tab.id===s.tab,run:()=>send('tab',{id:tab.id})}))}/>}
+  </nav>
+}
+
 function Editor({s}:{s:Workspace}){
   const {renderLeft}=panelSides.use()
   const baseMode=selectedMode.use()
@@ -332,8 +398,6 @@ function Editor({s}:{s:Workspace}){
   useAccess(s.access,!!tool||find)
   const guide=tool?.startsWith('help-')?<Guide page={tool.slice(5)} s={s} binds={binds}/>:null
   const fallback=usePlatformMenu(menus,s.english,find||!!s.decision||!!s.recovery||!!s.modelAdd||!!s.replacement||!!s.pmd,()=>search(false))
-  const projects=useRef<HTMLDivElement>(null)
-  useLayoutEffect(()=>{projects.current?.querySelector('[aria-current=true]')?.scrollIntoView({inline:'nearest',block:'nearest'})},[s.tab])
   useEffect(()=>{
     function key(e:KeyboardEvent){
       if(composing(e)||e.defaultPrevented||find||editingText(e.target)||document.querySelector('.popup,[role=dialog]'))return
@@ -385,14 +449,7 @@ function Editor({s}:{s:Workspace}){
       {menus.map(([name,items])=><Menu key={name} items={items} tip={name} arrow={false}>{name}</Menu>)}
     </div>}
     <header className="strip tabs">
-      <nav className="file-tabs" aria-label={t('開いているプロジェクト','Open projects')}>
-      <div className="docs" ref={projects} onWheel={e=>{e.currentTarget.scrollLeft+=e.deltaY}}>{s.tabs.map(tab=><div key={tab.id} className="tab" aria-current={s.tab===tab.id}>
-        <button title={tab.name+(tab.dirty?t('　未保存',' • Unsaved'):'')} onClick={()=>send('tab',{id:tab.id})}>{tab.dirty&&<i/>}<span className="text">{tab.name}</span></button>
-        <Btn icon="close" size={14} tip={t('タブを閉じる  Ctrl＋W','Close tab  Ctrl+W')} onClick={()=>send('close',{id:tab.id})}/></div>)}</div>
-      <Btn icon="plus" tip={t('新規プロジェクト  Ctrl＋N','New project  Ctrl+N')} onClick={()=>send('new')}/>
-      {s.tabs.length>1&&<Menu tip={t('開いている作品  Ctrl＋Tab','Open projects  Ctrl+Tab')} icon="list" arrow={false}
-        items={s.tabs.map((tab,i)=>({label:(i+1)+'　'+tab.name+(tab.dirty?t('　未保存',' • Unsaved'):''),checked:tab.id===s.tab,run:()=>send('tab',{id:tab.id})}))}/>}
-      </nav>
+      <ProjectTabs s={s}/>
       <div className="workspace-actions" role="group" aria-label={t('作業画面とツール','Workspace and tools')}>
       <CompositeToggle s={s}/>{divider}
       {s.access!=='off'&&<Btn active tip={t('AI連携の許可を確認・変更','Review AI access')} onClick={()=>pane.set('access')}>MCP　{accessName(s.access)}</Btn>}

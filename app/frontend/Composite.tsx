@@ -103,7 +103,7 @@ export function CompositeWorkspace({s}:{s:Workspace}){
   const {desk}=useMedia()
   const {effectsLeft,layersTop}=panelSides.use()
   const {width,height}=panelSize.use()
-  return <div className="comp" data-left={effectsLeft} data-top={layersTop} style={{'--inspector':width+'px','--layers':height+'px'} as React.CSSProperties}>
+  return <div id="project-desk" role="tabpanel" aria-labelledby="active-project-tab" className="comp" data-left={effectsLeft} data-top={layersTop} style={{'--inspector':width+'px','--layers':height+'px'} as React.CSSProperties}>
     <Stage s={s} composite={{toolbar:<Toolbar desk={desk}/>,overlay:<Overlay desk={desk}/>,jump:desk.jump}}/>
     <CompositeDivider axis="height" leading={layersTop}/>
     <Layers desk={desk}/>

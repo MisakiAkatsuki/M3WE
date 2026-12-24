@@ -358,7 +358,7 @@ export function Panels({s,content}:{s:Workspace,content:Content}){
         save(resize(treeOf(l,w,h),cut,cut.first+(['ArrowRight','ArrowDown'].includes(e.key)?1:-1)*(e.shiftKey?32:8)))
       }}/>
   })
-  return <div className="desk-grid" ref={host}>
+  return <div id="project-desk" role="tabpanel" aria-labelledby="active-project-tab" className="desk-grid" ref={host}>
     {Array.from(plan.cells,([p,box])=>dock(p,content,z===p?{position:'absolute',inset:0}:
       {position:'absolute',...box,visibility:z||rendering&&p==='properties'?'hidden':undefined}))}
     {!z&&handles}
