@@ -1,0 +1,81 @@
+name: Prepare signed draft
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Version on main, for example 0.2.0'
+        required: true
+        type: string
+      checks:
+        description: 'Successful Windows checks run ID for exactly this commit'
+        required: true
+        type: string
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: prepare-windows-draft
+  cancel-in-progress: false
+jobs:
+  draft:
+    if: github.repository == 'MisakiAkatsuki/M3WE' && github.ref == 'refs/heads/main'
+    runs-on: windows-2025
+    timeout-minutes: 20
+    environment: windows-release
+    permissions:
+      actions: read
+      contents: write
+    env:
+      VERSION: ${{ inputs.version }}
+      RUN_ID: ${{ inputs.checks }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: Verify the approved commit and its checks
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if ($env:RUN_ID -notmatch '^[0-9]+$') {throw 'Invalid checks ID'}
+          $version=node deploy/release.mjs version
+          if ($LASTEXITCODE -or $version -cne $env:VERSION) {throw 'Version mismatch'}
+          $run=gh api "repos/$env:GITHUB_REPOSITORY/actions/runs/$env:RUN_ID" | ConvertFrom-Json
+          if ($LASTEXITCODE -or $run.head_sha -ne $env:GITHUB_SHA -or $run.head_branch -ne 'main' -or
+            $run.event -notin @('push','workflow_dispatch') -or $run.path -ne '.github/workflows/check.yml' -or
+            $run.conclusion -ne 'success') {throw 'Candidate does not match successful checks on main'}
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: M3WE-windows-x64-${{ github.sha }}
+          run-id: ${{ inputs.checks }}
+          github-token: ${{ github.token }}
+          path: package
+      - name: Validate package and install the pinned signer
+        run: |
+          $name="M3WE_$($env:VERSION)_x64-setup.exe"
+          $hash=(Get-FileHash -Algorithm SHA256 -LiteralPath "package/$name").Hash.ToLowerInvariant()
+          if ((Get-Content -Raw -LiteralPath package/SHA256SUMS).Trim() -cne "$hash  $name") {throw 'Checksum mismatch'}
+          npm ci --prefix app --ignore-scripts --no-audit --no-fund
+      - name: Sign the verified artifact only
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: |
+          if (!$env:TAURI_SIGNING_PRIVATE_KEY) {throw 'Set the protected release environment secret first.'}
+          node app/node_modules/@tauri-apps/cli/tauri.js signer sign --app-version $env:VERSION "package/M3WE_$($env:VERSION)_x64-setup.exe"
+      - name: Verify detached signatures and metadata
+        run: |
+          node deploy/release.mjs manifest package
+          if ($LASTEXITCODE) {exit $LASTEXITCODE}
+          node deploy/release.mjs verify package
+      - name: Create an unpublished draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $meta=Get-Content -Raw -LiteralPath package/latest.json | ConvertFrom-Json
+          $meta.notes | Set-Content -Encoding utf8NoBOM -LiteralPath "$env:RUNNER_TEMP/release-notes.md"
+          $exe="package/M3WE_$($env:VERSION)_x64-setup.exe"
+          gh release create "v$env:VERSION" --draft --target $env:GITHUB_SHA --title "M3WE $env:VERSION" --notes-file "$env:RUNNER_TEMP/release-notes.md" $exe "$exe.sig" package/latest.json package/SHA256SUMS
