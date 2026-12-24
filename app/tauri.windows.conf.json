@@ -15,16 +15,6 @@
       "../THIRD_PARTY_NOTICES.txt": "THIRD_PARTY_NOTICES.txt",
       "assets/README.md": "Artwork.md"
     },
-    "fileAssociations": [
-      {
-        "ext": [
-          "m3we"
-        ],
-        "name": "M3WE.Project",
-        "description": "M3WE Project",
-        "role": "Editor"
-      }
-    ],
     "windows": {
       "allowDowngrades": false,
       "webviewInstallMode": {

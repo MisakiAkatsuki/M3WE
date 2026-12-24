@@ -20,7 +20,11 @@ assert.deepEqual(settings.endpoints,[root+'/latest/download/latest.json'])
 assert.equal(settings.requireSignedVersion,true)
 assert.equal(settings.dangerousInsecureTransportProtocol,undefined)
 assert.equal(config.bundle.createUpdaterArtifacts,true)
-assert.deepEqual(config.bundle.fileAssociations.map(x=>x.ext),[['m3we']])
+// The default association macro backs up its own ProgID during an update.
+assert.ok(!config.bundle.fileAssociations)
+const hooks=read('deploy/windows/hooks.nsh')
+assert.ok(hooks.includes('Software\\Classes\\.m3we\\OpenWithProgids'))
+assert.ok(hooks.includes('Software\\Classes\\M3WE.Project\\shell\\open\\command'))
 assert.equal(config.bundle.windows.allowDowngrades,false)
 assert.ok(read('app/src/desktop/updates.rs').includes(root+'/download'))
 const name='M3WE_'+version+'_x64-setup.exe'

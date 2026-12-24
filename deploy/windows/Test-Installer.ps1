@@ -33,13 +33,29 @@ foreach ($doc in @('LICENSE','THIRD_PARTY_NOTICES.txt')){
 }
 Invoke-Package $exe @('--blank',('"{0}"' -f $scene))
 $original=(Get-FileHash -LiteralPath $scene).Hash
+# An in-place upgrade must not remember itself as the previous application.
+Invoke-Package $installer @('/S','/NS','/UPDATE',"/D=$install")
+$command=(Get-Item -LiteralPath 'HKCU:\Software\Classes\M3WE.Project\shell\open\command').GetValue('')
+if ($command -ine ('"'+$exe+'" "%1"')) {throw 'Incorrect association command after update'}
 Invoke-Package $exe @('--inspect',('"{0}"' -f $scene))
 Invoke-Package $exe @('--save-as',('"{0}"' -f $scene),('"{0}"' -f $copy))
 Invoke-Package $exe @('--inspect',('"{0}"' -f $copy))
 Invoke-Package "$install/uninstall.exe" @('/S',"_?=$install")
 if ((Get-FileHash -LiteralPath $scene).Hash -ne $original -or !(Test-Path -LiteralPath $copy)) {throw 'Project not preserved'}
-foreach ($key in @($exe,$appPath,$remove)){
+foreach ($key in @($exe,$appPath,$remove,$assoc,'HKCU:\Software\Classes\M3WE.Project')){
     if (Test-Path -LiteralPath $key) {throw "Uninstall left $key"}
 }
-if ((Test-Path -LiteralPath $assoc) -and (Get-Item -LiteralPath $assoc).GetValue('') -eq 'M3WE.Project') {throw 'Association still points to uninstalled copy'}
-Write-Output 'Installation, registration, project save, inspection and removal passed.'
+# Reinstall with a pre-existing association on this disposable runner.
+$null=New-Item -Path $assoc -Value 'Existing.Editor'
+try {
+    Invoke-Package $installer @('/S','/NS',"/D=$install")
+    if ((Get-Item -LiteralPath $assoc).GetValue('') -ne 'Existing.Editor') {throw 'Existing default changed'}
+    Invoke-Package "$install/uninstall.exe" @('/S',"_?=$install")
+    if ((Get-Item -LiteralPath $assoc).GetValue('') -ne 'Existing.Editor') {throw 'Existing association removed'}
+} finally {
+    $k=Get-Item -LiteralPath $assoc -ErrorAction SilentlyContinue
+    if ($k -and $k.GetValue('') -eq 'Existing.Editor' -and $k.SubKeyCount -eq 0 -and $k.ValueCount -eq 1) {
+        Remove-Item -LiteralPath $assoc
+    }
+}
+Write-Output 'Install, upgrade, association ownership, save, inspection and removal passed.'
