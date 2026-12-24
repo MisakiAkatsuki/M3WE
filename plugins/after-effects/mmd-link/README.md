@@ -64,9 +64,7 @@ Windows x64 の開発環境で、リポジトリのルートから次を実行�
 描画用の `.aex` をビルドするには NVIDIA CUDA Toolkit が必要です。環境変数 `CUDA_PATH` または `-Cuda` で Toolkit のフォルダーを指定します。確認した環境は CUDA Toolkit 12.9 と Visual Studio 2022 です。CUDA のカーネルは `.aex` に含まれます。読み込み用の `.aex` だけを作る場合は `-Target Import` で CUDA のコンパイルを省けます。
 
 ```powershell
-Push-Location app
-cargo build --release --locked --features mmd-io --bin MMDFileHost
-Pop-Location
+.\deploy\windows\Build-Rust.ps1 -Product MMDFileHost
 .\plugins\after-effects\build.ps1 -Product MMD -Sdk $env:AE_SDK_EXAMPLES
 ```
 

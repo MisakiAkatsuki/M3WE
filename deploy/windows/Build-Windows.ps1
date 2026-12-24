@@ -20,7 +20,7 @@ try {
     if ($LASTEXITCODE) { throw 'Version mismatch' }
     Invoke-Checked cargo @('fetch','--locked','--target','x86_64-pc-windows-msvc')
     Invoke-Checked node @('../deploy/notices.mjs','--check')
-    Invoke-Checked node @($cli,'build','--ci','--no-bundle','--','--locked')
+    & "$PSScriptRoot/Build-Rust.ps1" -Product M3WE
     $argsList=@($cli,'bundle','--ci','--bundles','nsis')
     if ($Mode -eq 'Candidate') {
         [IO.File]::WriteAllText($override,'{"bundle":{"createUpdaterArtifacts":false}}',[Text.Encoding]::ASCII)

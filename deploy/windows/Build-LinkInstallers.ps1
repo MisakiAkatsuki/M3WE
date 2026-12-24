@@ -30,6 +30,7 @@ function Test-Payload([string[]]$names,[string]$from,[string]$to) {
         }
     }
 }
+$built=@()
 foreach($edition in @('M3WE','MMD')) {
     if($Product -notin @('Both',$edition)){continue}
     $mmd=$edition -eq 'MMD'
@@ -40,6 +41,8 @@ foreach($edition in @('M3WE','MMD')) {
     foreach ($file in $entries) {
         $path=Join-Path $source $file
         if(!(Test-Path -LiteralPath $path -PathType Leaf)){throw "Build the $edition plug-ins first: $file"}
+        & node "$root/deploy/check-payload.mjs" $path
+        if ($LASTEXITCODE) {throw "Check the binary before packaging: $file"}
         if ($file.EndsWith('.aex') -and [Diagnostics.FileVersionInfo]::GetVersionInfo($path).ProductVersion -ne $label) {
             throw "Rebuild $file for $label"
         }
@@ -61,14 +64,20 @@ foreach($edition in @('M3WE','MMD')) {
     & $MakeNsis @opts "$PSScriptRoot/AfterEffects.nsi"
     if ($LASTEXITCODE -or !(Test-Path -LiteralPath $setup)){throw "Installer build failed for $edition"}
     if (!$Test) {
+        & node "$root/deploy/check-payload.mjs" $setup
+        if ($LASTEXITCODE) {throw "Check the installer before distribution"}
         if (!$mmd -and (Test-Path -LiteralPath "$source/ImporterM3WE.prm")) {
             if([Diagnostics.FileVersionInfo]::GetVersionInfo("$source/ImporterM3WE.prm").ProductVersion -ne $label){
                 throw 'Rebuild the optional MediaCore importer for this release.'
             }
+            & node "$root/deploy/check-payload.mjs" "$source/ImporterM3WE.prm"
+            if ($LASTEXITCODE) {throw 'Check the optional importer before distribution'}
             # Optional MediaCore importer is never installed globally by either setup.
             Copy-Item -LiteralPath "$source/ImporterM3WE.prm" -Destination $out
             Test-Payload @('ImporterM3WE.prm') $source $out
+            $built+='ImporterM3WE.prm'
         }
+        $built+=[IO.Path]::GetFileName($setup)
         Write-Output $setup
         continue
     }
@@ -91,4 +100,16 @@ foreach($edition in @('M3WE','MMD')) {
     foreach ($name in $entries){if(Test-Path -LiteralPath "$folder/$name"){throw "Still installed: $name"}}
     Invoke-Fixture $setup 80
     Write-Output "$edition isolated install, locked-file refusal, upgrade, removal and foreign folder protection passed."
+}
+if (!$Test) {
+    # Keep a separate product's record only if its previous checksum still matches.
+    $manifest=Join-Path $out 'SHA256SUMS'
+    $previous=if (Test-Path -LiteralPath $manifest){[IO.File]::ReadAllLines($manifest)}else{@()}
+    $lines=foreach ($name in @('ImporterM3WE.prm',"M3WELink_${label}_x64-setup.exe","MMDLink_${label}_x64-setup.exe")) {
+        $payload=Join-Path $out $name
+        if (!(Test-Path -LiteralPath $payload -PathType Leaf)) {continue}
+        $line=(Get-FileHash -Algorithm SHA256 -LiteralPath $payload).Hash.ToLowerInvariant()+'  '+$name
+        if ($built -contains $name -or $previous -ccontains $line) {$line}
+    }
+    [IO.File]::WriteAllLines($manifest,[string[]]$lines,[Text.Encoding]::ASCII)
 }

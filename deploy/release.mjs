@@ -2,6 +2,7 @@
 // the NSIS package, its signature and update metadata.
 import fs from 'node:fs'
 import {release} from './calendar.mjs'
+import {checkPayload} from './check-payload.mjs'
 import path from 'node:path'
 import assert from 'node:assert/strict'
 import {createHash,createPublicKey,verify} from 'node:crypto'
@@ -43,6 +44,7 @@ if (process.argv[2]==='version') {
 } else {
   const dir=path.resolve(process.argv[3]||path.join(base,'app/target/release/bundle/windows'))
   const file=path.join(dir,name)
+  checkPayload(file)
   const bytes=fs.readFileSync(file)
   assert(bytes.length>1024*1024 && bytes.toString('ascii',0,2)==='MZ','Missing Windows installer')
   const sha=buf=>createHash('sha256').update(buf).digest('hex')
@@ -54,7 +56,14 @@ if (process.argv[2]==='version') {
     const signature=fs.readFileSync(file+'.sig','utf8').trim()
     const lines=data=>Buffer.from(data,'base64').toString('utf8').trimEnd().split(/\r?\n/)
     const pub=Buffer.from(lines(settings.pubkey)[1],'base64')
-    const [,encoded,comment,globalSig]=lines(signature)
+    const [infoText,encoded,comment,globalSig,...rest]=lines(signature)
+    assert.equal(infoText,'untrusted comment: signature from tauri secret key')
+    assert.deepEqual(rest,[],'Unexpected lines in detached update proof')
+    const [stamp,filename,releaseVersion,...extra]=comment.split('\t')
+    assert(/^trusted comment: timestamp:\d+$/.test(stamp))
+    assert(['file:'+name,'file:M3WE_'+version+'_x64-setup.exe'].includes(filename),'Unexpected package filename in update proof')
+    assert.equal(releaseVersion,'version:'+version)
+    assert.deepEqual(extra,[])
     const sig=Buffer.from(encoded,'base64')
     // Tauri's prehashed minisign format. Node/OpenSSL verifies both detached
     // signatures. The trusted comment also binds the signed installer version.

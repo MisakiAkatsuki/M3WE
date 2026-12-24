@@ -1,0 +1,34 @@
+# Keep local file names in compiler diagnostics out of distributable binaries.
+[CmdletBinding()]
+param([ValidateSet('M3WE','MMDFileHost')][string]$Product='M3WE')
+$ErrorActionPreference='Stop'
+$root=(Resolve-Path -LiteralPath "$PSScriptRoot/../..").Path
+$prior=$env:CARGO_ENCODED_RUSTFLAGS
+$flags=@()
+if ($prior) {
+    $flags+=$prior.Split([char]31)
+} elseif ($env:RUSTFLAGS) {
+    $flags+=$env:RUSTFLAGS.Trim() -split '\s+'
+}
+# The most specific mapping wins when a checkout is below the home directory.
+foreach ($inputPath in @($env:USERPROFILE,$env:TEMP,$env:CARGO_HOME,$env:RUSTUP_HOME,$root)) {
+    if (!$inputPath) {continue}
+    $dir=[IO.Path]::GetFullPath($inputPath).TrimEnd('\','/')
+    $flags+="--remap-path-prefix=$dir=/src"
+    $flags+="--remap-path-prefix=$($dir.Replace('\','/'))=/src"
+}
+Push-Location -LiteralPath (Join-Path $root 'app')
+try {
+    $env:CARGO_ENCODED_RUSTFLAGS=$flags -join [char]31
+    if ($Product -eq 'M3WE') {
+        & node node_modules/@tauri-apps/cli/tauri.js build --ci --no-bundle -- --locked
+    } else {
+        & cargo build --release --locked --features mmd-io --bin MMDFileHost
+    }
+    if ($LASTEXITCODE) {throw "Could not build $Product"}
+    & node ../deploy/check-payload.mjs "target/release/$Product.exe"
+    if ($LASTEXITCODE) {throw "Inspect the release binary for $Product"}
+} finally {
+    $env:CARGO_ENCODED_RUSTFLAGS=$prior
+    Pop-Location
+}
