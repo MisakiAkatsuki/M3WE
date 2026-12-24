@@ -546,6 +546,7 @@ impl StudioClip {
         let mut draft = self.clone();
         draft.anchor = scale(self.anchor);
         draft.duration = duration;
+        if let Some(layer)=&mut draft.layer{layer.blend=layer.blend.fit(duration);}
         for lane in &mut draft.lanes {
             match lane {
                 Lane::Face { keys, .. } => {
@@ -1206,7 +1207,8 @@ impl Document {
                 && (matches!(action, Some(Action::Bind | Action::MakeMotion))
                     || next.lanes.iter().any(|l| matches!(l, Lane::Bone { .. })) || next.layer.is_some())
             {
-                next.layer = Some(layers::Overlay::default());
+                let blend=next.layer.as_ref().map(|l|l.blend).unwrap_or_default();
+                next.layer = Some(layers::Overlay{blend,..Default::default()});
             }
         }
         let keep = matches!(action, Some(Action::Detach));
@@ -1219,6 +1221,17 @@ impl Document {
                 "クリップの選択を確認してください"
             );
             let old = self.clips.get(*index).cloned();
+            if keep && let Some(c)=&old && let Some(layer)=&c.layer
+                && (layer.blend.head>0 || layer.blend.tail>0) {
+                ensure!((u64::from(c.duration)+1)*c.lanes.len() as u64<=4_000_000,
+                    "キー数の上限を超えます。短い区間に分けてください");
+                for lane in &c.lanes {
+                    let t=lane.target(c.actor);
+                    let mut buf=Buffer::load(self,&t);
+                    buf.bake_join(self,&t,c)?;
+                    buffers.insert(t,buf);
+                }
+            }
             if !keep && let Some(prior) = &old {
                 prior.compatible(&self.scene, prior.actor)?;
                 for (i, lane) in prior.lanes.iter().enumerate() {
@@ -1337,7 +1350,7 @@ impl Document {
             before
         };
         let mut flags = Vec::new();
-        if !keep {
+        if !buffers.is_empty() {
             for (t, buffer) in buffers {
                 t.write(&mut self.scene, buffer.keys);
                 if matches!(t, Target::Bone(..)) {
@@ -2886,6 +2899,48 @@ mod tests {
             assert_eq!(d.lyrics.regions, before.1);
             assert_eq!(d.scene.actors[0].motion.faces, before.2);
         }
+        Ok(())
+    }
+
+    #[test]
+    fn blend_keeps_base_keys_and_matches_baked_motion() -> Result<()> {
+        use Action::*;
+        let mut scene=crate::test_scene::scene();
+        let _model=crate::test_scene::ModelFile::attach(&mut scene)?;
+        let mut d=Document::new(scene,None);
+        let target=Target::Face(0,"あ".into());
+        d.choose(target.clone());
+        d.sel=[30,45,54].into();
+        let original=d.scene.actors[0].motion.faces["あ"].clone();
+        d.clip_action_inner(MakeMotion)?;
+        d.key_at(30,1.);
+        let at=|d:&Document,frame:f32| d.scene.actors[0].motion.corrected_face("あ",frame,0.);
+        assert_eq!(at(&d,30.),1.);
+        d.configure_blend(0,layers::Blend{head:3,tail:4,smooth:false})?;
+        let base=crate::scene::face(&original,30.);
+        let expected=base+(1.-base)*0.25;
+        assert!((at(&d,30.)-expected).abs()<1e-5);
+        d.history(false);
+        assert_eq!(at(&d,30.),1.);
+        d.history(true);
+        assert!((at(&d,30.)-expected).abs()<1e-5);
+        let baked=crate::project::model_motion_snapshot(&d.scene.actors[0],d.scene.end)?;
+        for f in 0..=d.scene.end {
+            let f=f as f32;
+            assert!((crate::scene::face(&baked.faces["あ"],f)-at(&d,f)).abs()<0.0001);
+        }
+        d.clip_action_inner(ToggleMotion)?;
+        assert_eq!(d.scene.actors[0].motion.faces["あ"],original);
+        d.clip_action_inner(ToggleMotion)?;
+        let saved=std::env::temp_dir().join(format!("m3we-blend-{}.m3we",crate::project::guid()?));
+        d.save_snapshot()?.write(&saved,false)?;
+        let loaded=Document::open(&saved)?;
+        std::fs::remove_file(saved)?;
+        assert!((at(&loaded,30.)-expected).abs()<1e-5);
+        d.clip_action_inner(Detach)?;
+        assert!((crate::scene::face(&d.scene.actors[0].motion.faces["あ"],30.)-expected).abs()<1e-5);
+        d.history(false);
+        assert!((at(&d,30.)-expected).abs()<1e-5);
         Ok(())
     }
 

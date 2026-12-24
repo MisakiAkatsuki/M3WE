@@ -14,6 +14,7 @@ export type EventTrack=Omit<Track,'kind'|'target'>&{kind:'event',target:EventRow
 export type SheetRow=Track|EventTrack
 type RecordingChoice={id:Target|'Shadow'|'Gravity',label:string,active:boolean,owner:boolean}
 export type Clip={index:number,id:string,name:string,actor:number,start:number,end:number,gain:number,muted:boolean,layer:boolean,
+  blend:{head:number,tail:number,smooth:boolean},
   text:string,linked:boolean,lanes:{target:Target,name:string,keys:number[]}[]}
 export type Tick={tab:string,at:number,audition?:[number,number]|null,playing:boolean,values:number[],out?:number,rate?:number|null}
 export type AxisKey={f:number,v:number[],curves:number[][]|null}
