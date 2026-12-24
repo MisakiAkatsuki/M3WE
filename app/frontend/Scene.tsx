@@ -148,11 +148,11 @@ export function Inspector({s}:{s:Workspace}){
           <Btn icon="diamond" className="key-action" tip={t('このプロパティのトラックだけにキーを登録','Key only this property track')}
             onClick={()=>send('key',{axis:s.axis},s.tab)}>{t('この行のみ','This row only')}</Btn>:
           <RecordButton s={s}/>}</div>
-      {kind==='bone'&&!s.dialogue&&<BoneControls key={s.tab+'-'+s.actor} s={s}/>}
-      {(kind==='bone'||shape)&&!s.dialogue&&<GazeControl key={s.tab+'-'+s.actor} s={s}/>}
+      {kind==='bone'&&!s.dialogue&&<BoneControls key={'bone-'+s.tab+'-'+s.actor} s={s}/>}
+      {(kind==='bone'||shape)&&!s.dialogue&&<GazeControl key={'gaze-'+s.tab+'-'+s.actor} s={s}/>}
       {(light||camera)&&<RigDetails s={s} light={light} frame={frame}/>}
-      {camera&&<AimControl key={s.tab+'-'+s.rig.camera} s={s}/>}
-      {camera&&<CameraRigControl key={s.tab+'-'+s.rig.camera} s={s} frame={frame}/>}
+      {camera&&<AimControl key={'aim-'+s.tab+'-'+s.rig.camera} s={s}/>}
+      {camera&&<CameraRigControl key={'rig-'+s.tab+'-'+s.rig.camera} s={s} frame={frame}/>}
       {s.attachment&&!s.dialogue&&<Parent s={s}/>}
       {groups.map(([label,from,to])=>from<s.labels.length&&!(light&&type==='Ambient'&&from===0)&&<details open key={from}>
         <summary>{label}</summary>
