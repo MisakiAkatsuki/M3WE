@@ -163,6 +163,12 @@ export function CommandStrip({className,grip,children}:{className:string,grip?:R
     </div>
   </div>
 }
+// Convert numeric punctuation and digits only when the field is evaluated.
+// Keep the draft intact during IME composition.
+function readNumber(text:string){
+  return Number(text.replace(/[０-９＋－．]/g,c=>c.normalize('NFKC')).replace(/−/g,'-'))
+}
+
 export function NumberBox({v,onSet,label,tip=label,min=-1e6,max=1e6,precision=0,step=1,disabled=false,className=''}:{
   v:number,onSet:(v:number)=>unknown,label:string,tip?:string,min?:number,max?:number,precision?:number,step?:number,disabled?:boolean,className?:string
 }){
@@ -173,7 +179,7 @@ export function NumberBox({v,onSet,label,tip=label,min=-1e6,max=1e6,precision=0,
     aria-label={label} title={tip} value={draft??Number(v||0).toFixed(precision)}
     className={'number '+className} onFocus={e=>{cancel.current=false;e.currentTarget.select()}}
     onChange={e=>set(e.target.value)}
-    onBlur={e=>{const raw=e.currentTarget.value.trim(); const x=Number(raw)
+    onBlur={e=>{const raw=e.currentTarget.value.trim(); const x=readNumber(raw)
       if(!cancel.current&&draft!==null&&raw&&Number.isFinite(x)&&val(x)!==val(v))onSet(val(x))
       set(null)
     }}
@@ -183,7 +189,9 @@ export function NumberBox({v,onSet,label,tip=label,min=-1e6,max=1e6,precision=0,
       if(e.key==='Enter')e.currentTarget.blur()
       if(['ArrowUp','ArrowDown'].includes(e.key)){
         e.preventDefault()
-        const x=val((Number(draft??v)||0)+step*(e.key==='ArrowUp'?1:-1)*(e.shiftKey?10:1))
+        const base=draft===null?v:readNumber(draft)
+        if(!Number.isFinite(base))return
+        const x=val(base+step*(e.key==='ArrowUp'?1:-1)*(e.shiftKey?10:1))
         set(String(x))
       }
     }}/>
