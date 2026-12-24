@@ -330,7 +330,9 @@ impl Editor{
             let extra=j.mattes.iter().filter(|(_,mode)|*mode!=MatteMode::None).count()
                 +j.shadow_mattes.layers(&scene).len()+j.maps.passes.len();
             json!({"file":path.file_name().unwrap_or_default().to_string_lossy(),"directory":path.parent(),
-                "format":if script_only{"JSX".to_owned()}else if j.ae{"JSX + PNG".to_owned()}else{j.format.ext().to_uppercase()},
+                "format":if script_only{"JSX".to_owned()}else if j.ae{"JSX + PNG".to_owned()}else if j.format==Format::Prores4444{
+                    if j.transparent{"ProRes 4444 + Alpha".to_owned()}else{"ProRes 4444".to_owned()}
+                }else if j.format==Format::Prores422Hq{"ProRes 422 HQ".to_owned()}else{j.format.ext().to_uppercase()},
                 "start":j.start,"end":j.end,"fps":j.fps,"width":width,"height":height,
                 "folder":j.uses_folder(&scene),"passes":extra})
         });

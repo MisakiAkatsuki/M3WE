@@ -68,6 +68,13 @@ impl Job {
                 };
                 format!("H.264   {rate} Mbps   ·   {sound}   ·   約 {mb:.1} MiB")
             }
+            Format::Prores4444 | Format::Prores422Hq => {
+                let profile = if job.format == Format::Prores4444 {
+                    if job.transparent { "4444 + Alpha" } else { "4444" }
+                } else { "422 HQ" };
+                let sound = if audio.is_some() { "PCM 16-bit" } else { "音声なし" };
+                format!("QuickTime MOV   ·   ProRes {profile}   ·   {sound}")
+            }
             Format::Avi => {
                 let packet = audio.unwrap_or(0);
                 let split = job.frames_for_packet(s, u64::from(packet));

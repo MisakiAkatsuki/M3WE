@@ -29,6 +29,8 @@ pub enum Format {
     Exr,
     Avi,
     Mp4,
+    Prores4444,
+    Prores422Hq,
 }
 impl Format {
     pub fn ext(self) -> &'static str {
@@ -41,13 +43,17 @@ impl Format {
             Self::Exr => "exr",
             Self::Avi => "avi",
             Self::Mp4 => "mp4",
+            Self::Prores4444 | Self::Prores422Hq => "mov",
         }
     }
     pub fn movie(self) -> bool {
-        matches!(self, Self::Avi | Self::Mp4)
+        matches!(self, Self::Avi | Self::Mp4) || self.prores()
+    }
+    pub fn prores(self) -> bool {
+        matches!(self, Self::Prores4444 | Self::Prores422Hq)
     }
     pub fn alpha(self) -> bool {
-        matches!(self, Self::Png | Self::Tiff | Self::Tga | Self::Exr)
+        matches!(self, Self::Png | Self::Tiff | Self::Tga | Self::Exr | Self::Prores4444)
     }
 }
 #[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -187,6 +193,13 @@ mod media_aac;
 #[cfg_attr(windows, path = "media_mp4.rs")]
 #[cfg_attr(target_os = "macos", path = "macos/mp4.rs")]
 mod media_mp4;
+#[cfg(windows)]
+#[path = "media_prores.rs"]
+mod media_prores;
+#[cfg(windows)]
+use media_prores::ProRes;
+#[cfg(target_os = "macos")]
+use media_mp4::Mp4 as ProRes;
 #[path = "media_plate.rs"]
 mod media_plate;
 #[path = "media_preview.rs"]
@@ -327,6 +340,9 @@ impl Job {
             );
         (overhead, bytes)
     }
+    pub(crate) fn transparent_reel(&self) -> bool {
+        self.reel.is_some() && self.format == Format::Prores4444 && self.transparent
+    }
     pub fn check(&self, s: &Scene) -> Result<()> {
         if let Some(reel)=&self.reel{
             ensure!(!reel.spans.is_empty(),"シーケンスにシーンを配置してください");
@@ -376,6 +392,14 @@ impl Job {
                         || (self.offset as i64 - self.start as i64).abs() <= 10800 * 30),
                 "AE の出力サイズまたは時間範囲を超えています"
             );
+        }
+        if self.format.prores() {
+            ensure!((w | h) % 2 == 0 && w.min(h) >= 16,
+                "ProRes は幅と高さを 16 px 以上の偶数で指定してください");
+            ensure!(!self.transparent || self.format == Format::Prores4444,
+                "アルファチャンネルを保持するには ProRes 4444 を選んでください");
+            ensure!(!(self.transparent && self.use_plate),
+                "透過 MOV では背景をオフにしてください");
         }
         if self.format == Format::Mp4 {
             ensure!(
@@ -728,6 +752,19 @@ fn matte_path(
     dir.join(format!("{n:03}"))
         .join(format!("{n:03}_{name}_{number:0digits$}.png"))
 }
+// The renderer uses premultiplied BGRA. Preserve the alpha sample and
+// use the same rounding as transparent PNG when handing off straight RGB.
+fn straight_alpha(bytes: &mut [u8]) {
+    for p in bytes.chunks_exact_mut(4) {
+        let a = u32::from(p[3]);
+        if (1..255).contains(&a) {
+            for channel in &mut p[..3] {
+                *channel = ((u32::from(*channel) * 255 + a / 2) / a).min(255) as u8;
+            }
+        }
+    }
+}
+
 fn matching_extension(path: &Path, format: Format) -> bool {
     let ext = path
         .extension()
@@ -866,6 +903,11 @@ pub(crate) fn write_observed(
             fs::create_dir(group)?;
         }
     }
+    let mut prores = if job.format.prores() {
+        Some(ProRes::new(path, &job, pcm.as_ref())?)
+    } else {
+        None
+    };
     let mp4 = if job.format == Format::Mp4 {
         Some(media_mp4::Mp4::new(path, &job, pcm.as_ref())?)
     } else {
@@ -976,7 +1018,14 @@ pub(crate) fn write_observed(
                 writer.push(pixels, masks)?;
                 continue;
             }
-            if let Some(writer) = &mp4 {
+            if let Some(writer) = &mut prores {
+                let mut pixels = pixels;
+                if job.format == Format::Prores4444 && job.transparent {
+                    straight_alpha(&mut pixels);
+                }
+                let audio = pcm.as_mut().map(|a| a.read(n)).transpose()?;
+                writer.push(n, &pixels, audio.as_deref())?;
+            } else if let Some(writer) = &mp4 {
                 let audio = pcm.as_mut().map(|a| a.read(n)).transpose()?;
                 writer.push(n, &pixels, audio.as_deref())?;
             } else {
@@ -1011,6 +1060,9 @@ pub(crate) fn write_observed(
         queue.finish()?;
     }
     if let Some(writer) = avi {
+        writer.finish()?;
+    }
+    if let Some(writer) = prores {
         writer.finish()?;
     }
     if let Some(writer) = mp4 {
@@ -1096,6 +1148,91 @@ mod output_compatibility {
                 }
             }
         }
+        Ok(())
+    }
+
+    fn prores_sequence() -> anyhow::Result<Job> {
+        use crate::assembly::{Cut, Reel, Source, arrange};
+        let mut second = Cut::new(2, 1);
+        second.dissolve = 1;
+        let source = Source {
+            scene: crate::scene::blank(),
+            job: Job { use_plate: true, background: [90, 30, 10], ..Default::default() },
+            cache: Default::default(),
+        };
+        let reel = Reel {
+            sources: [(1, source.into())].into(),
+            spans: arrange(&[Cut::new(1, 1), second], |_| Some(2))?,
+        };
+        Ok(Job {
+            format: Format::Prores4444, transparent: true, reel: Some(reel.into()),
+            ..Default::default()
+        })
+    }
+
+    #[test]
+    fn prores_transparency_is_local_to_export_even_during_dissolves() -> anyhow::Result<()> {
+        let mut job = prores_sequence()?;
+        for (format, alpha) in [
+            (Format::Prores4444, true),
+            (Format::Prores4444, false),
+            (Format::Prores422Hq, false),
+            (Format::Mp4, false),
+        ] {
+            job.format = format;
+            job.transparent = alpha;
+            let scene = crate::scene::blank();
+            for f in [0., 2., 4.] {
+                let pixels = super::sequence_render::capture(&scene, &job, f, (32, 24))?;
+                assert!(pixels.chunks_exact(4).all(|p| p[3] == if alpha { 0 } else { 255 }));
+            }
+            assert!(job.reel.as_ref().unwrap().sources[&1].job.use_plate);
+        }
+        Ok(())
+    }
+
+    #[test]
+    #[ignore = "requires a graphics adapter"]
+    fn prores_transparency_survives_sequence_compositing() -> anyhow::Result<()> {
+        let mut job = prores_sequence()?;
+        job.compositing = serde_json::from_value(serde_json::json!({"layers":[{
+            "id":2,"name":"Blur","enabled":true,"start":0,"end":4,"target":-1,
+            "mode":"normal","opacity":{"value":100},"effects":[
+                {"id":1,"kind":"blur","enabled":true,"params":{"radius":{"value":4},"mix":{"value":100}}}
+            ]
+        }]}))?;
+        for transparent in [true, false] {
+            job.transparent = transparent;
+            let scene = crate::scene::blank();
+            let pixels = super::sequence_render::capture(&scene, &job, 2., (64, 48))?;
+            assert!(pixels.chunks_exact(4).all(|p| p[3] == if transparent { 0 } else { 255 }));
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn prores_profiles_and_straight_alpha() -> anyhow::Result<()> {
+        let scene = crate::scene::blank();
+        for (id,format,alpha) in [("prores4444",Format::Prores4444,true),("prores422hq",Format::Prores422Hq,false)] {
+            assert_eq!(serde_json::to_value(format)?,serde_json::json!(id));
+            assert!(format.movie() && format.prores());
+            assert_eq!(format.alpha(),alpha);
+            assert!(super::matching_extension("shot.MOV".as_ref(),format));
+            assert!(!super::matching_extension("shot.mp4".as_ref(),format));
+            let mut job=Job { format,width:640,height:360,transparent:true,..Default::default() };
+            assert_eq!(job.check(&scene).is_ok(),alpha);
+            job.use_plate=true;
+            assert!(job.check(&scene).is_err());
+            job.transparent=false;
+            job.check(&scene)?;
+            job.width=641;
+            assert!(job.check(&scene).is_err());
+            job.width=14;
+            assert!(job.check(&scene).is_err());
+        }
+        let mut input=[64,80,128,128, 0,0,0,0, 80,120,160,255, 48,60,88,32];
+        super::straight_alpha(&mut input);
+        assert_eq!(input,[128,159,255,128, 0,0,0,0, 80,120,160,255, 255,255,255,32]);
         Ok(())
     }
 

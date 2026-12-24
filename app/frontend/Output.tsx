@@ -12,6 +12,8 @@ import './output.css'
 type Mode='still'|'sequence'|'movie'|'ae'
 type ShadowTarget='ground'|'stage'|'models'|{model:number}|{groundBy:number}
 const formats=['png','jpeg','bmp','tiff','tga','exr']
+const movies=['mp4','prores4444','prores422hq','avi']
+const labelFor=(f:string)=>f==='prores4444'?'ProRes 4444  (.mov)':f==='prores422hq'?'ProRes 422 HQ  (.mov)':f==='mp4'?'MP4  (H.264)':f.toUpperCase()
 const dimensions=[[1920,1080],[3840,2160],[1280,720],[1080,1920],[1080,1080]]
 export function openOutput(mode:Mode){pane.set('output-'+mode)}
 function RenderSummary({info,mode,count}:{info:OutputSummary,mode:string,count:number}){
@@ -46,7 +48,7 @@ export function RenderStatus({s,full=false}:{s:Workspace,full?:boolean}){
   </section>
 }
 type TargetInfo={folder:boolean,ext:string,error:string|null}
-const nameFor=(f:string)=>f==='jpeg'?'jpg':f==='tiff'?'tif':f
+const nameFor=(f:string)=>f.startsWith('prores')?'mov':f==='jpeg'?'jpg':f==='tiff'?'tif':f
 const close=()=>pane.set(null)
 function displayPath(path:string){
   if(path.length<=32)return path
@@ -85,8 +87,8 @@ export function Output({s,tool}:{s:Workspace,tool:string}){
   const [values,set]=useState(()=>({
     width:o.width,height:o.height,fps:o.fps,scale:o.scale,mattes:o.mattes,shadowMattes:o.shadowMattes,maps:o.maps,
     mipmaps:o.mipmaps,simulate:o.simulate,bitrate:o.bitrate,aviLimit:o.aviLimit,aeScene:o.aeScene,composite:true,
-    audio:!!s.audio.name,background:s.backdrop.active,transparent:o.transparent,aeAudio:false,aeAlpha:true,aeBackground:false,
-    video:['mp4','avi'].includes(o.format)?o.format:'mp4',image:formats.includes(o.format)?o.format:'png'
+    audio:!!s.audio.name,background:s.backdrop.active,transparent:o.transparent,videoAlpha:true,aeAudio:false,aeAlpha:true,aeBackground:false,
+    video:movies.includes(o.format)?o.format:'mp4',image:formats.includes(o.format)?o.format:'png'
   }))
   const [scope,setScope]=useState<Scope>('playback')
   const [custom,setCustom]=useState<{start:number,end:number}|null>(null)
@@ -117,8 +119,8 @@ export function Output({s,tool}:{s:Workspace,tool:string}){
   const {width,height,scale,fps,mattes,shadowMattes:sh,maps}=values
   const settings={...values,mode,format,start,end,
     audio:(movie?values.audio:ae&&values.aeAudio)&&!!s.audio.name,
-    transparent:ae?values.aeAlpha:values.transparent,
-    background:(ae?values.aeBackground:values.background)&&s.backdrop.active}
+    transparent:ae?values.aeAlpha:format==='prores4444'?values.videoAlpha:values.transparent,
+    background:(ae?values.aeBackground:values.background)&&s.backdrop.active&&!(format==='prores4444'&&values.videoAlpha)}
   const update=(p:Partial<typeof values>)=>set(v=>({...v,...p}))
   const mapNames:Record<RenderMap,string>={
     normal:t('ノーマル（カメラ）','Camera normals'),worldNormal:t('ノーマル（ワールド）','World normals'),
@@ -143,14 +145,19 @@ export function Output({s,tool}:{s:Workspace,tool:string}){
   function check(name:'simulate'|'transparent'|'mipmaps'|'audio'|'composite'|'background',label:string,disabled=false){
     const prop=ae?({audio:'aeAudio',transparent:'aeAlpha',background:'aeBackground'} as Record<string,string>)[name]??name:name
     return <label><input type="checkbox" disabled={disabled} checked={!!settings[name]&&!disabled}
-      onChange={e=>update({[prop]:e.target.checked})}/>{label}</label>
+      onChange={e=>{
+        const on=e.target.checked
+        if(format==='prores4444'&&name==='transparent')update({videoAlpha:on})
+        else if(format==='prores4444'&&name==='background'&&on)update({background:true,videoAlpha:false})
+        else update({[prop]:on})
+      }}/>{label}</label>
   }
   function resetOutput(){
     select(null);at(null);setScope('playback');setFrame(null);setCustom(null);transferSet(defaultTransfer)
     rename(null);customize(false)
     update({width:s.size[0],height:s.size[1],fps:30,scale:1,video:'mp4',image:'png',
       audio:!!s.audio.name,aeAudio:false,aeAlpha:true,aeBackground:false,composite:true,
-      mipmaps:false,simulate:false,bitrate:0,aviLimit:0,aeScene:true,transparent:false,
+      mipmaps:false,simulate:false,bitrate:0,aviLimit:0,aeScene:true,transparent:false,videoAlpha:true,
       background:s.backdrop.active,mattes:[],maps:{passes:[],near:0,far:100},shadowMattes:{ground:false,splitGround:false,caster:null,models:'none',clean:false,stages:[]}})
   }
   const visibleActors=s.actors.filter(a=>a.vertices>0)
@@ -183,7 +190,7 @@ export function Output({s,tool}:{s:Workspace,tool:string}){
     select(null)
     update({mattes:type==='none'?[]:visibleActors.map(a=>[a.index,type])})
   }
-  const transparency=!settings.background&&['png','exr','tga','tiff'].includes(format)
+  const transparency=format==='prores4444'||(!settings.background&&['png','exr','tga','tiff'].includes(format))
   const cap=width*scale>8192||height*scale>8192||width*height*scale*scale>33554432
   const invalid=sequence&&!s.project.cuts.length?t('シーケンスにシーンを追加してください','Add a scene to the sequence'):
     jsx&&!transfer.camera&&!transfer.lights&&!transfer.selected&&(!transfer.models||!candidates.some(a=>a.bones))?
@@ -191,6 +198,7 @@ export function Output({s,tool}:{s:Workspace,tool:string}){
     ae&&Math.min(width,height)<4?t('幅・高さは4以上にしてください','Minimum size is 4 × 4'):
     !jsx&&cap?t('補正後の画像が大きすぎます','Image exceeds render size limit'):
     !still&&end<start?t('終了位置が開始より前です','End precedes start'):
+    format.startsWith('prores')&&(width%2||height%2||Math.min(width,height)<16)?t('ProRes の幅と高さは16以上の偶数で指定してください','Use even ProRes dimensions of at least 16 pixels'):
     format==='mp4'&&(width%2||height%2||width<64||height<64||width>4096||height>4096||width*height>4096*2304)?t('MP4の幅と高さは64〜4096の偶数で指定してください','Use even MP4 dimensions from 64 to 4096'):''
   const filename=basename??(project.replace(/\.(m3we|pmm)$/i,'')+(still?'_'+String(start).padStart(6,'0'):mode==='sequence'||(ae&&!jsx)?'-output':''))
   const job={...settings,aeScene:ae||settings.aeScene,aeData:ae?transfer:undefined,
@@ -218,7 +226,7 @@ export function Output({s,tool}:{s:Workspace,tool:string}){
   const nameLabel=folder?t('新規フォルダー名','New folder'):t('ファイル名','File name')
   const heading=t('レンダリング','Render')
   const action=jsx?t('書き出し開始','Export'):t('レンダリング開始','Start render')
-  const meta=[jsx?'JSX':ae?t('JSX＋PNG連番','JSX + PNGs'):format.toUpperCase(),width+' × '+height,
+  const meta=[jsx?'JSX':ae?t('JSX＋PNG連番','JSX + PNGs'):labelFor(format),width+' × '+height,
     !still&&fps+' fps',still?start+' F':start+' – '+end+' F'].filter(Boolean).join('　 /　')
   const {renderLeft}=panelSides.use()
   return <aside className="render-panel" aria-label={heading} data-left={renderLeft}>
@@ -249,10 +257,11 @@ export function Output({s,tool}:{s:Workspace,tool:string}){
         <div className="render-row"><span>{t('形式','Format')}</span><div className="render-pair">
           {ae?<Switch value={jsx?'script':'package'} change={v=>aeSet({scriptOnly:v==='script'})}
             options={[[ 'script',t('JSXのみ','JSX only')],['package',t('JSX＋PNG連番','JSX + PNGs')]]}/>:
-            <Menu tip={t('ファイル形式','File format')} items={(movie?['mp4','avi']:formats).map(f=>({label:f.toUpperCase(),checked:f===format,
-              run:()=>update(movie?{video:f}:{image:f})}))}>{format==='mp4'?'MP4  (H.264)':format.toUpperCase()}</Menu>}
+            <Menu tip={t('ファイル形式','File format')} items={(movie?movies:formats).map(f=>({label:labelFor(f),checked:f===format,
+              run:()=>update(movie?{video:f}:{image:f})}))}>{labelFor(format)}</Menu>}
           {!still&&<Menu tip={t('フレームレート','Frame rate')} items={[24,25,30,50,60].map(n=>({label:n+' fps',checked:fps===n,run:()=>{at(null);update({fps:n})}}))}>{fps} fps</Menu>}
         </div></div>
+        {format.startsWith('prores')&&navigator.userAgent.includes('Windows')&&<p className="faint">{t('FFmpeg（prores_ks）が必要です。PATH または M3WE_FFMPEG で場所を指定します。','Requires FFmpeg with prores_ks on PATH or via M3WE_FFMPEG.')}</p>}
         <div className="render-row"><span>{t('解像度','Resolution')}</span><div className="render-size">
           <Menu tip={t('解像度','Resolution')} items={[
             ...[s.size,...dimensions.filter(([w,h])=>w!==s.size[0]||h!==s.size[1])].map(([w,h],i)=>({
@@ -305,7 +314,7 @@ export function Output({s,tool}:{s:Workspace,tool:string}){
             {check('composite',sequence?t('シーケンスのレイヤー','Sequence layers'):t('コンポジット','Composite'))}
             {(movie||ae)&&check('audio',ae?t('音声をコピー','Copy audio'):t('音声','Audio'),!s.audio.name)}
             {s.backdrop.active&&check('background',t('背景','Background'))}
-            {!sequence&&!movie&&check('transparent',t('背景を透過','Transparent'),!transparency)}
+            {((!sequence&&!movie)||format==='prores4444')&&check('transparent',t('背景を透過','Transparent'),!transparency)}
             {!sequence&&still&&check('simulate',t('物理演算','Physics'))}
           </div></div>
         </section>

@@ -126,6 +126,7 @@ void m3we_decode_close(void *f) { ExtAudioFileDispose(f); }
 @property(nonatomic) CMAudioFormatDescriptionRef audioDescription;
 @property(nonatomic) uint32_t width, height, fps, hz, channels, nextFrame;
 @property(nonatomic) int64_t samples;
+@property(nonatomic) BOOL straightAlpha;
 @end
 @implementation M3WEWriter
 - (void)dealloc {
@@ -135,13 +136,23 @@ void m3we_decode_close(void *f) { ExtAudioFileDispose(f); }
 @end
 
 void *m3we_writer_open(const char *path, uint32_t width, uint32_t height, uint32_t fps,
-                       uint32_t mbps, uint32_t hz, uint32_t channels) {
+                       uint32_t mbps, uint32_t hz, uint32_t channels, uint32_t profile) {
     @autoreleasepool {
         if (!fps || !width || !height || width % 2 || height % 2 || width > 16384 || height > 16384) return NULL;
         M3WEWriter *w = [M3WEWriter new];
         w.width = width; w.height = height; w.fps = fps; w.hz = hz; w.channels = channels;
-        w.file = [AVAssetWriter assetWriterWithURL:localURL(path) fileType:AVFileTypeMPEG4 error:NULL];
-        NSDictionary *output = @{
+        if (profile > 2) return NULL;
+        w.straightAlpha = profile == 1;
+        w.file = [AVAssetWriter assetWriterWithURL:localURL(path)
+            fileType:profile ? AVFileTypeQuickTimeMovie : AVFileTypeMPEG4 error:NULL];
+        NSDictionary *output = profile ? @{
+            AVVideoCodecKey:profile == 1 ? AVVideoCodecTypeAppleProRes4444 : AVVideoCodecTypeAppleProRes422HQ,
+            AVVideoWidthKey:@(width), AVVideoHeightKey:@(height),
+            AVVideoColorPropertiesKey:@{
+                AVVideoColorPrimariesKey:AVVideoColorPrimaries_ITU_R_709_2,
+                AVVideoTransferFunctionKey:AVVideoTransferFunction_ITU_R_709_2,
+                AVVideoYCbCrMatrixKey:AVVideoYCbCrMatrix_ITU_R_709_2}
+        } : @{
             AVVideoCodecKey:AVVideoCodecTypeH264, AVVideoWidthKey:@(width), AVVideoHeightKey:@(height),
             AVVideoCompressionPropertiesKey:@{AVVideoAverageBitRateKey:@(mbps * 1000000u),
                 AVVideoExpectedSourceFrameRateKey:@(fps), AVVideoAllowFrameReorderingKey:@NO}
@@ -161,7 +172,11 @@ void *m3we_writer_open(const char *path, uint32_t width, uint32_t height, uint32
             CMAudioFormatDescriptionRef desc = NULL;
             if (CMAudioFormatDescriptionCreate(NULL, &format, 0, NULL, 0, NULL, NULL, &desc)) return NULL;
             w.audioDescription = desc;
-            NSDictionary *audio = @{ AVFormatIDKey:@(kAudioFormatMPEG4AAC), AVNumberOfChannelsKey:@(channels),
+            NSDictionary *audio = profile ? @{
+                AVFormatIDKey:@(kAudioFormatLinearPCM), AVNumberOfChannelsKey:@(channels),
+                AVSampleRateKey:@(hz), AVLinearPCMBitDepthKey:@16, AVLinearPCMIsFloatKey:@NO,
+                AVLinearPCMIsBigEndianKey:@NO, AVLinearPCMIsNonInterleaved:@NO
+            } : @{ AVFormatIDKey:@(kAudioFormatMPEG4AAC), AVNumberOfChannelsKey:@(channels),
                 AVSampleRateKey:@(hz), AVEncoderBitRateKey:@(channels == 1 ? 96000 : 192000) };
             if (![w.file canApplyOutputSettings:audio forMediaType:AVMediaTypeAudio]) return NULL;
             w.sound = [AVAssetWriterInput assetWriterInputWithMediaType:AVMediaTypeAudio
@@ -208,6 +223,10 @@ bool m3we_writer_push(void *ptr, uint32_t frame, const uint8_t *pixels, const vo
         CVPixelBufferPoolRef pool = w.buffers.pixelBufferPool;
         CVPixelBufferRef image = NULL;
         if (!pool || CVPixelBufferPoolCreatePixelBuffer(NULL, pool, &image)) return false;
+        if (w.straightAlpha) {
+            CVBufferSetAttachment(image, kCVImageBufferAlphaChannelModeKey,
+                kCVImageBufferAlphaChannelMode_StraightAlpha, kCVAttachmentMode_ShouldPropagate);
+        }
         if (CVPixelBufferLockBaseAddress(image, 0)) { CVPixelBufferRelease(image); return false; }
         uint8_t *dst = CVPixelBufferGetBaseAddress(image);
         size_t stride = CVPixelBufferGetBytesPerRow(image), bytes = 4 * w.width;

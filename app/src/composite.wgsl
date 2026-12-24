@@ -463,7 +463,8 @@ fn digitalNoise(uv:vec2f,dim:vec2f)->vec3f{
         let a=layer(uv,p.primary,base,p.plate.x);
         let b=layer(uv,p.still,aux,p.plate.y);
         let both=select(a+b*(1.-a.a),b+a*(1.-b.a),p.plate.z>0.);
-        return vec4f(saturate(orig.rgb+(both.rgb+p.bg.rgb*(1.-both.a))*(1.-alpha)),1.);
+        let coverage=select(alpha+both.a*(1.-alpha),1.,p.bg.w>0.5);
+        return vec4f(saturate(orig.rgb+(both.rgb+p.bg.rgb*(1.-both.a))*(1.-alpha)),coverage);
     }
     let c=straight(vec4f(orig.rgb,alpha));
     var f=c;
