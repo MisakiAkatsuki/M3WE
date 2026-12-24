@@ -60,12 +60,16 @@ impl Editor{
         }
         let d=&self.tabs[i];
         let rev=d.changed;
-        let data=d.save_snapshot()?;
+        let mut data=d.save_snapshot()?;
+        let thumbnail=if i==self.index {self.read_preview(Some(640)).ok()}else{None};
         let tx=self.tx.clone();
         let dest=path.clone();
         std::thread::Builder::new().name("M3WE save".into()).spawn(move||{
             let result=(||{
                 let policy=if existing{project::SaveTarget::Current}else{project::save_as_target(dest.clone())?.1};
+                if let Some(read)=thumbnail && let Ok(image)=read() {
+                    data.set_thumbnail(image);
+                }
                 data.write_to(&dest,policy)
             })();
             let _=tx.send(Mail::Saved{id,rev,result});

@@ -513,6 +513,7 @@ impl Document {
         job.physics = self.physics.clone();
             project::Settings {
                 book:None,
+                thumbnail:None,
                 source_folder: None,
                 actor_guids: Vec::new(),
                 vac_sources: Default::default(),

@@ -2,6 +2,7 @@
 from pathlib import Path
 import os
 import pwd
+import plistlib
 import subprocess
 import sys
 
@@ -33,13 +34,25 @@ for name in sys.argv[1:]:
         binaries += 1
         if int.from_bytes(data[4:8], 'little') != 0x0100000c:
             raise SystemExit('Expected arm64 architecture for '+file.name)
-        # Inspection only. The system linker emits the anonymous arm64 hash.
+        # The two sandboxed Finder extensions are the only Xcode-built targets.
         result = subprocess.run(['codesign', '--display', '--verbose=4', str(file)],
                                 check=True, capture_output=True, text=True)
         meta = result.stderr.splitlines()
         if ('Signature=adhoc' not in meta or 'TeamIdentifier=not set' not in meta or
-                not any('linker-signed' in line for line in meta) or
                 any(line.startswith('Authority=') for line in meta)):
+            raise SystemExit('Unexpected signing identity for '+file.name)
+        if (file.name in {'M3WEThumbnail', 'M3WEPreview'} and
+                file.parts[-7:] == ('M3WE.app', 'Contents', 'PlugIns', file.name+'.appex',
+                                    'Contents', 'MacOS', file.name)):
+            bundle = file.parents[2]
+            rights = subprocess.run(['codesign', '--display', '--entitlements', '-', '--xml',
+                                     str(bundle)], check=True, capture_output=True)
+            if plistlib.loads(rights.stdout) != {'com.apple.security.app-sandbox': True}:
+                raise SystemExit('Unexpected entitlements for '+file.name)
+            subprocess.run(['codesign', '--verify', '--strict', str(bundle)], check=True)
+            print(file.name+' · arm64 local Xcode build, sandbox only, no signing identity')
+            continue
+        if not any('linker-signed' in line for line in meta):
             raise SystemExit('Expected anonymous linker output for '+file.name)
         print(file.name+' · arm64 linker output, no signing identity')
     if binaries == 0:

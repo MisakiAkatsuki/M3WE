@@ -29,6 +29,7 @@
 !/app/src/macos/*.m
 !/app/src/macos/*.h
 !/app/scripts/build-macos.sh
+!/app/scripts/quicklook-macos.py
 !/app/scripts/notices-macos.mjs
 !/app/scripts/check-macos.py
 !/app/scripts/test-gestures.mjs

@@ -57,12 +57,23 @@ impl Editor{
     /// the GPU readback and encodes the capped image outside the playback loop.
     pub(super) fn read_for_client(&mut self)->Result<impl FnOnce()->Result<Value> + Send + 'static + use<>>{
         use base64::{Engine,engine::general_purpose::STANDARD};
+        let read=self.read_preview(None)?;
+        Ok(move||{
+            let img=read()?;
+            let (width,height)=img.dimensions();
+            let mut bytes=Vec::new();
+            image::codecs::png::PngEncoder::new(&mut bytes).write_image(&img,width,height,image::ExtendedColorType::Rgba8)?;
+            Ok(json!({"data":STANDARD.encode(&bytes),"width":width,"height":height}))
+        })
+    }
+    pub(super) fn read_preview(&mut self,thumbnail:Option<u32>)->Result<impl FnOnce()->Result<RgbaImage> + Send + 'static + use<>>{
         let d=self.d();
         let s=self.shot.as_ref().filter(|s|preview_current(d.mcp_id,d.frame,s.owner,s.frame,self.owner,self.recompose))
             .context("表示を更新しています。描画後にもう一度取得してください")?;
         let (w,h)=d.output.size(&d.scene);
         let k=1f32.min(1280./w.max(1) as f32).min(720./h.max(1) as f32);
         let size=(((w as f32*k).round() as u32).max(1),((h as f32*k).round() as u32).max(1));
+        let size=thumbnail.map_or(size,|side|crate::project::thumbnail::fit((w,h),side));
         let job=d.output.clone();
         let time=s.frame;
         let bg=s.bg;
@@ -76,10 +87,7 @@ impl Editor{
             }else{read.unwrap().pixels()?};
             let (width,height)=size;
             if let Some(p)=&mut plate{p.compose(&job,time,width,height,[width as f32,height as f32],&mut pixels)?;}
-            let img=rgba(pixels,size,bg)?;
-            let mut bytes=Vec::new();
-            image::codecs::png::PngEncoder::new(&mut bytes).write_image(&img,width,height,image::ExtendedColorType::Rgba8)?;
-            Ok(json!({"data":STANDARD.encode(&bytes),"width":width,"height":height}))
+            rgba(pixels,size,bg)
         })
     }
     pub(super) fn capture_frame(&mut self,method:Method)->Result<()>{
