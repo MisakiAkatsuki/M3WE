@@ -3,6 +3,7 @@ import {getVersion} from '@tauri-apps/api/app'
 import {invoke} from '@tauri-apps/api/core'
 import {listen} from '@tauri-apps/api/event'
 import {Panel} from './Panel'
+import {UpdateTransfer} from './update-transfer'
 import {atom,pane,t} from './store'
 import './updates.css'
 
@@ -13,7 +14,7 @@ function versionLabel(v:string,compact=false){
   return compact?day+'.'+found[3]:t(day+'（ビルド'+found[3]+'）',day+' (build '+found[3]+')')
 }
 type Candidate={version:string,notes:string}
-type Step='idle'|'checking'|'current'|'available'|'download'|'ready'|'install'|'error'
+type Step='idle'|'checking'|'current'|'available'|'download'|'cancelling'|'ready'|'install'|'error'
 type View={step:Step,release?:Candidate,error?:string,bytes?:number,total?:number}
 type Settings={automatic:boolean,last:number,skip:string}
 const key='m3we.updates.v1'
@@ -30,8 +31,8 @@ function remember(change:Partial<Settings>){
   try{localStorage.setItem(key,JSON.stringify(value))}catch{ /* In-memory only this session. */ }
 }
 const view=atom<View>({step:'idle'})
-const command=<T,>(op:string,version?:string)=>invoke<T>('update_control',{op,version:version??null})
-const busy=(step:Step)=>step==='checking'||step==='download'||step==='install'
+const command=<T,>(op:string,version?:string,id?:number)=>invoke<T>('update_control',{op,version:version??null,id:id??null})
+const busy=(step:Step)=>step==='checking'||step==='download'||step==='cancelling'||step==='install'
 async function check(automatic=false){
   if(busy(view.get().step)||view.get().release)return
   const settings=read()
@@ -50,26 +51,25 @@ export function openUpdates(){
   pane.set('updates')
   void check()
 }
+let active:UpdateTransfer|undefined
 async function transfer(release:Candidate){
-  if(busy(view.get().step))return
+  if(active||busy(view.get().step))return
+  const job=new UpdateTransfer({
+    listen:progress=>listen<[number,number,number|null]>('update-bytes',({payload})=>progress(...payload)),
+    fetch:id=>command('download',release.version,id),
+    cancel:id=>command('cancel',release.version,id)
+  })
+  active=job
   view.set({step:'download',release,bytes:0})
-  let unlisten:(()=>void)|undefined
-  try{
-    unlisten=await listen<[number,number|null]>('update-bytes',({payload:[bytes,total]})=>{
-      if(view.get().step==='download')view.set({step:'download',release,bytes,total:total||undefined})
-    })
-    if(view.get().step!=='download')return
-    await command('download',release.version)
-    if(view.get().step==='download')view.set({step:'ready',release})
-  }catch(error){
-    view.set({step:'available',release,error:String(error)})
-  }finally{unlisten?.()}
+  const error=await job.run((bytes,total)=>view.set({step:'download',release,bytes,total}))
+  active=undefined
+  view.set(error?{step:'available',release,error}:{step:'ready',release})
 }
-async function cancel(){
-  const {release}=view.get()
-  if(!release)return
-  view.set({step:'available',release,error:'cancelled'})
-  await command('cancel').catch(()=>{})
+function cancel(){
+  const {step,release}=view.get()
+  if(!active||step!=='download'||!release)return
+  view.set({step:'cancelling',release})
+  active.stop()
 }
 async function apply(release:Candidate){
   if(view.get().step!=='ready')return
@@ -103,7 +103,7 @@ export function UpdateStatus(){
   },[])
   if(!state.release)return null
   return <button className="update-hint" onClick={openUpdates}>
-    {state.step==='ready'?t('再起動して更新','Restart to update'):state.step==='download'?t('更新を取得中…','Downloading…'):t('更新あり','Update available')}　{versionLabel(state.release.version,true)}
+    {state.step==='cancelling'?t('中止中…','Cancelling…'):state.step==='ready'?t('再起動して更新','Restart to update'):state.step==='download'?t('更新を取得中…','Downloading…'):t('更新あり','Update available')}　{versionLabel(state.release.version,true)}
   </button>
 }
 export function UpdatePanel(){
@@ -133,6 +133,7 @@ export function UpdatePanel(){
         {step==='download'&&<><progress aria-label={t('ダウンロード','Download')} max={total||1} value={total?bytes:undefined}/>
           <span>{(bytes/1048576).toFixed(1)} MB{total?' / '+(total/1048576).toFixed(1)+' MB':''}</span></>}
         {step==='ready'&&<p>{t('署名を確認しました。作品を保存してから、再起動して更新してください。','Signature verified. Save your work, then restart to install.')}</p>}
+        {step==='cancelling'&&<p>{t('ダウンロードを中止しています…','Cancelling download…')}</p>}
         {step==='install'&&<p>{t('インストーラーを起動中…','Starting the installer…')}</p>}
       </>}
       {error&&<p role="status">{describe(error)}</p>}

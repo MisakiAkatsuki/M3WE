@@ -9,6 +9,8 @@ pub(super) struct Staging {
     current: Option<Update>,
     busy: bool,
     cancel: Option<oneshot::Sender<()>>,
+    transfer: Option<u64>,
+    cancelled: Option<u64>,
     verified: Option<Vec<u8>>,
 }
 pub(super) type Shared = Arc<Mutex<Staging>>;
@@ -61,14 +63,14 @@ async fn check(window: &WebviewWindow) -> std::result::Result<Option<Update>, &'
     Ok(release)
 }
 
-async fn download(window: &WebviewWindow, update:&Update, stop:oneshot::Receiver<()>)
+async fn download(window: &WebviewWindow, update:&Update, id:u64, stop:oneshot::Receiver<()>)
     ->std::result::Result<Vec<u8>, &'static str>{
     let mut received=0usize;
     let mut next=0;
     let mut fetching=pin!(update.download(|chunk,total|{
         received+=chunk;
         if received>=next || total==Some(received as u64) {
-            let _=window.emit("update-bytes",(received,total));
+            let _=window.emit("update-bytes",(id,received,total));
             next=received.saturating_add(256*1024);
         }
     },||{}));
@@ -89,14 +91,19 @@ async fn download(window: &WebviewWindow, update:&Update, stop:oneshot::Receiver
 #[tauri::command]
 pub(super) async fn update_control(
     service: tauri::State<'_,Service>, bridge: tauri::State<'_,Bridge>,
-    window: WebviewWindow, op:String, version:Option<String>,
+    window: WebviewWindow, op:String, version:Option<String>, id:Option<u64>,
 )->Response{
     if window.label()!="main" || service.diagnostic || !cfg!(windows){return Err("unavailable".into())}
     let slot=&service.staging;
     if op=="cancel" {
         let mut s=slot.lock().map_err(|_|"busy")?;
-        if let Some(stop)=s.cancel.take(){let _=stop.send(());}
-        s.verified=None;
+        let id=id.ok_or("changed")?;
+        // The asynchronous cancel RPC may reach this mutex first.
+        s.cancelled=Some(id);
+        if s.transfer==Some(id) {
+            if let Some(stop)=s.cancel.take(){let _=stop.send(());}
+            s.verified=None;
+        }
         return Ok(Value::Null);
     }
     let mut ticket=None;
@@ -107,9 +114,13 @@ pub(super) async fn update_control(
             return Err("changed".into())
         }
         if op=="download" {
+            let id=id.ok_or("changed")?;
+            if s.cancelled==Some(id){return Err("cancelled".into())}
+            s.transfer=Some(id);
+            s.verified=None;
             let (tx,rx)=oneshot::channel();
             s.cancel=Some(tx);
-            ticket=Some(rx);
+            ticket=Some((id,rx));
         }
         s.busy=true;
         s.current.clone()
@@ -126,8 +137,8 @@ pub(super) async fn update_control(
                     .unwrap_or_default().chars().take(5000).collect::<String>()})).unwrap_or(Value::Null)
             }).map_err(String::from)
         }
-        ("download",Some(release),Some(stop))=>{
-            let result=download(&window,&release,stop).await;
+        ("download",Some(release),Some((id,stop)))=>{
+            let result=download(&window,&release,id,stop).await;
             let mut s=slot.lock().map_err(|_|"busy")?;
             // A cancellation wins even if it arrived after the last chunk.
             if s.cancel.take().is_none(){Err("cancelled".into())}
