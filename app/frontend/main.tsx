@@ -6,6 +6,7 @@ import {VmdExport} from './VmdExport'
 import {createRoot} from 'react-dom/client'
 import {usePlatformMenu} from './platformMenu'
 import {Guide} from './Guide'
+import {UpdatePanel,UpdateStatus,openUpdates} from './Updates'
 import {chord,navigationEntries,keysFor,shortcutName} from './navigation'
 import {AdjustPanel,adjustItems} from './Adjust'
 import {PathsPanel} from './Paths'
@@ -206,6 +207,7 @@ function statusMenus(s:Workspace,change:(m:Mode)=>void,timelineLarge:boolean,mod
       {label:t('基本操作','Getting started'),shortcut:'F1',run:()=>pane.set('help-guide')},
       {label:t('ショートカット一覧…','Keyboard shortcuts…'),shortcut:'F2',run:()=>pane.set('help-shortcuts')},
       '',{label:t('物理演算の仕組み','About physics'),run:()=>pane.set('help-solver')},
+      ...(!detached&&navigator.userAgent.includes('Windows')?[{label:t('更新を確認…','Check for updates…'),run:openUpdates}]:[]),
       {label:t('M3WEについて','About M3WE'),run:()=>pane.set('help-about')}
     ]]
   ]
@@ -410,6 +412,7 @@ function Editor({s}:{s:Workspace}){
     </MediaProvider>
     <footer>
       <Staged s={s}/>
+      {navigator.userAgent.includes('Windows')&&<UpdateStatus/>}
       {s.bake&&<BakeStatus task={s.bake}/>}
       {!!s.busy.opens&&!s.modelAdd&&<Btn tip={t('読み込みを中止','Stop opening files')} onClick={()=>send('cancelOpen')}>{t('読み込み中　中止','Opening · Stop')}</Btn>}
       {!!(s.busy.writes.length||s.busy.capturing)&&<strong>{t('保存中…','Saving…')}</strong>}
@@ -426,6 +429,7 @@ function Application(){
   const s=doc.use()
   const tool=pane.use()
   return <>{s?<><Editor s={s}/>{tool==='backdrop'&&<Backdrop s={s} key={s.tab}/>}
+    {tool==='updates'&&<UpdatePanel/>}
     {tool==='layouts'&&<LayoutList s={s}/>}
     {tool==='quality'&&<Quality s={s}/>}
     {tool==='ground'&&<GroundPanel s={s} key={s.tab}/> }
