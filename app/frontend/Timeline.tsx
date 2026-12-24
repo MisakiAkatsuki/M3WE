@@ -162,7 +162,7 @@ export function Timeline({s,mode,change}:{s:Workspace,mode:Mode,change:(m:Mode)=
   const rows=useMemo<SheetRow[]>(()=>{
     if(!clips&&(mode!=='list'||!['all','keyed','scene'].includes(filter)))return ordinaryRows
     return [...mediaRows(s,media.desk.layers,clips,channelsOpen,filter==='keyed'),...ordinaryRows]
-  },[ordinaryRows,media.desk.layers,s.rig.cuts,mode,filter,channelsOpen])
+  },[ordinaryRows,media.desk.layers,s.rig.cuts,s.project.active,s.english,clips,mode,filter,channelsOpen])
   useEffect(()=>{
     if(filter==='picked'&&!s.handles.picked.length)setFilter(s.display.index?'display':'keyed')
   },[s.handles.picked,filter,s.display.index])
@@ -208,6 +208,15 @@ export function Timeline({s,mode,change}:{s:Workspace,mode:Mode,change:(m:Mode)=
   // A mode switch alone must not reset the user's place in the track list.
   useLayoutEffect(()=>{scrollTracks(0);scrollClips(0)},[s.actor])
   useLayoutEffect(()=>{setMotion(null);seeking.current=null},[mode,s.tab,s.actor])
+  const layerId=media.layer?.id
+  const layerRow=clips&&layerId!=null?rows.findIndex(r=>!r.media?.field&&r.media?.layers.some(l=>l.id===layerId)):-1
+  useLayoutEffect(()=>{
+    if(layerRow>=0&&(layerRow<start||layerRow>=start+count))scrollClips(Math.max(0,layerRow-Math.floor(count/2)))
+  },[layerRow,layerId])
+  const revealMedia=(base=false)=>{
+    const i=base?rows.findIndex(r=>r.media?.type==='sequence'||r.media?.type==='camera'):Math.max(0,layerRow)
+    if(i>=0&&(i<start||i>=start+count))scrollClips(Math.max(0,i-Math.floor(count/2)))
+  }
   const returnRow=useRef('')
   const rowKey=JSON.stringify([s.target,sceneRow,filter,inList,s.axis,s.actor])
   useLayoutEffect(()=>{
@@ -714,7 +723,7 @@ export function Timeline({s,mode,change}:{s:Workspace,mode:Mode,change:(m:Mode)=
     <div className="tl-main" role="tabpanel" aria-label={modes.find(m=>m[0]===mode)?.[1]} id="tracks" data-audio={!!s.audio.name} data-clips={clips}>
       <CommandStrip key={mode} className="tl-tools" grip={s.project.active===0&&<Grip panel="timeline"/>}>
         {s.project.active!==0&&standalone&&<><SceneEnd key={s.tab} s={s}/>{divider}</>}
-        {expression?<DialogueToolbar s={s} fit={windowTo} reveal={reveal}/>:clips?<MediaTools change={change} scroll={()=>scrollClips(0)}/>:
+        {expression?<DialogueToolbar s={s} fit={windowTo} reveal={reveal}/>:clips?<MediaTools change={change} scroll={revealMedia}/>:
           !graph&&(media.layer||media.shot)?<MediaKeyTools/>:<>
         <div className="tl-group record-group" role="group" aria-label={t('キー登録','Record keys')}>
           <RecordTools s={s}/>
@@ -779,7 +788,7 @@ export function Timeline({s,mode,change}:{s:Workspace,mode:Mode,change:(m:Mode)=
         <div className="gutter" onWheel={e=>scrollBy(Math.sign(e.deltaY)*3)} onPointerDownCapture={e=>{if(!(e.target as Element).closest('.media-name'))media.close()}}>
           <div className="gutter-head">{expression?t('セリフ・口パク','Dialogue & lip sync'):graph?<span className="text">{s.title}</span>:!clips&&filter==='axes'?<span className="text">{s.title}</span>:t('トラック','Tracks')}<span className="spring"/>{expression?s.dialogue?.tracks.length:graph?graphSettings:rows.length}</div>
           {expression?null:graph?channelRows:
-            visible.map((r,i)=>r.media?<MediaName key={i} lane={r.media} label={r.name} expand={id=>{
+            visible.map((r,i)=>r.media?<MediaName clips={clips} key={i} lane={r.media} label={r.name} expand={id=>{
               showChannels(set=>{const next=new Set(set);if(!next.delete(id))next.add(id);return next})
               if(!channelsOpen.has(id)&&i>=count-2)scrollTo(Math.max(0,start+i-1))
             }}/>:r.kind==='event'?<EventName key={i} r={r} s={s}/>:<TrackName key={i} r={r} s={s} opened={!!r.part}

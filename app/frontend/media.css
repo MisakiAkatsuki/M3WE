@@ -53,6 +53,11 @@
 [data-theme=light] :is(.media-name,.media-lane)[data-type="adjust"]{--tint:#7349ab}
 .gutter .media-name:not([aria-current=true])>button:not(.icon) svg{color:var(--tint)}
 .gutter .media-name>i{width:23px;flex:none}
+.gutter .media-name .track-grip{display:flex;align-items:center;justify-content:center;flex:0 0 18px;align-self:stretch;cursor:grab;color:var(--soft);touch-action:none}
+.gutter .media-name .track-grip:hover{color:var(--text)}
+.gutter .media-name .track-grip:active{cursor:grabbing}
+.gutter .media-name.drop-above{box-shadow:inset 0 2px var(--accent)}
+.gutter .media-name.drop-below{box-shadow:inset 0 -2px var(--accent)}
 .gutter .media-name>.icon:last-child{margin-right:5px}
 .gutter .media-name.child{font-size:11px;color:var(--soft);padding-left:34px}
 .media-value{flex:none;font-size:11px;font-variant-numeric:tabular-nums}
