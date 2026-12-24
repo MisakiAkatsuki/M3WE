@@ -74,6 +74,7 @@ pub(super) enum Action {
     View {side:usize}, Perspective, Orbit {dx:f32,dy:f32,middle:bool,shift:bool,ctrl:bool},
     RecordEvent{target:crate::sheet::control::Lane},
     ShadowKey{mode:Option<u8>,range:Option<f32>},
+    ScrollMode{mode:stage::ScrollMode}, Magnify{ratio:f32},
     Zoom {change:f32}, Shadows {style:crate::render::Shadows}, Physics {mode:crate::physics::Mode,modern:bool},
 }
 
@@ -214,7 +215,7 @@ impl Editor{
             |Library{..}|Shelf{..}|Force{..}|Parent{..}|Handles{..}){
             anyhow::bail!(if self.d().english_ui{"Open a source scene to edit this."}else{"「シーン」に切り替えてから操作してください"});
         }
-        if (self.d().is_sequence()||self.expression||self.composite.open(self.d())) && matches!(action,Wire{..}|Orbit{..}|Zoom{..}|Fit|View{..}|Perspective|Camera{..}|CameraValues{..}|BindView) {
+        if (self.d().is_sequence()||self.expression||self.composite.open(self.d())) && matches!(action,Wire{..}|Orbit{..}|Zoom{..}|Magnify{..}|Fit|View{..}|Perspective|Camera{..}|CameraValues{..}|BindView) {
             return Ok(Value::Null);
         }
         if !matches!(action,Time{command:super::time::Event::Mode{..}|super::time::Event::Columns{confirm:false,..}|super::time::Event::Paste{preview:true,..},..}|State|Wave{..}|Audio{..}|Viewport{..}|Loop|Rate{..}|Play|Appearance{..}|Mask|Outside|Margin{..}|Capture{..}){
@@ -682,9 +683,20 @@ impl Editor{
             }
             Perspective=>{let w=self.work();w.perspective=!w.perspective;}
             Orbit{dx,dy,middle,shift,ctrl}=>{
+                let switched=self.d().using_output(false);
                 let (mode,gain)=nav::view_drag(middle,shift,ctrl);
                 nav::drag_work_view(self.work(),mode,glam::Vec2::new(dx,dy)*gain);
                 self.display_current()?;
+                if switched{return Ok(self.snapshot())}
+                return Ok(json!({"tick":self.tick()}));
+            }
+            ScrollMode{mode}=>{self.prefs.scroll_mode=mode;self.prefs.save()?;}
+            Magnify{ratio}=>{
+                ensure!(ratio.is_finite() && ratio>0.,"拡大率が不正です");
+                let switched=self.d().using_output(false);
+                nav::magnify_work_view(self.work(),ratio);
+                self.display_current()?;
+                if switched{return Ok(self.snapshot())}
                 return Ok(json!({"tick":self.tick()}));
             }
             Zoom{change}=>{nav::wheel_work_view(self.work(),change.clamp(-120.,120.));}
