@@ -62,7 +62,7 @@ impl Layer {
 impl Motion {
     pub fn corrected_bone(&self, name: &str, frame: f32, mut p: Vec3, mut q: Quat) -> (Vec3, Quat) {
         if let Some(t) = self.overlays.bones.get(name) {
-            (p,q) = scene::bone(t.at(frame), frame);
+            (p,q) = t.pose(frame);
         }
         // A pending edit replaces the base channel in the preview. Compose
         // the newest delta first to retain that exact preview on capture.
@@ -79,7 +79,7 @@ impl Motion {
     }
     pub fn corrected_face(&self, name: &str, frame: f32, mut value: f32) -> f32 {
         if let Some(weight) = self.phrase_value(name, frame) { return weight; }
-        if let Some(t) = self.overlays.faces.get(name) { value = scene::face(t.at(frame), frame); }
+        if let Some(t) = self.overlays.faces.get(name) { value = t.value(frame); }
         let mut adjusted = false;
         for layer in self.corrections.iter().rev() {
             let w = layer.weight(frame);

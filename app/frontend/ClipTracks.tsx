@@ -1,3 +1,4 @@
+import {useState} from 'react'
 import {commandKey} from './platform'
 import {composing} from './typing'
 import {Btn,Icon,NumberBox,Menu,divider} from './widgets'
@@ -55,7 +56,33 @@ export function EmptyClips({s,change}:{s:Workspace,change:(m:Mode)=>void}){
     </div>
   </div>
 }
+function MotionBlend({c,clips}:{c:Clip,clips:Clip[]}){
+  const b=c.blend,duration=c.end-c.start
+  const set=(changes:Partial<typeof b>)=>void commandClip('blend',c,{...b,...changes})
+  const previous=clips.filter(p=>p.layer&&!p.muted&&p.end<c.start&&p.lanes.some(l=>c.lanes.some(k=>equal(l.target,k.target))))
+    .sort((a,b)=>b.end-a.end)[0]
+  const from=previous?previous.end+1:0
+  return <>
+    <span>{t('開始側','In')}</span>
+    <NumberBox label={t('開始側のブレンド幅','Blend in frames')} v={b.head} min={0} max={duration-b.tail}
+      onSet={head=>set({head})}/> F
+    <span>{t('終了側','Out')}</span>
+    <NumberBox label={t('終了側のブレンド幅','Blend out frames')} v={b.tail} min={0} max={duration-b.head}
+      onSet={tail=>set({tail})}/> F
+    <Menu tip={t('ブレンドの補間','Blend interpolation')}
+      items={[{label:t('なめらか','Smooth'),checked:b.smooth,run:()=>set({smooth:true})},
+              {label:t('リニア','Linear'),checked:!b.smooth,run:()=>set({smooth:false})}]}>
+      {b.smooth?t('なめらか','Smooth'):t('リニア','Linear')}
+    </Menu>
+    {previous&&from!==c.start&&<Btn tip={t('同じボーンやモーフを含む前のクリップの直後へ移動','Move directly after the previous clip with matching channels')}
+      onClick={()=>commandClip('position',c,{start:from,end:from+duration})}>{t('前に詰める','Close gap')}</Btn>}
+    <Btn disabled={!b.head&&!b.tail} tip={t('開始側と終了側のブレンドを解除','Remove both fades')}
+      onClick={()=>set({head:0,tail:0})}>{t('解除','Clear')}</Btn>
+  </>
+}
+
 export function ClipToolbar({s,change}:{s:Workspace,change:(m:Mode)=>void}){
+  const [blendID,openBlend]=useState('')
   const c=s.clips.entries.find(c=>c.index===s.clips.index)
   const set=(start:number,end:number)=>commandClip('position',c,{start,end})
   if(s.clips.conflict!=null)return <>
@@ -73,9 +100,14 @@ export function ClipToolbar({s,change}:{s:Workspace,change:(m:Mode)=>void}){
     <input key={c.id+c.name} aria-label={t('クリップ名','Clip name')} className="clip-name" defaultValue={c.name}
       onKeyDown={e=>{if(composing(e))return;if(e.key==='Enter')e.currentTarget.blur();if(e.key==='Escape'){e.currentTarget.value=c.name;e.currentTarget.blur()}}}
       onBlur={e=>{if(e.target.value!==c.name)void commandClip('rename',c,{name:e.target.value})}}/>
-    <span>{t('開始','Start')}</span><NumberBox label={t('開始位置を移動','Move clip')} v={c.start} min={0} max={1e6-c.end+c.start} onSet={n=>set(n,n+c.end-c.start)}/>
-    <span>{t('長さ','Duration')}</span><NumberBox label={t('長さを変更','Stretch clip')} v={c.end-c.start} min={0} max={1e6-c.start} onSet={n=>set(c.start,c.start+n)}/> F
-    <span>{t('強さ','Strength')}</span><NumberBox label={t('クリップ全体の強さ','Clip strength')} v={c.gain*100} min={0} max={1000} onSet={amount=>commandClip('gain',c,{amount})}/> %
+    {c.layer&&c.end>c.start&&<Btn active={blendID===c.id}
+      tip={t('隣接するクリップの動きをつなぎます。隣のクリップがない部分は元の動きと混ぜます。','Blend adjacent clips or fade into the original motion where there is no neighbor.')}
+      onClick={()=>openBlend(blendID===c.id?'':c.id)}>{t('ブレンド','Blend')}{c.blend.head+c.blend.tail>0?' '+c.blend.head+' / '+c.blend.tail+' F':''}</Btn>}
+    {c.layer&&c.end>c.start&&blendID===c.id?<MotionBlend c={c} clips={s.clips.entries}/>:<>
+      <span>{t('開始','Start')}</span><NumberBox label={t('開始位置を移動','Move clip')} v={c.start} min={0} max={1e6-c.end+c.start} onSet={n=>set(n,n+c.end-c.start)}/>
+      <span>{t('長さ','Duration')}</span><NumberBox label={t('長さを変更','Stretch clip')} v={c.end-c.start} min={0} max={1e6-c.start} onSet={n=>set(c.start,c.start+n)}/> F
+      <span>{t('強さ','Strength')}</span><NumberBox label={t('クリップ全体の強さ','Clip strength')} v={c.gain*100} min={0} max={1000} onSet={amount=>commandClip('gain',c,{amount})}/> %
+    </>}
     {divider}
     {c.layer&&<Btn icon={c.muted?'hidden':'visible'} active={!c.muted} tip={c.muted?t('クリップを有効にする','Enable clip'):t('無効にして元の動きを確認','Disable to see original motion')} onClick={()=>commandClip('toggle',c)}/>}
     <Btn icon="copy" tip={t('クリップを複製','Duplicate clip')} onClick={()=>commandClip('duplicate',c)}/>

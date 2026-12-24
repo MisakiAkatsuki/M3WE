@@ -7,6 +7,7 @@ pub(super) enum Control {
     Create,Select,Toggle,Remove,Detach,Unlink,Duplicate,Jump,Confirm,Cancel,
     Position{start:u32,end:u32},Gain{amount:f32},
     Rename{name:String},
+    Blend{head:u32,tail:u32,smooth:bool},
 }
 
 pub(super) fn clips(d:&Document)->Value {
@@ -16,6 +17,7 @@ pub(super) fn clips(d:&Document)->Value {
         "entries":d.clips.iter().enumerate().filter(|(_,c)|c.actor==d.actor).map(|(index,c)|json!({
             "index":index,"id":c.id,"name":c.name,"actor":c.actor,"start":c.start,"end":c.end(),"gain":c.gain,
             "muted":c.muted(),"layer":c.layer.is_some(),"text":c.text,"linked":c.link.is_some(),
+            "blend":c.layer.as_ref().map(|l|l.blend).unwrap_or_default(),
             "lanes":c.lanes.iter().map(|l|{
                 let target=l.target(c.actor);
                 json!({"target":target,"name":d.display_target(&target),"keys":(0..l.len()).filter_map(|i|l.frame(i)).collect::<Vec<_>>()})
@@ -37,6 +39,10 @@ pub(super) fn clip(d:&mut Document,id:Option<String>,lane:Option<usize>,cmd:Cont
             match cmd{
                 Control::Position{start,end}=>{
                     d.retime_clip_track(item,start,end)?;
+                    return Ok(String::new());
+                }
+                Control::Blend{head,tail,smooth}=>{
+                    d.configure_blend(index,crate::clips::layers::Blend{head,tail,smooth})?;
                     return Ok(String::new());
                 }
                 Control::Gain{amount}=>{

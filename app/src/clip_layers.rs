@@ -4,9 +4,30 @@
 use super::*;
 use std::sync::Arc;
 
+#[derive(Clone,Copy,Debug,Serialize,Deserialize,PartialEq,Eq)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Blend {
+    pub head:u32,
+    pub tail:u32,
+    pub smooth:bool,
+}
+impl Default for Blend {
+    fn default()->Self{Self{head:0,tail:0,smooth:true}}
+}
+impl Blend {
+    pub(super) fn fit(self,len:u32)->Self{
+        let total=self.head as u64+self.tail as u64;
+        if total<=len as u64{return self}
+        let head=((self.head as u64*len as u64+total/2)/total) as u32;
+        Self{head,tail:len-head,..self}
+    }
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Default)]
 pub(crate) struct Overlay {
     pub muted: bool,
+    #[serde(default)]
+    pub blend:Blend,
     // Aligned with lanes. Absolute frames, including the original VMD layout.
     pub(super) under: Vec<Lane>,
     // When a row is editing the base, the ordinary channel already IS the base.
@@ -30,6 +51,7 @@ impl StudioClip {
         };
         ensure!(
             layer.under.len() == self.lanes.len()
+                && layer.blend==layer.blend.fit(self.duration)
                 && layer.base.iter().all(|i| *i < self.lanes.len()),
             "元の動きのトラック数を確認してください"
         );
@@ -112,6 +134,33 @@ fn span<T>(keys: &[T], lo: u32, hi: u32, at: impl Fn(&T) -> u32) -> std::ops::Ra
 }
 
 impl Buffer {
+    // Detach is destructive by request. Only at this point expand the
+    // transition into ordinary keys, with one history entry for all lanes.
+    pub(super) fn bake_join(&mut self,d:&Document,t:&Target,clip:&StudioClip)->Result<()> {
+        let Some(layer)=&clip.layer else{return Ok(())};
+        if layer.blend.head==0 && layer.blend.tail==0{return Ok(())}
+        let lo=clip.start;
+        let hi=clip.end();
+        let overlay=d.overlay_tracks(t).context("モーションの参照先が見つかりません")?;
+        match (&mut self.keys,t) {
+            (Keys::Face(keys),Target::Face(_,name))=>{
+                let track=overlay.faces.get(name).context("表情のトラックが見つかりません")?;
+                keys.splice(span(keys,lo,hi,|k|k.frame),(lo..=hi).map(|frame|FaceKey{
+                    frame,value:track.value(frame as f32)
+                }));
+            }
+            (Keys::Bone(keys),Target::Bone(_,name))=>{
+                let track=overlay.bones.get(name).context("ボーンのトラックが見つかりません")?;
+                keys.splice(span(keys,lo,hi,|k|k.frame),(lo..=hi).map(|frame|{
+                    let (pos,rot)=track.pose(frame as f32);
+                    BoneKey{frame,pos,rot,curves:[crate::scene::LINE;4],..Default::default()}
+                }));
+            }
+            _=>bail!("モーションのトラックを確認してください"),
+        }
+        Ok(())
+    }
+
     pub(super) fn segment(&self, lane: &Lane, lo: u32, hi: u32, take: bool) -> Lane {
         let name = lane.name().to_owned();
         match &self.keys {
@@ -176,6 +225,7 @@ pub(crate) struct Section<K> {
     pub keys: Vec<K>,
     pub flags: Vec<u32>,
     pub editing_base: bool,
+    pub blend:Blend,
 }
 
 impl<K> Track<K> {
@@ -183,10 +233,60 @@ impl<K> Track<K> {
         let i = self.spans.partition_point(|s| (s.hi as f32) < f);
         self.spans.get(i).filter(|s| s.lo as f32 <= f)
     }
-    pub fn at(&self, f: f32) -> &[K] {
-        self.section(f).map_or(&self.base, |s| &s.keys)
+    // A join borrows the outgoing tail and the incoming head without
+    // retiming either source. Hold the edge poses across the seam, including
+    // subframes. Never project interpolated samples back into editable keys.
+    pub fn sample<T>(
+        &self, frame:f32, read:impl Fn(&[K],f32)->T, mix:impl Fn(T,T,f32)->T
+    ) -> T {
+        let i=self.spans.partition_point(|s|(s.hi as f32)<frame);
+        let left=i.checked_sub(1).and_then(|j|self.spans.get(j));
+        let right=self.spans.get(i);
+        let join=|a:Option<&Section<K>>,b:Option<&Section<K>>| {
+            let outgoing=a.map_or(0,|s|s.blend.tail);
+            let incoming=b.map_or(0,|s|s.blend.head);
+            if outgoing==0 && incoming==0 {return None}
+            let seam=b.map_or_else(||a.unwrap().hi as f32+1.,|s|s.lo as f32);
+            let start=seam-1.-outgoing as f32;
+            let end=seam+incoming as f32;
+            if frame<start || frame>end{return None}
+            let t=(frame-start)/(end-start);
+            let smooth=if incoming>0{b.unwrap().blend.smooth}else{a.unwrap().blend.smooth};
+            let w=if smooth{t*t*(3.-2.*t)}else{t};
+            let from=match a{
+                Some(s)=>read(&s.keys,frame.min(s.hi as f32)),
+                None=>read(&self.base,frame),
+            };
+            let to=match b{
+                Some(s)=>read(&s.keys,frame.max(s.lo as f32)),
+                None=>read(&self.base,frame),
+            };
+            Some(mix(from,to,w))
+        };
+        if let Some(s)=right{
+            let before=left.filter(|p|p.hi+1==s.lo);
+            if let Some(value)=join(before,Some(s)){return value}
+            if frame>=s.lo as f32{
+                let after=self.spans.get(i+1).filter(|n|s.hi+1==n.lo);
+                if let Some(value)=join(Some(s),after){return value}
+                return read(&s.keys,frame)
+            }
+        }
+        if let Some(s)=left && let Some(value)=join(Some(s),None){return value}
+        read(&self.base,frame)
     }
 }
+impl Track<FaceKey> {
+    pub fn value(&self,f:f32)->f32{
+        self.sample(f,crate::scene::face,|a,b,t|a+(b-a)*t)
+    }
+}
+impl Track<BoneKey> {
+    pub fn pose(&self,f:f32)->(glam::Vec3,Quat){
+        self.sample(f,crate::scene::bone,|(a,qa),(b,qb),t|(a.lerp(b,t),qa.slerp(qb,t).normalize()))
+    }
+}
+
 impl Playback {
     pub fn is_empty(&self) -> bool {
         self.bones.is_empty() && self.faces.is_empty()
@@ -225,6 +325,7 @@ pub(crate) fn refresh(scene: &mut Scene, clips: &[StudioClip]) {
                             keys,
                             flags: vec![],
                             editing_base,
+                            blend:layer.blend,
                         });
                     }
                     (
@@ -254,6 +355,7 @@ pub(crate) fn refresh(scene: &mut Scene, clips: &[StudioClip]) {
                             keys,
                             flags: off,
                             editing_base,
+                            blend:layer.blend,
                         });
                     }
                     _ => unreachable!(),
@@ -359,6 +461,17 @@ impl Document {
                 "{lo} – {hi} F にモーションクリップを作成しました。行を展開すると元の動きも編集できます"
             )
         })
+    }
+
+    pub(crate) fn configure_blend(&mut self,index:usize,blend:Blend)->Result<()> {
+        if let Some(reason)=self.clip_track_blocker(self.english_ui){bail!("{reason}");}
+        let mut next=self.clips.get(index).context("クリップを選択してください")?.clone();
+        ensure!(blend.fit(next.duration)==blend,"開始側と終了側の合計をクリップの長さ以内にしてください");
+        let layer=next.layer.as_mut().context("モーションクリップを選択してください")?;
+        if layer.blend==blend{return Ok(())}
+        layer.blend=blend;
+        self.commit_clips(vec![(index,Some(next))],Some(Action::TrackEdit),false,false,||Ok(()))?;
+        Ok(())
     }
 
     pub(super) fn toggle_motion(&mut self) -> Result<String> {
@@ -633,4 +746,24 @@ impl Document {
             .collect::<Vec<_>>();
         refresh(&mut self.scene, &preview);
     }
+}
+
+#[cfg(test)]
+#[test]
+fn blend_adjacent_rotations_cross_the_seam_without_sampling_hidden_keys(){
+    let section=|lo,hi,x,head,tail|Section{
+        lo,hi,flags:vec![],editing_base:false,
+        keys:vec![BoneKey{frame:lo,pos:glam::Vec3::X*x,
+            rot:Quat::from_rotation_y(x*0.1),..Default::default()}],
+        blend:Blend{head,tail,smooth:true}
+    };
+    let track=Track{base:vec![],flags:vec![],spans:vec![section(0,9,2.,0,3),section(10,20,10.,3,0)]};
+    let (p,q)=track.pose(9.5);
+    assert!((p.x-6.).abs()<0.0001 && q.abs_diff_eq(Quat::from_rotation_y(0.6),0.0001));
+    assert_eq!(track.pose(6.).0.x,2.);
+    assert_eq!(track.pose(13.).0.x,10.);
+    assert!(track.pose(9.).0.x<6. && track.pose(10.).0.x>6.);
+    assert!(track.pose(7.).0.x<2.+8./7.);
+    let small=Blend{head:8,tail:8,smooth:true}.fit(6);
+    assert_eq!((small.head,small.tail),(3,3));
 }

@@ -357,6 +357,13 @@ export function Timeline({s,mode,change}:{s:Workspace,mode:Mode,change:(m:Mode)=
           c.globalAlpha=clip.muted?.32:1
           c.fillStyle=active?color('chosen'):color('layer')
           c.fillRect(left,y-9,width,18)
+          if(clip.layer&&width>8&&(clip.blend.head||clip.blend.tail)){
+            const scale=width/Math.max(1,clip.end-clip.start)
+            c.save();c.strokeStyle=active?hot:blue;c.lineWidth=1.5;c.beginPath()
+            if(clip.blend.head){c.moveTo(left,y+9);c.lineTo(left+clip.blend.head*scale,y-8)}
+            if(clip.blend.tail){c.moveTo(left+width-clip.blend.tail*scale,y-8);c.lineTo(left+width,y+9)}
+            c.stroke();c.restore()
+          }
           rect(left,y-9,width,2,active?hot:blue)
           for(const at of [left,left+width-3])rect(at,y-6,3,12,active?hot:soft)
           if(width>34){
