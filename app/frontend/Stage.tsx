@@ -1,3 +1,4 @@
+import {commandKey,isMac} from './platform'
 import {monitorItems,Overlay} from './Projector'
 import {useEffect,useLayoutEffect,useMemo,useRef,useState} from 'react'
 import {Grip} from './Dock'
@@ -18,7 +19,7 @@ export function CaptureTools({final=false}:{final?:boolean}){
   return <>
     <Btn tip={note+t('コピー','Copy frame')} icon="copy" onClick={()=>send('capture',{method:'copy'})}>{t('画像コピー','Copy frame')}</Btn>
     <Btn tip={note+t('PNG保存　Ctrl＋クリックでクイック保存','Save PNG · Ctrl+click for quick save')} icon="save"
-      onClick={e=>send('capture',{method:e.ctrlKey?'quick':'png'})}>{t('PNG保存','Save PNG')}</Btn>
+      onClick={e=>send('capture',{method:commandKey(e)?'quick':'png'})}>{t('PNG保存','Save PNG')}</Btn>
   </>
 }
 
@@ -164,7 +165,7 @@ s.dialogue?<><Icon name="morph"/><strong className="text">{s.actors[s.actor]?.na
         {label:t('輪郭線を描画','Draw outlines'),checked:s.drawing.edges,run:()=>send('edges')}, '',
         t('影の方式','Shadow mode'),
         ...shades.map(([style,label])=>({label,checked:style===s.shadows,disabled:style==='dxr'&&dxrUnavailable,run:()=>send('shadows',{style})})), '',
-        {label:dxrUnavailable?t('DirectX 12 の設定…','DirectX 12 settings…'):t('レイトレーシング設定…','Ray tracing settings…'),run:()=>pane.set('quality')},
+        {label:isMac?t('Metal の画質設定…','Metal quality settings…'):dxrUnavailable?t('DirectX 12 の設定…','DirectX 12 settings…'):t('レイトレーシング設定…','Ray tracing settings…'),run:()=>pane.set('quality')},
         {label:t('高解像度のセルフ影（4096 px）','High-resolution self shadows (4096 px)'),checked:s.drawing.high,disabled:s.shadows==='dxr',run:()=>send('highShadow')},
         {label:t('地面に落ちる影…','Ground shadow settings…'),run:()=>pane.set('ground')}
       ]}>{t('見た目','Look')}　{styles.find(i=>i.look===s.drawing.look)?.label}</Menu>
@@ -194,7 +195,7 @@ s.dialogue?<><Icon name="morph"/><strong className="text">{s.actors[s.actor]?.na
         onPointerDown={e=>{
           if(e.button===0&&tool==='pointer')return
           e.preventDefault()
-          drag.current={x:e.clientX,y:e.clientY,id:e.pointerId,middle:e.button===1||(e.button===0&&tool==='pan'),ctrl:e.ctrlKey||(e.button===0&&tool==='zoom'),shift:e.shiftKey}
+          drag.current={x:e.clientX,y:e.clientY,id:e.pointerId,middle:e.button===1||(e.button===0&&tool==='pan'),ctrl:commandKey(e)||(e.button===0&&tool==='zoom'),shift:e.shiftKey}
           e.currentTarget.setPointerCapture(e.pointerId)
         }}
         onPointerMove={e=>{

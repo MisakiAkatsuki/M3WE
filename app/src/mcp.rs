@@ -16,7 +16,7 @@ use std::{
 const REQUEST: usize = 1024 * 1024;
 const RESPONSE: usize = 8 * REQUEST;
 const REVISIONS: [&str; 4] = ["2026-07-28", "2025-11-25", "2025-06-18", "2025-03-26"];
-const OFFLINE: &str = "M3WE の AI 連携を有効にし、同じ Windows ユーザー・権限で実行してください。";
+const OFFLINE: &str = "M3WE の AI 連携を有効にし、同じユーザー・権限で実行してください。";
 const TIMEOUT: &str = "通信が中断しました。再試行前に現在のシーンを確認してください。";
 #[derive(Default, Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Mode {
@@ -91,6 +91,10 @@ impl Host {
         Ok(())
     }
 }
+#[cfg(target_os = "macos")]
+#[path = "macos/pipe.rs"]
+mod pipe;
+#[cfg(windows)]
 mod pipe {
     use super::*;
     use std::{

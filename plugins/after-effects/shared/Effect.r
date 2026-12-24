@@ -1,5 +1,8 @@
 #include "AEConfig.h"
 #include "AE_EffectVers.h"
+#ifndef AE_OS_WIN
+#include "AE_General.r"
+#endif
 resource 'PiPL' (16000) {
     {
         Kind { AEEffect },
@@ -9,7 +12,11 @@ resource 'PiPL' (16000) {
         Name { "M3WE Link" },
 #endif
         Category { "SUNRISE MOON" },
+#ifdef AE_OS_WIN
         CodeWin64X86 { "EffectMain" },
+#else
+        CodeMacARM64 { "EffectMain" },
+#endif
         AE_PiPL_Version { 2, 0 },
         AE_Effect_Spec_Version { PF_PLUG_IN_VERSION, PF_PLUG_IN_SUBVERS },
         AE_Effect_Version { 525829 },

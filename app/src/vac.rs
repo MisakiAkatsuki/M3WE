@@ -81,6 +81,10 @@ fn resolve(root: &Path, raw: &str) -> Result<(PathBuf, bool)> {
         .strip_prefix('"')
         .and_then(|s| s.strip_suffix('"'))
         .unwrap_or(raw);
+    #[cfg(target_os = "macos")]
+    let normalized = raw.replace('\\', "/");
+    #[cfg(target_os = "macos")]
+    let raw = normalized.as_str();
     let path = Path::new(raw);
     ensure!(
         !raw.starts_with(['\\', '/'])
@@ -304,6 +308,10 @@ impl Snapshot {
         let source = normal(&project::local(&source, false)?)?;
         let rel = relative(&root, &source);
         let raw = rel.to_str().context("X ファイルのパスを読み取れません")?;
+        #[cfg(target_os = "macos")]
+        let portable = raw.replace('/', "\\");
+        #[cfg(target_os = "macos")]
+        let raw = portable.as_str();
         let (file, _) = resolve(&root, raw)?;
         ensure!(
             file.as_os_str().eq_ignore_ascii_case(source.as_os_str()),

@@ -237,7 +237,32 @@ impl Display {
             Ok(raw_window_handle::RawWindowHandle::Win32(h))=>h.hwnd.get(),
             _=>0,
         };
+        #[cfg(windows)]
         let surface=instance.create_surface(window)?;
+        #[cfg(target_os = "macos")]
+        let surface = {
+            // AppKit owns the view hierarchy. Only create the native layer and
+            // surface there. Pipeline compilation and drawing stay off the UI thread.
+            let (tx, rx) = mpsc::sync_channel(1);
+            let host = window.clone();
+            let instance = instance.clone();
+            window.run_on_main_thread(move || {
+                let open = || -> Result<gpu::Surface<'static>> {
+                    unsafe extern "C" {
+                        fn m3we_stage_layer(window: *mut std::ffi::c_void) -> *mut std::ffi::c_void;
+                    }
+                    // SAFETY: the view owns the CAMetalLayer; wgpu retains it
+                    // synchronously before handing the surface back to the editor.
+                    let layer = unsafe { m3we_stage_layer(host.ns_window()?) };
+                    ensure!(!layer.is_null(), "Metal の描画先を準備できません");
+                    Ok(unsafe {
+                        instance.create_surface_unsafe(gpu::SurfaceTargetUnsafe::CoreAnimationLayer(layer))?
+                    })
+                };
+                let _ = tx.send(open());
+            })?;
+            rx.recv_timeout(std::time::Duration::from_secs(15)).context("描画先の準備が中断しました")??
+        };
         crate::desktop::startup::mark("surface-created");
         // get_default_config also performs a full capabilities query. Pick
         // the same fallback format in one pass over the driver's answer.

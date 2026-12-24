@@ -35,13 +35,37 @@ fn main() {
     println!("cargo:rerun-if-changed=assets/M3WE.svg");
     println!("cargo:rerun-if-changed=assets/M3WE-small.svg");
     println!("cargo:rerun-if-changed=build.rs");
-    if env::var_os("CARGO_CFG_WINDOWS").is_none() {
-        return;
-    }
+    let mac = env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("macos");
+    if !mac && env::var_os("CARGO_CFG_WINDOWS").is_none() { return; }
     let out = PathBuf::from(env::var_os("CARGO_MANIFEST_DIR").unwrap()).join("assets");
     let options = usvg::Options::default();
     let regular = usvg::Tree::from_data(include_bytes!("assets/M3WE.svg"), &options).unwrap();
     let small = usvg::Tree::from_data(include_bytes!("assets/M3WE-small.svg"), &options).unwrap();
+    if mac {
+        // PNG-backed ICNS representations, including 2x Retina sizes.
+        let mut icns = b"icns\0\0\0\0".to_vec();
+        for (kind, n) in [
+            (b"icp4", 16), (b"ic11", 32), (b"icp5", 32), (b"ic12", 64),
+            (b"ic07", 128), (b"ic13", 256), (b"ic08", 256), (b"ic14", 512),
+            (b"ic09", 512), (b"ic10", 1024),
+        ] {
+            let svg = if kind == b"icp4" || kind == b"ic11" { &small } else { &regular };
+            let scale = n as f32 / svg.size().width();
+            let mut bitmap = tiny_skia::Pixmap::new(n, n).unwrap();
+            resvg::render(svg, tiny_skia::Transform::from_scale(scale, scale), &mut bitmap.as_mut());
+            let png = bitmap.encode_png().unwrap();
+            icns.extend_from_slice(kind);
+            icns.extend_from_slice(&((png.len() + 8) as u32).to_be_bytes());
+            icns.extend_from_slice(&png);
+            if kind == b"ic09" { write_changed(out.join("M3WE.png"), &png); }
+        }
+        let size = (icns.len() as u32).to_be_bytes();
+        icns[4..8].copy_from_slice(&size);
+        write_changed(out.join("M3WE.icns"), &icns);
+        build_mac();
+        tauri_build::build();
+        return;
+    }
     // Keep the title-bar artwork at the same proportions as the full-size mark.
     const SIZES: [u32; 10] = [16, 20, 24, 28, 32, 40, 48, 64, 128, 256];
     let mut ico = vec![0, 0, 1, 0, SIZES.len() as u8, 0];
@@ -71,4 +95,22 @@ fn main() {
     // Keep Tauri's Windows manifest. The file picker and shell dialogs
     // import TaskDialogIndirect from Common Controls v6.
     tauri_build::build();
+}
+
+fn write_changed(path: PathBuf, bytes: &[u8]) {
+    if fs::read(&path).as_deref().ok() != Some(bytes) { fs::write(path, bytes).unwrap(); }
+}
+
+fn build_mac() {
+    println!("cargo:rerun-if-changed=src/macos");
+    let mut build = cc::Build::new();
+    build.flag("-fobjc-arc").flag("-fblocks").flag("-mmacosx-version-min=13.0");
+    for name in ["platform", "media", "metal"] {
+        build.file(format!("src/macos/{name}.m"));
+    }
+    build.compile("m3we_macos");
+    for framework in ["AppKit", "AVFoundation", "AudioToolbox", "CoreMedia", "CoreVideo",
+                      "CoreText", "CoreGraphics", "QuartzCore", "Foundation", "Metal", "ScreenCaptureKit"] {
+        println!("cargo:rustc-link-lib=framework={framework}");
+    }
 }

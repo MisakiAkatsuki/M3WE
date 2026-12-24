@@ -1,3 +1,4 @@
+import {commandKey} from './platform'
 import {useState} from 'react'
 import type {PointerEvent as PE} from 'react'
 import {useMedia,shots} from './Media'
@@ -398,7 +399,7 @@ function PropertyKeys({lane:r,...g}:Geometry&{lane:Lane}){
 export function MediaLane({lane:r,top,height,clips,wheel,...g}:Geometry&{lane:Lane,top:number,height:number,clips:boolean,
   wheel:(x:number,y:number,ctrl:boolean,shift:boolean,mx:number)=>void}){
   return <div className="media-lane" style={{top,height}} data-type={r.type}
-    onWheel={e=>wheel(e.deltaX,e.deltaY,e.ctrlKey||e.altKey,e.shiftKey,e.clientX-e.currentTarget.getBoundingClientRect().left)}>
+    onWheel={e=>wheel(e.deltaX,e.deltaY,commandKey(e)||e.altKey,e.shiftKey,e.clientX-e.currentTarget.getBoundingClientRect().left)}>
     {r.type==='sequence'?<SequenceLane {...g}/>:r.type==='camera'?clips?<Cameras {...g}/>:<CameraKeys {...g}/>:r.field||!clips?<PropertyKeys {...g} lane={r}/>:
       r.layers.map(l=><LayerBlock key={l.id} {...g} l={l} group={r.layers}/>)}
   </div>

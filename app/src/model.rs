@@ -885,8 +885,8 @@ pub(crate) fn pmd_digest(bytes: &[u8]) -> Option<[u8; 32]> {
     }
     #[cfg(not(windows))]
     {
-        let _ = bytes;
-        None
+        use sha2::Digest;
+        Some(sha2::Sha256::digest(bytes).into())
     }
 }
 

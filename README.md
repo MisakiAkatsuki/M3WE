@@ -1,6 +1,6 @@
 # M3WE
 
-M3WE は、モデルにモーションや表情を付け、複数のシーンをつないで映像を書き出す Windows 向けの 3D アニメーション編集ソフトです。
+M3WE は、モデルにモーションや表情を付け、複数のシーンをつないで映像を書き出す Windows・macOS 向けの 3D アニメーション編集ソフトです。
 
 | 使いたい機能 | ソースと手順 |
 |---|---|
@@ -9,6 +9,8 @@ M3WE は、モデルにモーションや表情を付け、複数のシーンを
 | After Effects で PMM を開き、VMD を読み書きする | [MMD Link](plugins/after-effects/mmd-link/README.md) |
 
 ## 本体をビルドする
+
+Apple シリコンの Mac は [macOS 版のビルドと導入](docs/macos.md) を参照してください。以下は Windows の手順です。
 
 Windows x64、Rust の MSVC ツールチェーン、Visual Studio の C++ ビルドツール、Windows SDK、Node.js と npm が必要です。起動には WebView2 と対応する GPU ドライバーを使います。
 

@@ -1,6 +1,6 @@
 [package]
 name = "m3we"
-version = "0.2.0"
+version = "26.1225.1"
 license = "MIT"
 edition = "2024"
 publish = false
@@ -21,7 +21,7 @@ required-features = ["mmd-io"]
 mmd-io = []
 
 [dependencies]
-tauri = {version="2.9.5",features=["custom-protocol"]}
+tauri = {version="2.9.5",features=["custom-protocol","macos-private-api"]}
 rfd = {version="0.16.0", default-features=false}
 flate2 = "1"
 anyhow = "1"
@@ -33,9 +33,23 @@ glam = {version="0.30", features=["serde"]}
 raw-window-handle="0.6.2"
 rayon = "=1.12.0"
 futures-channel="0.3"
-wgpu = { version="=24.0.5", default-features=false, features=["dx12","wgsl"] }
+wgpu = { version="=24.0.5", default-features=false, features=["wgsl"] }
 bytemuck = {version="1",features=["derive"]}
 image = {version="0.25", default-features=false,features=["png","jpeg","bmp","tga","gif","tiff","exr"]}
+base64="0.23.1"
+pollster="0.4"
+exr = {version="1.74",default-features=false}
+
+[target.'cfg(target_os = "macos")'.dependencies]
+wgpu = { version="=24.0.5", default-features=false, features=["metal"] }
+metal = "0.31"
+foreign-types = "0.5"
+uuid = { version="1", features=["v4"] }
+sha2 = "0.11"
+libc = "0.2"
+
+[target.'cfg(windows)'.dependencies]
+wgpu = { version="=24.0.5", default-features=false, features=["dx12"] }
 windows = {version="=0.62.2",features=[
  "Win32_Graphics_Gdi","Win32_Graphics_Dxgi","Win32_Graphics_Dxgi_Common","Win32_Storage_Xps",
  "Win32_UI_WindowsAndMessaging","Win32_Globalization",
@@ -43,11 +57,6 @@ windows = {version="=0.62.2",features=[
  "Win32_UI_Shell","Win32_UI_Shell_Common","Win32_Media_MediaFoundation","Win32_System_Com","Win32_Media_Audio","Win32_System_Com_StructuredStorage","Win32_System_Variant",
  "Win32_Foundation","Win32_Storage_FileSystem","Win32_Security","Win32_Security_Authorization","Win32_Security_Cryptography","Win32_System_Pipes","Win32_System_IO","Win32_System_Threading"
 ]}
-base64="0.23.1"
-pollster="0.4"
-exr = {version="1.74",default-features=false}
-
-[target.'cfg(windows)'.dependencies]
 # Match the native handle types used by wgpu-hal 24 on Windows.
 ash = { version = "=0.38.0", default-features = false, features = ["std"] }
 dxwin = { package="windows", version="=0.58.0", features=["Win32_Foundation","Win32_Graphics_Direct3D12","Win32_Graphics_Direct3D","Win32_Graphics_Dxgi_Common","Win32_Security"] }

@@ -44,10 +44,10 @@ fn reduce(input: Vertex) -> @location(0) vec4<f32> {
 
 fn contrast(d:vec3f)->f32 { return max(max(d.r,d.g),d.b); }
 
-fn exchange(at:vec2i, to:vec2i, i:i32, own:vec4f, other:vec4f)->vec3f {
+fn exchange(at:vec2i, to:vec2i, i:i32, own:vec4f, other:vec4f, mask:bool)->vec3f {
     let adjacent=textureLoad(colors,to,3-i);
     let delta=adjacent.rgb-own.rgb;
-    if min(own.a,adjacent.a)<1. || contrast(abs(delta))<.01 {return vec3f(0.);}
+    if (!mask && min(own.a,adjacent.a)<1.) || contrast(abs(delta))<.01 {return vec3f(0.);}
     let across=textureLoad(colors,to,i);
     let detail=contrast(max(abs(own.rgb-other.rgb),abs(adjacent.rgb-across.rgb)));
     if detail<0.03 {return vec3f(0.);}
@@ -69,11 +69,14 @@ fn fine_edges(input:Vertex)->@location(0) vec4f {
     let b=textureLoad(colors,at,1);
     let c=textureLoad(colors,at,2);
     let d=textureLoad(colors,at,3);
+    // An opaque work view may store a selection mask in alpha. Use the
+    // same opaque edge decisions as the camera without overwriting the mask.
     let sum=a+b+c+d;
+    let mask=input.options!=0u;
     var shift=vec3f(0.);
-    if at.y>0    {shift+=exchange(at,at-vec2i(0,1),0,a,d);}
-    if at.x<hi.x {shift+=exchange(at,at+vec2i(1,0),1,b,c);}
-    if at.x>0    {shift+=exchange(at,at-vec2i(1,0),2,c,b);}
-    if at.y<hi.y {shift+=exchange(at,at+vec2i(0,1),3,d,a);}
+    if at.y>0    {shift+=exchange(at,at-vec2i(0,1),0,a,d,mask);}
+    if at.x<hi.x {shift+=exchange(at,at+vec2i(1,0),1,b,c,mask);}
+    if at.x>0    {shift+=exchange(at,at-vec2i(1,0),2,c,b,mask);}
+    if at.y<hi.y {shift+=exchange(at,at+vec2i(0,1),3,d,a,mask);}
     return vec4f((sum.rgb+shift)*.25,sum.a*.25);
 }

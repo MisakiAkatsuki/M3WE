@@ -959,6 +959,13 @@ fn asset_path(path: &Path, formats: &[&str], root: Option<&Path>) -> Result<Stri
         value.as_bytes().get(1) == Some(&b':') && value.as_bytes()[0].is_ascii_alphabetic(),
         "ローカルドライブの素材を選択してください"
     );
+    // A Mac volume has no Windows drive letter. Keep links below the
+    // destination in MMD notation, including when the Mac home isn't CP932.
+    #[cfg(target_os = "macos")]
+    let portable = root.and_then(|dir| full.strip_prefix(dir).ok())
+        .and_then(Path::to_str).map(|s| s.replace('/', "\\"));
+    #[cfg(target_os = "macos")]
+    let value = portable.as_deref().unwrap_or(value);
     if let Some(root) = root {
         // Do this before publishing any bytes. A portable copy with the same
         // name can otherwise silently replace the user's selected asset.

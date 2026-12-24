@@ -4506,7 +4506,8 @@ impl Renderer {
         }
         if let Some(msaa) = fine_edges {
             resolve::fine_edges(&self.device, encoder, &self.pipeline_source.edge_resolve,
-                                msaa, &output.resolved_view);
+                                msaa, &output.resolved_view,
+                                !self.style.transparent && matches!(stage, StagePass::Main { coverage: true, .. }));
         }
     }
 }

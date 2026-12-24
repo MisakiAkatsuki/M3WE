@@ -6,6 +6,7 @@
 
 mod app;
 mod assembly;
+mod asset_path;
 mod camera_follow;
 mod clips;
 mod compositing;
@@ -13,6 +14,7 @@ mod corrections;
 mod edit;
 mod export;
 mod express;
+#[cfg_attr(target_os = "macos", path = "macos/clipboard.rs")]
 mod frame_clipboard;
 mod frame_png;
 mod graph;

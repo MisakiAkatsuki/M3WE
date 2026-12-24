@@ -1,3 +1,4 @@
+import {platformLabel} from './platform'
 import {clock,send,t,equal,navigate,clamp} from './store'
 import type {Workspace} from './store'
 import {openTime,timeOp} from './TimeTools'
@@ -110,5 +111,5 @@ export function chord(e:KeyboardEvent){
   return (e.ctrlKey||e.metaKey?'Ctrl+':'')+(e.shiftKey?'Shift+':'')+(e.altKey?'Alt+':'')+k
 }
 export function shortcutName(key:string){
-  return key.replace(/Arrow(Left|Right|Up|Down)/g,(_,k:string)=>({Left:'←',Right:'→',Up:'↑',Down:'↓'}[k]??k))
+  return platformLabel(key).replace(/Arrow(Left|Right|Up|Down)/g,(_,k:string)=>({Left:'←',Right:'→',Up:'↑',Down:'↓'}[k]??k))
 }

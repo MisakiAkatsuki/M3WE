@@ -1,3 +1,4 @@
+import {commandKey} from './platform'
 import {navigation} from './store'
 import {useState,useMemo,useEffect,useRef} from 'react'
 import {Grip} from './Dock'
@@ -57,10 +58,10 @@ export function Scene({s}:{s:Workspace}){
     return <button key={n} className={'scene-row '+row.kind} aria-current={active}
       data-included={bone&&s.handles.picked.includes(bone)||undefined}
       title={row.name} onClick={e=>{
-        if(bone&&!s.dialogue&&(e.shiftKey||e.ctrlKey)){
+        if(bone&&!s.dialogue&&(e.shiftKey||commandKey(e))){
           const list=rows.filter(row=>row.kind==='bone'),a=list.findIndex(r=>equal(r.target,s.target)),b=list.indexOf(row)
           const names=e.shiftKey&&a>=0&&b>=0?list.slice(Math.min(a,b),Math.max(a,b)+1).flatMap(r=>typeof r.target==='object'&&'Bone' in r.target?[r.target.Bone[1]]:[]):[bone]
-          void pose('pick',{actor:s.actor,names,extend:e.shiftKey,toggle:e.ctrlKey})
+          void pose('pick',{actor:s.actor,names,extend:e.shiftKey,toggle:commandKey(e)})
         }else void send('choose',{target:row.target})
       }}>
       <Icon name={row.kind} size={15}/><span className="text">{row.name}</span>

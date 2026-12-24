@@ -61,9 +61,7 @@ impl Prefs {
         prefs
     }
     pub(super) fn path()->Result<PathBuf>{
-        let dir=PathBuf::from(std::env::var_os("LOCALAPPDATA").context("設定先が見つかりません")?).join("studio.m3we.editor");
-        ensure!(dir.is_absolute(),"設定先が不正です");
-        Ok(dir.join("desk.json"))
+        Ok(crate::locations::profile()?.join("desk.json"))
     }
     pub fn save(&self)->Result<()>{
         let path=Self::path()?;

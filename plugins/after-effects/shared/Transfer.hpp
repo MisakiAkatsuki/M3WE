@@ -2,9 +2,11 @@
 #include "AEHost.hpp"
 #include "RenderWorkers.hpp"
 #include "AE_EffectGPUSuites.h"
+#ifndef __APPLE__
 #include <cuda.h>
 #include <memory>
 #include "TransferBinary.h"
+#endif
 
 namespace link3 {
 template<class S> class RenderSuite {
@@ -21,6 +23,10 @@ public:
     const S *operator->()const{return static_cast<const S*>(ptr);}
 };
 
+#ifdef __APPLE__
+} // namespace link3
+#include "../macos/Transfer.hpp"
+#else
 // An AE-managed CUDA device owns its own module. No dependency on a local
 // Toolkit, cudart or a particular driver at plug-in load time.
 class TransferDevice {
@@ -254,3 +260,4 @@ public:
     }
 };
 } // namespace link3
+#endif

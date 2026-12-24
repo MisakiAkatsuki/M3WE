@@ -1,3 +1,4 @@
+import {isMac} from './platform'
 import {DisplayOptions} from './Projector'
 import {Panel} from './Panel'
 import {Btn,Menu,Switch,NumberBox} from './widgets'
@@ -37,7 +38,7 @@ export function Quality({s}:{s:Workspace}){
   const lock=q.busy||!p.ready||!q.support
   const dxr=q.dxr,shadow=s.shadows==='dxr',shades=shadowTypes()
   const rays=(changes:Partial<Dxr>)=>update('dxr',{style:{...dxr,...changes}})
-  const devices:[Api,string][]=[['auto',t('自動','Auto')],['dx12','DirectX 12'],['vulkan','Vulkan'],['software','CPU']]
+  const devices:[Api,string][]=isMac?[['auto','Metal']]:[['auto',t('自動','Auto')],['dx12','DirectX 12'],['vulkan','Vulkan'],['software','CPU']]
   const filters:[Filter,string,string][]=[
     ['BaseLevel',t('なし','None'),t('原寸の画像を使います','Use original texture size')],
     ['Trilinear',t('標準','Trilinear'),t('遠くにある模様のちらつきを抑えます','Interpolate between texture levels to reduce shimmer')],
@@ -128,6 +129,7 @@ export function Quality({s}:{s:Workspace}){
         {dxr.target==='floor'&&<p>{t('ステージの上向きの面に映り込みます。','Reflections appear on upward-facing stage surfaces.')}</p>}
       </>}
       <p>{!q.support||q.busy?t('描画方式を確認中…','Checking renderer…'):q.dxrAvailable?t('作品に保存され、プレビューと書き出しに反映されます。','Saved in the project. Used for preview and export.'):
+        isMac?t('この設定は Windows の DXR 用です。Mac では通常の影を使います。','These settings are for Windows DXR. Metal uses standard shadows.'):
         shadow||dxr.reflections?t('プレビューでは通常の描画に切り替えています。DXR 1.1 対応のGPUで DirectX 12 を選択してください。','Preview is using rasterization. Choose DirectX 12 on a DXR 1.1 GPU.'):
         t('プレビューには DirectX 12 と DXR 1.1 対応のGPUが必要です。','Preview requires DirectX 12 and a DXR 1.1 GPU.')}</p>
     </section>

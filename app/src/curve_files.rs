@@ -78,8 +78,7 @@ impl Serialize for Saved {
 }
 
 fn location() -> Result<PathBuf> {
-    let root = std::env::var_os("LOCALAPPDATA").context("LOCALAPPDATA がありません")?;
-    Ok(PathBuf::from(root).join("studio.m3we.editor").join("curves.json"))
+    Ok(crate::locations::profile()?.join("curves.json"))
 }
 
 fn validate(entries: &[Entry]) -> Result<()> {

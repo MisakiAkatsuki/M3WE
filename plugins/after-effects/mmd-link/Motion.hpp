@@ -146,6 +146,24 @@ inline Reply capture(AEGP_SuiteHandler& s,const string& command){
 }
 inline void writeNew(const wstring& output,const Reply& result) {
     check(suffix(output,L".vmd") && !result.data.empty(),"拡張子 .vmd で保存してください");
+#ifdef __APPLE__
+    check(absolutePath(output),"VMD の保存先が無効です");
+    const string path=encode(output);
+    auto tmp=path.substr(0,path.find_last_of('/')+1)+".MMDLink-XXXXXX";
+    FileDescriptor file(mkstemp(tmp.data()));
+    check(file.fd>=0,"VMD の保存先に書き込めません");
+    size_t pos=0;
+    while(pos<result.data.size()){
+        auto n=::write(file.fd,result.data.data()+pos,result.data.size()-pos);
+        if(n<0 && errno==EINTR)continue;
+        if(n<=0)break;
+        pos+=size_t(n);
+    }
+    if(pos!=result.data.size() || fsync(file.fd) || renamex_np(tmp.c_str(),path.c_str(),RENAME_EXCL)){
+        unlink(tmp.c_str());
+        throw std::runtime_error("VMD を保存できません。空き容量と新しいファイル名を確認してください");
+    }
+#else
     Handle file;
     file.value=CreateFileW(output.c_str(),GENERIC_WRITE|DELETE,0,nullptr,CREATE_NEW,FILE_ATTRIBUTE_NORMAL,nullptr);
     check(file.value!=INVALID_HANDLE_VALUE,"保存できません。書き込み可能な場所で、新しいファイル名を指定してください");
@@ -156,6 +174,7 @@ inline void writeNew(const wstring& output,const Reply& result) {
         SetFileInformationByHandle(file.value,FileDispositionInfo,&incomplete,sizeof incomplete);
         throw std::runtime_error("VMD を最後まで書き込めませんでした。保存先の空き容量を確認してください");
     }
+#endif
 }
 inline void save(AEGP_SuiteHandler& s,AEGP_PluginID id){
     string options=jsx(s,id,string(vmdexportScript)+"();");

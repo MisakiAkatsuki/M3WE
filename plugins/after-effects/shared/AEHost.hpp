@@ -25,6 +25,16 @@ template<class Ch> std::basic_string<Ch> take(AEGP_SuiteHandler& suites, AEGP_Me
     host(err);
     return str;
 }
+inline wstring takeText(AEGP_SuiteHandler& suites, AEGP_MemHandle m) {
+#ifdef __APPLE__
+    auto text=take<A_UTF16Char>(suites,m);
+    if(text.empty())return {};
+    return wide([[NSString alloc] initWithCharacters:reinterpret_cast<const unichar*>(text.data())
+                                             length:text.size()]);
+#else
+    return take<wchar_t>(suites,m);
+#endif
+}
 // AE may provide only a tile of the target. Always keep the worker's full
 // frame projection, including at half/quarter resolution and for ROI renders.
 inline void pixels(const Reply &reply,PF_EffectWorld *world,int depth=0,A_long left=0,A_long top=0) {
@@ -74,18 +84,18 @@ inline Asset asset(AEGP_SuiteHandler& s,AEGP_ItemH item) {
         A_long files=0;
         if(!s.FootageSuite5()->AEGP_GetFootageNumFiles(media,&files,nullptr) && files>0 &&
            !s.FootageSuite5()->AEGP_GetFootagePath(media,0,AEGP_FOOTAGE_MAIN_FILE_INDEX,&h) && h)
-            return take<wchar_t>(s,h);
+            return takeText(s,h);
         return {};
     }
     // Generated solids carry their link in the source item, so every duplicate
     // has the same durable reference even after reopening an AEP.
     h=nullptr;
     if(!s.ItemSuite9()->AEGP_GetItemComment(item,&h) && h) {
-        wstring t=take<wchar_t>(s,h);
+        wstring t=takeText(s,h);
         if(!t.starts_with(prefix))return {};
         auto end=t.find_first_of(L"\r\n");
         auto path=t.substr(0,end).substr(prefix.size());
-        if(!extension(path)||path.size()<4||path[1]!=L':'||(path[2]!=L'\\'&&path[2]!=L'/'))return {};
+        if(!extension(path) || !absolutePath(path))return {};
         Asset a(path);
         // The item comment is plain data from an AEP. Re-encode each field
         // rather than splicing user-controlled JSON or JS into a command.
@@ -99,7 +109,7 @@ inline Asset asset(AEGP_SuiteHandler& s,AEGP_ItemH item) {
             check(q!=wstring::npos,"PMM のモーション情報が不正です");
             auto file=row.substr(q+1);
             auto actor=std::stoul(row.substr(4,p-4)),start=std::stoul(row.substr(p+1,q-p-1));
-            check(suffix(file,L".vmd")&&actor>0&&actor<=1000000&&start<=1000000&&a.motions.size()<128,
+            check(absolutePath(file)&&suffix(file,L".vmd")&&actor>0&&actor<=1000000&&start<=1000000&&a.motions.size()<128,
                   "PMM のモーション情報が不正です");
             a.fields+=a.motions.empty()?",\"motions\":[":",";
             a.fields+="{\"actor\":"+number(actor)+",\"start\":"+number(start)+",\"path\":"+quote(encode(file))+"}";
@@ -148,7 +158,13 @@ inline string jsData(string s) {
     }
     return s;
 }
-inline string local(std::string_view s) { return encode(unicode(s),CP_ACP); }
+inline string local(std::string_view s) {
+#ifdef __APPLE__
+    return string(s);
+#else
+    return encode(unicode(s),CP_ACP);
+#endif
+}
 inline string jsx(AEGP_SuiteHandler& s,AEGP_PluginID id,const string& script) {
     AEGP_MemHandle result=nullptr,failure=nullptr;
     A_Err rc=s.UtilitySuite6()->AEGP_ExecuteScript(id,script.c_str(),FALSE,&result,&failure);
@@ -179,7 +195,15 @@ inline wstring chooseFile(AEGP_SuiteHandler& s,AEGP_PluginID id,
     const string method=save?"saveDialog":"openDialog";
     const string prompt=save?"app.isoLanguage.indexOf('ja')===0?'名前を付けて保存':'Save As'":
                             "app.isoLanguage.indexOf('ja')===0?'開く':'Open'";
-    return decodePath(jsx(s,id,"(function(){var f=File."+method+"("+prompt+","+quote(filter)+
+#ifdef __APPLE__
+    // ExtendScript expects a filter callback on macOS and a mask on Windows.
+    const auto ext=std::string_view(filter).substr(std::string_view(filter).rfind('.'));
+    const string mask=save ? "" : ",function(f){return f instanceof Folder || "+
+        string("f.name.toLowerCase().slice(-")+number(ext.size())+")==="+quote(ext)+";}";
+#else
+    const string mask=","+quote(filter);
+#endif
+    return decodePath(jsx(s,id,"(function(){var f=File."+method+"("+prompt+mask+
         ");return f?encodeURIComponent(f.fsName):'';})();"));
 }
 }

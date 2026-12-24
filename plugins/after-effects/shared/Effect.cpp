@@ -7,6 +7,14 @@
 namespace {
 using namespace link3;
 AEGP_PluginID plugin{};
+template<size_t N> void copyLabel(char (&out)[N],std::string_view text) {
+    size_t n=std::min(N-1,text.size());
+#ifdef __APPLE__
+    while(n && n<text.size() && (static_cast<unsigned char>(text[n])&0xc0)==0x80)--n;
+#endif
+    if(n)memcpy(out,text.data(),n);
+    out[n]=0;
+}
 // Linked solids have no changing source pixels. The renderer still evaluates
 // the project's animation at every requested source time.
 constexpr auto apiFlags=PF_OutFlag_DEEP_COLOR_AWARE|PF_OutFlag_NON_PARAM_VARY|PF_OutFlag_SEND_UPDATE_PARAMS_UI;
@@ -151,7 +159,7 @@ void updateUI(PF_InData *in,PF_ParamDef *p[]) {
         auto def=*p[index];
         if(enabled)def.ui_flags&=~PF_PUI_DISABLED;
         else def.ui_flags|=PF_PUI_DISABLED;
-        if(!label.empty())strncpy_s(def.PF_DEF_NAME,label.c_str(),_TRUNCATE);
+        if(!label.empty())copyLabel(def.PF_DEF_NAME,label);
         if(def.ui_flags!=p[index]->ui_flags || std::strcmp(def.PF_DEF_NAME,p[index]->PF_DEF_NAME))
             host(ui->PF_UpdateParamUI(in->effect_ref,index,&def));
     };
@@ -276,7 +284,7 @@ PF_Err smartRender(PF_InData *in,PF_SmartRenderExtra *extra,bool gpu) {
     if(!frame)return PF_Err_BAD_CALLBACK_PARAM;
     const auto *job=&frame->job;
     const auto *device=gpu?static_cast<const TransferDevice*>(args->gpu_data):nullptr;
-    if(gpu && (!device || args->what_gpu!=PF_GPU_Framework_CUDA))return PF_Err_BAD_CALLBACK_PARAM;
+    if(gpu && (!device || args->what_gpu!=renderFramework))return PF_Err_BAD_CALLBACK_PARAM;
     const auto ref=in->effect_ref;
     const auto cb=extra->cb;
     const int depth=args->bitdepth;
@@ -316,7 +324,7 @@ PF_Err smartRender(PF_InData *in,PF_SmartRenderExtra *extra,bool gpu) {
             if(auto e=PF_ABORT(in))return e;
             check(bool(reply.shared),"共有画像がありません");
             device->transfer(in,args->device_index,dest,job->width,x,y,nullptr,bytes,true,depth,reply.shared.get());
-            trace("cuda",-1,job->time,depth);
+            trace(gpuLabel,-1,job->time,depth);
             return inputLayer.finish();
         }catch(const std::runtime_error&){
             // An older helper, a different adapter or an unsupported handle
@@ -344,14 +352,16 @@ PF_Err smartRender(PF_InData *in,PF_SmartRenderExtra *extra,bool gpu) {
     } else {
         pixels(reply,dest,depth,x,y);
     }
-    trace(gpu?"cuda":"cpu",-1,job->time,depth);
+    trace(gpu?gpuLabel:"cpu",-1,job->time,depth);
     return PF_Err_NONE;
 }
 
+#ifndef __APPLE__
 struct Menu {
     HMENU value=CreatePopupMenu();
     ~Menu(){if(value) DestroyMenu(value);}
 };
+#endif
 int choose(Context &ctx,const string& data,int current,Param param) {
     std::istringstream lines(data);
     std::vector<std::pair<int,wstring>> entries;
@@ -366,6 +376,31 @@ int choose(Context &ctx,const string& data,int current,Param param) {
         entries.emplace_back(id,unicode(line.substr(0,sep)+"   "+name));
     }
     check(!entries.empty(),"選択できる項目がありません");
+#ifdef __APPLE__
+    check(NSThread.isMainThread,"メニューはメインスレッドで開いてください");
+    NSMenu *menu=[[NSMenu alloc] initWithTitle:@""];
+    NSMenu *page=menu;
+    // Store the chosen sender for the duration of this synchronous menu.
+    // No Objective-C class or callback survives an effect unload.
+    NSMenuItem *choice=[NSMenuItem new];
+    for(size_t i=0;i<entries.size();i++){
+        if(entries.size()>32 && i%30==0){
+            auto from=entries[i].first,to=entries[std::min(i+29,entries.size()-1)].first;
+            NSString *title=[NSString stringWithFormat:@"%d – %d",from,to];
+            NSMenuItem *group=[menu addItemWithTitle:title action:nil keyEquivalent:@""];
+            group.submenu=page=[[NSMenu alloc] initWithTitle:title];
+        }
+        auto& [idNumber,name]=entries[i];
+        NSMenuItem *item=[page addItemWithTitle:nativeString(name)
+            action:@selector(setRepresentedObject:) keyEquivalent:@""];
+        item.target=choice;
+        item.tag=idNumber;
+        item.state=idNumber==current?NSControlStateValueOn:NSControlStateValueOff;
+    }
+    [menu popUpMenuPositioningItem:nil atLocation:NSEvent.mouseLocation inView:nil];
+    NSMenuItem *selected=choice.representedObject;
+    return selected?int(selected.tag):-1;
+#else
     Menu menu;
     HMENU page=menu.value;
     for(size_t i=0;i<entries.size();i++){
@@ -382,6 +417,7 @@ int choose(Context &ctx,const string& data,int current,Param param) {
     HWND window=nullptr; host(ctx.suites.UtilitySuite6()->AEGP_GetMainHWND(&window));
     auto result=TrackPopupMenuEx(menu.value,TPM_RETURNCMD|TPM_NONOTIFY|TPM_RIGHTBUTTON,pt.x,pt.y,window,nullptr);
     return result>0?entries.at(result-1).first:-1;
+#endif
 }
 
 void extract(SPBasicSuite* basic,Context &ctx,PF_ParamDef *p[]) {
@@ -434,14 +470,14 @@ void change(PF_InData *in,PF_OutData *out,PF_ParamDef *p[],int id) {
     if(param==Scene||param==Actor)set(Bone,1);
 }
 }
-extern "C" __declspec(dllexport) PF_Err PluginDataEntryFunction2(PF_PluginDataPtr inPtr,
+extern "C" DllExport PF_Err PluginDataEntryFunction2(PF_PluginDataPtr inPtr,
     PF_PluginDataCB2 inPluginDataCallBackPtr,SPBasicSuite*,const char*,const char*) {
     PF_Err result=PF_Err_INVALID_CALLBACK;
     PF_REGISTER_EFFECT_EXT2(inPtr,inPluginDataCallBackPtr,link3::effectName,link3::matchName,"SUNRISE MOON",
         AE_RESERVED_INFO,"EffectMain","https://sunrisemoon.net/");
     return result;
 }
-extern "C" __declspec(dllexport) PF_Err EffectMain(PF_Cmd cmd,PF_InData *in,PF_OutData *out,
+extern "C" DllExport PF_Err EffectMain(PF_Cmd cmd,PF_InData *in,PF_OutData *out,
      PF_ParamDef *params[],PF_LayerDef *dest,void *extra){
     try {
         switch(cmd){
@@ -469,8 +505,8 @@ extern "C" __declspec(dllexport) PF_Err EffectMain(PF_Cmd cmd,PF_InData *in,PF_O
         return PF_Err_NONE;
     } catch(const std::bad_alloc&){return PF_Err_OUT_OF_MEMORY;}
     catch(const std::exception& e){
-        try{strncpy_s(out->return_msg,local(e.what()).c_str(),_TRUNCATE);}
-        catch(...){strcpy_s(out->return_msg,"Unable to render the linked project.");}
+        try{copyLabel(out->return_msg,local(e.what()));}
+        catch(...){copyLabel(out->return_msg,"Unable to render the linked project.");}
         out->out_flags|=PF_OutFlag_DISPLAY_ERROR_MESSAGE;
         return PF_Err_INTERNAL_STRUCT_DAMAGED;
     }catch(...){return PF_Err_INTERNAL_STRUCT_DAMAGED;}

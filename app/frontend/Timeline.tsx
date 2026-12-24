@@ -1,3 +1,4 @@
+import {commandKey} from './platform'
 import {composing} from './typing'
 import {useEffect,useMemo,useLayoutEffect,useState,useRef} from 'react'
 import {adjustItems} from './Adjust'
@@ -446,7 +447,7 @@ export function Timeline({s,mode,change}:{s:Workspace,mode:Mode,change:(m:Mode)=
   }
   function pos(e:PE){
     const box=e.currentTarget.getBoundingClientRect(),mx=e.clientX-box.left,y=e.clientY-box.top
-    return {mx,y,f:e.ctrlKey&&(y<ruler||motion?.type==='key'||motion?.type==='stretch'||motion?.type==='range')?nearby(mx)??frame(mx):frame(mx),row:Math.floor((y-ruler-hints)/rowHeight)}
+    return {mx,y,f:commandKey(e)&&(y<ruler||motion?.type==='key'||motion?.type==='stretch'||motion?.type==='range')?nearby(mx)??frame(mx):frame(mx),row:Math.floor((y-ruler-hints)/rowHeight)}
   }
   function down(e:PE<HTMLCanvasElement>){
     if(e.button===2||motion||seeking.current)return
@@ -504,13 +505,13 @@ export function Timeline({s,mode,change}:{s:Workspace,mode:Mode,change:(m:Mode)=
         type='key'
         const set=new Set(onGraph?s.selection:track.selected)
         const was=set.has(hit)
-        if(e.ctrlKey&&was)set.delete(hit)
-        else{if(!e.ctrlKey&&!e.shiftKey&&!was)set.clear();set.add(hit)}
+        if(commandKey(e)&&was)set.delete(hit)
+        else{if(!commandKey(e)&&!e.shiftKey&&!was)set.clear();set.add(hit)}
         keys=[...set]
-        if(!onGraph&&(e.ctrlKey||e.shiftKey&&!was)){
-          selection=send('pick',{items:[{target:track.target,frames:[hit],base:togglePart(track),remove:e.ctrlKey&&was}],add:true})
-        }else if(!was||e.ctrlKey||onGraph||track.part==='summary'||track.axis!=null){
-          const local=!onGraph&&!inList&&!was&&!e.ctrlKey&&!e.shiftKey&&track.kind!=='event'&&
+        if(!onGraph&&(commandKey(e)||e.shiftKey&&!was)){
+          selection=send('pick',{items:[{target:track.target,frames:[hit],base:togglePart(track),remove:commandKey(e)&&was}],add:true})
+        }else if(!was||commandKey(e)||onGraph||track.part==='summary'||track.axis!=null){
+          const local=!onGraph&&!inList&&!was&&!commandKey(e)&&!e.shiftKey&&track.kind!=='event'&&
             track.axis==null&&!track.bands.length
           // Show the press immediately on a known graph layer. The reply
           // remains authoritative for source changes and merged selections.
@@ -520,12 +521,12 @@ export function Timeline({s,mode,change}:{s:Workspace,mode:Mode,change:(m:Mode)=
           selection=send('choose',{target:track.target,axis:point?.axis??track.axis,base:onGraph?point?.base:togglePart(track),frames:keys})
           if(preview)void selection.finally(()=>setPress(current=>current===preview?null:current))
         }
-        if(e.ctrlKey&&was)return
+        if(commandKey(e)&&was)return
       }
     }else return
     e.currentTarget.setPointerCapture(e.pointerId)
     const origin=type==='start'?range[0]:type==='end'?range[1]:type==='range'?frame(mx):mark??f
-    setMotion({type,grip,selection,pointer:e.pointerId,mx,mapValue:onGraph?plotted.current?.value:undefined,subtract:e.ctrlKey&&e.shiftKey,from:origin,to:origin,row,y,y2:y,keys,track,ctrl:e.ctrlKey||e.shiftKey,handle,point:grip?undefined:point,graph:onGraph})
+    setMotion({type,grip,selection,pointer:e.pointerId,mx,mapValue:onGraph?plotted.current?.value:undefined,subtract:commandKey(e)&&e.shiftKey,from:origin,to:origin,row,y,y2:y,keys,track,ctrl:commandKey(e)||e.shiftKey,handle,point:grip?undefined:point,graph:onGraph})
   }
   function move(e:PE<HTMLCanvasElement>){
     const {mx,f,y}=pos(e)
@@ -572,13 +573,13 @@ export function Timeline({s,mode,change}:{s:Workspace,mode:Mode,change:(m:Mode)=
       // Clicking the side of a grip must never change the frame.
       const delta=Math.round((mx-m.mx)/Math.max(.0001,dx))
       const to=m.from+delta
-      return {...m,to:e.ctrlKey&&delta?nearby(x(to))??to:to}
+      return {...m,to:commandKey(e)&&delta?nearby(x(to))??to:to}
     }
     let ghost:Ghost|undefined
     if(m.grip&&m.mapValue){
       const edge=m.grip
       let delta=f-m.from
-      if(e.ctrlKey&&horizontal(edge.edge)){
+      if(commandKey(e)&&horizontal(edge.edge)){
         const origin=edge.edge==='left'?edge.first:edge.last
         const destination=origin+frame(mx)-m.from
         delta=(nearby(x(destination))??destination)-origin
@@ -797,7 +798,7 @@ export function Timeline({s,mode,change}:{s:Workspace,mode:Mode,change:(m:Mode)=
         </div>
         <div className="keys" ref={host}>
           <canvas ref={canvas} onPointerLeave={e=>{delete e.currentTarget.dataset.area}} onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={cancelMotion} onLostPointerCapture={cancelMotion}
-            onWheel={e=>wheel(e.deltaX,e.deltaY,e.ctrlKey||e.altKey,e.shiftKey,e.clientX-e.currentTarget.getBoundingClientRect().left)}/>
+            onWheel={e=>wheel(e.deltaX,e.deltaY,commandKey(e)||e.altKey,e.shiftKey,e.clientX-e.currentTarget.getBoundingClientRect().left)}/>
           <div className="work-area" data-drag={adjusting?.type} aria-hidden style={{top:ruler-workHeight,height:workHeight}}>
             <span style={{left:bar.fillStart,width:bar.fillEnd-bar.fillStart}}/>
             {bar.showFirst&&<i className="in-grip" style={{left:bar.first,width:gripWidth}}/>}

@@ -119,10 +119,19 @@ mod native {
         }
     }
 }
-#[cfg(windows)]
+#[cfg(target_os = "macos")]
+#[path = "macos/title.rs"]
+mod native;
+#[cfg(any(windows, target_os = "macos"))]
 pub(crate) use native::fonts;
-#[cfg(not(windows))]
+#[cfg(not(any(windows,target_os = "macos")))]
 pub(crate) fn fonts()->Vec<String>{vec![]}
+
+#[cfg(target_os = "macos")]
+pub(crate) fn caption(body: &str, size: u32) -> Result<Mask> {
+    rasterize(&Layout { body: body.into(), font: String::new(), bold:false, size,
+        spacing:0, leading:0, align:Align::Left, stroke:0, shadow:false })
+}
 
 // Two linear distance sweeps keep a thick outline independent of its radius.
 fn outline(fill:&[u8],w:usize,stroke:f32)->Vec<u8>{
@@ -150,7 +159,7 @@ fn outline(fill:&[u8],w:usize,stroke:f32)->Vec<u8>{
     d.into_iter().map(|x|((stroke+1.-x)*255.).round() as u8).collect()
 }
 
-#[cfg(windows)]
+#[cfg(any(windows,target_os = "macos"))]
 pub(crate) fn rasterize(l:&Layout)->Result<Mask>{
     let mut mask=native::coverage(l,2.)?;
     let w=mask.width as usize;
@@ -170,7 +179,7 @@ pub(crate) fn rasterize(l:&Layout)->Result<Mask>{
     mask.pixels=rgba;
     Ok(mask)
 }
-#[cfg(not(windows))]
+#[cfg(not(any(windows,target_os = "macos")))]
 pub(crate) fn rasterize(_: &Layout)->Result<Mask>{
     anyhow::bail!("この環境ではテキスト描画を利用できません")
 }

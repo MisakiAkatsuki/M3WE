@@ -2024,7 +2024,7 @@ checksum = "5d15f86d12da44cd8d4ec3c73984537eb7f4cadcb9776a575a0a8a05ca11005c"
 
 [[package]]
 name = "m3we"
-version = "0.2.0"
+version = "26.1225.1"
 dependencies = [
  "anyhow",
  "ash",
@@ -2034,10 +2034,13 @@ dependencies = [
  "encoding_rs",
  "exr",
  "flate2",
+ "foreign-types",
  "futures-channel",
  "glam",
  "icu_normalizer",
  "image",
+ "libc",
+ "metal",
  "pollster",
  "raw-window-handle",
  "rayon",
@@ -2045,8 +2048,10 @@ dependencies = [
  "rfd",
  "serde",
  "serde_json",
+ "sha2",
  "tauri",
  "tauri-build",
+ "uuid",
  "wgpu",
  "windows 0.58.0",
  "windows 0.62.2",
@@ -4478,6 +4483,7 @@ dependencies = [
  "ash",
  "bit-set 0.8.0",
  "bitflags 2.13.2",
+ "block",
  "bytemuck",
  "cfg_aliases",
  "core-graphics-types 0.1.3",

@@ -9,16 +9,20 @@ use std::{
     },
     time::{Duration, Instant},
 };
+#[cfg(windows)]
 use windows::{Win32::Media::Audio::*, core::PSTR};
 
+#[cfg(windows)]
 const HEADER: u32 = std::mem::size_of::<WAVEHDR>() as u32;
 
 // Keep a fixed amount of PCM queued regardless of the clip's length.
+#[cfg(windows)]
 struct Packet {
     header: Box<WAVEHDR>,
     _samples: Vec<i16>,
 }
 
+#[cfg(windows)]
 struct Stream {
     handle: HWAVEOUT,
     queue: std::collections::VecDeque<Packet>,
@@ -93,6 +97,7 @@ fn render_pcm(
     samples
 }
 
+#[cfg(windows)]
 impl Stream {
     fn open() -> Result<Self> {
         let format = WAVEFORMATEX {
@@ -194,6 +199,7 @@ impl Stream {
     }
 }
 
+#[cfg(windows)]
 impl Drop for Stream {
     fn drop(&mut self) {
         self.reset();
@@ -202,6 +208,9 @@ impl Drop for Stream {
         }
     }
 }
+
+#[cfg(target_os = "macos")]
+include!("macos/stream.rs");
 
 // All WinMM handles, header allocations and PCM conversion belong to this
 // thread. Transport changes wake it immediately; normal refills don't depend

@@ -2,6 +2,7 @@
 #![recursion_limit="512"]
 mod app;
 mod assembly;
+mod asset_path;
 mod compositing;
 mod title;
 mod desktop;
@@ -12,11 +13,13 @@ mod test_scene;
 mod edit;
 mod export;
 mod express;
+#[cfg_attr(target_os = "macos", path = "macos/expression_capture.rs")]
 mod expression_capture;
 mod expression_catalog;
 mod expression_check;
 mod expression_roundtrip;
 mod expression_studio;
+#[cfg_attr(target_os = "macos", path = "macos/clipboard.rs")]
 mod frame_clipboard;
 mod frame_png;
 mod preset_catalog;
@@ -152,7 +155,7 @@ fn cli(args: &[String]) -> Result<()> {
             !dest.try_exists()?,
             "新規の .m3we ファイル名を指定してください"
         );
-        let scene = scene::blank();
+        let scene = scene::new_project();
         return project::save(dest,&scene,Default::default());
     }
     if args[0] == "--mcp" {

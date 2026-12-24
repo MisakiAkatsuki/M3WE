@@ -1,6 +1,8 @@
 # MMD Importer & Exporter
 
-Windows 版 After Effects で PMM を開き、VMD のモーションを読み書きできます。M3WE 本体や M3WE Importer は不要です。
+[macOS 版の導入方法](../../../docs/macos.md#after-effects-と連携する) を参照してください。このページのインストールとビルドの手順は Windows 用です。
+
+After Effects で PMM を開き、VMD のモーションを読み書きできます。M3WE 本体や M3WE Importer は不要です。
 
 ## 導入
 

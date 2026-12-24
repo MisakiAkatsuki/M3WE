@@ -1,3 +1,4 @@
+import {commandKey} from './platform'
 import {composing} from './typing'
 import {useEffect,useLayoutEffect,useRef,useState} from 'react'
 import type {ButtonHTMLAttributes, CSSProperties, RefObject, ReactNode} from 'react'
@@ -152,7 +153,7 @@ export function CommandStrip({className,grip,children}:{className:string,grip?:R
     <div className="command-area" ref={area}>
       {!!sides&&<Btn icon="left" tip={t('左の操作を表示','Show previous controls')} disabled={!(sides&1)} onClick={()=>scroll(-1)}/>}
       <div className="command-window" ref={view} onWheel={e=>{
-        if(!sides||e.ctrlKey||e.shiftKey||e.deltaX||!e.deltaY)return
+        if(!sides||commandKey(e)||e.shiftKey||e.deltaX||!e.deltaY)return
         e.currentTarget.scrollLeft+=e.deltaY*(e.deltaMode===1?24:1)
         e.stopPropagation()
       }}>
@@ -300,7 +301,7 @@ export function Menu({items,children,icon,tip,className='',arrow=true,style,disa
   const close=()=>{resetPreview?.();set(null)}
   return <><Btn tip={tip} icon={icon} disabled={disabled} className={'drop '+(children==null&&(!icon||!arrow)?'icon ':'')+className} style={style} aria-haspopup="menu" aria-expanded={!!at}
     onKeyDown={e=>{
-      if(!at&&!composing(e)&&(e.key==='ArrowDown'||e.key==='ArrowUp')&&!e.ctrlKey&&!e.shiftKey&&!e.altKey){
+      if(!at&&!composing(e)&&(e.key==='ArrowDown'||e.key==='ArrowUp')&&!commandKey(e)&&!e.shiftKey&&!e.altKey){
         e.preventDefault();open(e.currentTarget,e.key==='ArrowUp')
       }
     }}

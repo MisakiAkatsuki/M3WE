@@ -1,3 +1,4 @@
+import {isMac} from './platform'
 import {useLayoutEffect,useRef,useState} from 'react'
 import {invoke} from '@tauri-apps/api/core'
 import {listen} from '@tauri-apps/api/event'
@@ -10,6 +11,7 @@ import type {Entry,MenuItem} from './widgets'
 const access=['F','E','V','M','R','X','B','A','Y','P','H']
 const escape=(name:string)=>name.replaceAll('&','&&').replace(/[\t\n\r]/g,' ')
 function heading(name:string,i:number,english:boolean){
+  if(isMac)return escape(name)
   const key=access[i],label=escape(name)
   const pos=label.toUpperCase().indexOf(key)
   return english&&pos>=0?label.slice(0,pos)+'&'+label.slice(pos):label+'(&'+key+')'
@@ -25,7 +27,7 @@ export function usePlatformMenu(menus:[string,MenuItem[]][],english:boolean,bloc
       if(typeof item==='string')return escape(item)
       const enabled=!item.disabled&&!blocked
       if(enabled)actions.set('m3we-'+g+'-'+i,item)
-      const key=item.shortcut?'\t'+shortcutName(item.shortcut):''
+      const key=item.shortcut?(isMac?'    ':'\t')+shortcutName(item.shortcut):''
       return {text:escape(item.label)+key,enabled,checked:item.checked??null}
     })
   })))

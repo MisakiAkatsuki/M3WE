@@ -1,3 +1,4 @@
+import {commandKey} from './platform'
 import {useEffect,useRef,useState} from 'react'
 import {EdgeGrip} from './Dock'
 import {Btn,Icon,Popup,divider,useBounds} from './widgets'
@@ -26,7 +27,7 @@ export function BlendMenu({desk:d,l}:Row){
     <Btn className="comp-blend" tip={t('描画モード　ポインターを重ねて確認','Blend mode · Hover to preview')}
       aria-haspopup="menu" aria-expanded={!!anchor}
       onKeyDown={e=>{
-        if(!anchor&&(e.key==='ArrowDown'||e.key==='ArrowUp')&&!e.ctrlKey&&!e.altKey&&!e.shiftKey){
+        if(!anchor&&(e.key==='ArrowDown'||e.key==='ArrowUp')&&!commandKey(e)&&!e.altKey&&!e.shiftKey){
           e.preventDefault();d.select(l.id);set(e.currentTarget)
         }
       }} onClick={e=>{
@@ -168,7 +169,7 @@ export function Layers({desk:d}:{desk:Desk}){
     if(!ruler.current)return
     const r=ruler.current.getBoundingClientRect()
     if(e.clientX<r.left)return
-    if(e.ctrlKey||e.altKey)zoom(e.deltaY>0?1.25:.8,bound((e.clientX-r.left)/r.width,0,1))
+    if(commandKey(e)||e.altKey)zoom(e.deltaY>0?1.25:.8,bound((e.clientX-r.left)/r.width,0,1))
     else if(e.shiftKey||Math.abs(e.deltaX)>0||layers.length<5){
       const dx=e.deltaX||e.deltaY
       setWin(windowAt(start+(span-1)/2+Math.sign(dx)*Math.max(1,span*.1),span,s.end))

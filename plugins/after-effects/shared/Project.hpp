@@ -153,22 +153,32 @@ inline void runAction(AEGP_SuiteHandler& s,AEGP_ProjectH proj) {
 }
 struct Watch {
     wstring path;
-    ULONGLONG stamp=0, pending=0;
+    uint64_t stamp=0, pending=0;
     size_t seen=0;
 };
-inline ULONGLONG stamp(const wstring& name) {
+inline uint64_t stamp(const wstring& name) {
+#ifdef __APPLE__
+    if(!absolutePath(name))return 0;
+    auto path=encode(name);
+    struct stat meta{};
+    struct statfs fs{};
+    if(lstat(path.c_str(),&meta) || !S_ISREG(meta.st_mode) || !meta.st_size ||
+       statfs(path.c_str(),&fs) || !(fs.f_flags&MNT_LOCAL))return 0;
+    return uint64_t(meta.st_mtimespec.tv_sec)*1000000000+meta.st_mtimespec.tv_nsec;
+#else
     if(name.size()<4 || name[1]!=L':' || GetDriveTypeW(name.substr(0,3).c_str())==DRIVE_REMOTE) return 0;
     WIN32_FILE_ATTRIBUTE_DATA meta{};
     if(!GetFileAttributesExW(name.c_str(),GetFileExInfoStandard,&meta) || !meta.nFileSizeLow)return 0;
-    return (ULONGLONG(meta.ftLastWriteTime.dwHighDateTime)<<32)|meta.ftLastWriteTime.dwLowDateTime;
+    return (uint64_t(meta.ftLastWriteTime.dwHighDateTime)<<32)|meta.ftLastWriteTime.dwLowDateTime;
+#endif
 }
 // File updates run on AE's idle thread. Wait for an unchanged timestamp on
 // consecutive polls, so a project still being written never replaces footage.
 inline A_Err poll(AEGP_GlobalRefcon,AEGP_IdleRefcon,A_long*) {
     static std::map<A_long,Watch> files;
     static size_t pass=0;
-    static ULONGLONG due=0;
-    auto now=GetTickCount64();
+    static uint64_t due=0;
+    auto now=ticks();
     static bool inIdle=false;
     if(inIdle || (!pendingFile.command && jobs.empty() && now<due))return A_Err_NONE;
     struct IdleGuard { ~IdleGuard(){inIdle=false;} } guard;
@@ -176,14 +186,19 @@ inline A_Err poll(AEGP_GlobalRefcon,AEGP_IdleRefcon,A_long*) {
     try {
         AEGP_SuiteHandler s(basic);
         A_Boolean available=FALSE,noUI=FALSE;
-        HWND frame=nullptr;
         auto utility=s.UtilitySuite6();
         // A noninteractive host may keep a disabled main window for its entire
         // lifetime. Only a disabled, interactive host indicates a modal dialog.
         if(utility->AEGP_IsScriptingAvailable(&available) || !available)return A_Err_NONE;
+#ifdef __APPLE__
+        if(!utility->AEGP_GetSuppressInteractiveUI(&noUI) && !noUI && NSApp.modalWindow)
+            return A_Err_NONE;
+#else
+        HWND frame=nullptr;
         if(!utility->AEGP_GetSuppressInteractiveUI(&noUI) && !noUI &&
            !utility->AEGP_GetMainHWND(&frame) && frame && !IsWindowEnabled(frame))
             return A_Err_NONE;
+#endif
         AEGP_ProjectH proj=nullptr;
         A_long count=0;
         auto projects=s.ProjSuite6();
@@ -235,7 +250,7 @@ inline A_Err poll(AEGP_GlobalRefcon,AEGP_IdleRefcon,A_long*) {
                 w.stamp=w.pending;w.pending=0;
             }
         }
-    }catch(...){due=GetTickCount64()+4000;}
+    }catch(...){due=ticks()+4000;}
     return A_Err_NONE;
 }
 inline void init(SPBasicSuite *sp,AEGP_PluginID id){

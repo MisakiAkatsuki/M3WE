@@ -181,9 +181,11 @@ mod media_dds;
 mod media_image;
 #[path = "media_sequence.rs"]
 mod media_sequence;
+#[cfg(windows)]
 #[path = "media_aac.rs"]
 mod media_aac;
-#[path = "media_mp4.rs"]
+#[cfg_attr(windows, path = "media_mp4.rs")]
+#[cfg_attr(target_os = "macos", path = "macos/mp4.rs")]
 mod media_mp4;
 #[path = "media_plate.rs"]
 mod media_plate;
@@ -669,19 +671,7 @@ impl Pending {
         anyhow::bail!("一時出力先を作成できません")
     }
     pub(crate) fn publish(self) -> Result<()> {
-        use std::os::windows::ffi::OsStrExt;
-        #[link(name = "kernel32")]
-        unsafe extern "system" {
-            fn MoveFileW(from: *const u16, to: *const u16) -> i32;
-        }
-        let wide = |p: &Path| p.as_os_str().encode_wide().chain([0]).collect::<Vec<_>>();
-        let from = wide(&self.path);
-        let to = wide(&self.target);
-        // SAFETY: Both buffers have a trailing NUL. MoveFileW cannot replace
-        // an existing destination, including one created during encoding.
-        if unsafe { MoveFileW(from.as_ptr(), to.as_ptr()) } == 0 {
-            return Err(std::io::Error::last_os_error().into());
-        }
+        crate::project::publish_new(&self.path, &self.target)?;
         Ok(())
     }
 }
