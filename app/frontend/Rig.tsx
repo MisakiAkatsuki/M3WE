@@ -29,9 +29,9 @@ export function CameraViews({s}:{s:Workspace}){
     {label:t('ターゲットカメラ追加','Add target camera'),run:()=>rig('AddTargetCamera')}]
   return <div className="rig-camera">
     <div className="switch">
-      <Btn tip={t('操作ビュー','Work view')} active={!s.camera} icon="model" onClick={()=>send('camera',{output:false})}>{t('操作ビュー','Work view')}</Btn>
+      <Btn tip={t('操作ビュー','Work view')} active={!s.camera} icon="model" onClick={()=>send('camera',{output:false})}><span>{t('操作ビュー','Work view')}</span></Btn>
       <Btn tip={t('出力カメラ','Output camera')} active={s.camera} icon="camera" onClick={()=>send('camera',{output:true})}>
-        {s.camera&&r.cameras>1?lens(current):t('出力カメラ','Output camera')}</Btn>
+        {s.camera&&r.cameras>1?lens(current):<span>{t('出力カメラ','Output camera')}</span>}</Btn>
     </div>
     <Menu tip={t('カメラ切替','Cameras')} items={options}/>
   </div>
