@@ -8,6 +8,7 @@ import {SearchBox,Btn,NumberBox,Icon,Menu,Switch,divider} from './widgets'
 import type {SymbolName} from './widgets'
 import {RigDetails,createItems} from './Rig'
 import {AimControl} from './TargetCamera'
+import {CameraRigControl} from './CameraRig'
 import {GazeControl} from './Gaze'
 import {Parent} from './Attachment'
 import {EasePanel,easeOpen} from './Curves'
@@ -151,6 +152,7 @@ export function Inspector({s}:{s:Workspace}){
       {(kind==='bone'||shape)&&!s.dialogue&&<GazeControl key={s.tab+'-'+s.actor} s={s}/>}
       {(light||camera)&&<RigDetails s={s} light={light} frame={frame}/>}
       {camera&&<AimControl key={s.tab+'-'+s.rig.camera} s={s}/>}
+      {camera&&<CameraRigControl key={s.tab+'-'+s.rig.camera} s={s} frame={frame}/>}
       {s.attachment&&!s.dialogue&&<Parent s={s}/>}
       {groups.map(([label,from,to])=>from<s.labels.length&&!(light&&type==='Ambient'&&from===0)&&<details open key={from}>
         <summary>{label}</summary>

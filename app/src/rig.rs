@@ -59,6 +59,8 @@ pub struct Rig {
     pub(crate) gaze: BTreeMap<usize, crate::gaze::Gaze>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub(crate) targets: BTreeMap<usize, crate::target_camera::TargetCamera>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub(crate) motion: BTreeMap<usize, crate::camera_rig::CameraRig>,
     pub cameras: Vec<Vec<CameraKey>>,
     pub lights: Vec<Lamp>,
     pub camera: usize,
@@ -75,6 +77,7 @@ impl Default for Rig {
         Self {
             gaze: BTreeMap::new(),
             targets: BTreeMap::new(),
+            motion: BTreeMap::new(),
             cameras: vec![vec![]],
             lights: vec![Lamp::default()],
             camera: 0,
@@ -93,6 +96,7 @@ impl Rig {
             && self.cuts.is_empty()
             && self.gaze.is_empty()
             && self.targets.is_empty()
+            && self.motion.is_empty()
             && !self.lights[0].off
     }
 
@@ -470,6 +474,7 @@ impl Document {
                 s.activate_camera(0);
                 s.rig.cameras.remove(cam);
                 crate::target_camera::detach_camera(&mut s.rig.targets,cam);
+                crate::target_camera::detach_camera(&mut s.rig.motion,cam);
                 for id in std::iter::once(&mut s.rig.output).chain(s.rig.cuts.values_mut()) {
                     if *id > cam {
                         *id -= 1;

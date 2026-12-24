@@ -36,6 +36,7 @@ pub(crate) enum HistoryAction {
     Rig(crate::rig::Action),
     Gaze,
     TargetCamera,
+    CameraRig,
     MoveCameraCut,
     Physics,
     Corrections,
@@ -85,6 +86,7 @@ impl HistoryAction {
             Self::MoveCameraCut => action!("カメラの切り替え位置の移動", "camera cut move"),
             Self::Gaze => action!("視線の追従", "gaze tracking"),
             Self::TargetCamera => action!("ターゲットカメラの設定", "camera target"),
+            Self::CameraRig => action!("カメラリグの設定", "camera rig"),
             Self::Rig(command) => {
                 use crate::rig::Action::*;
                 match command {

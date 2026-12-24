@@ -150,6 +150,7 @@ impl Editor {
             "gaze":crate::gaze::state(s,d.actor),
             "aim":rig.targets.get(&rig.camera), "aimPoint":lens_key.target,
             "aimed":rig.targets.iter().filter_map(|(id,c)|c.enabled.then_some(*id)).collect::<Vec<_>>(),
+            "cameraRig":rig.motion.get(&rig.camera),
             "anchor":d.follow.anchor,"edit":d.follow.edit,"playback":d.follow.playback});
         json!({
             "v":self.serial, "tabs":tabs, "tab":d.mcp_id.to_string(), "startScreen":self.starter,

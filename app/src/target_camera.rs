@@ -50,7 +50,7 @@ pub(crate) fn validate(s: &Scene) -> Result<()> {
     Ok(())
 }
 
-pub(crate) fn detach_camera(settings: &mut BTreeMap<usize, TargetCamera>, removed: usize) {
+pub(crate) fn detach_camera<T>(settings: &mut BTreeMap<usize, T>, removed: usize) {
     for (id, c) in std::mem::take(settings) {
         if id != removed {
             settings.insert(if id > removed { id - 1 } else { id }, c);
@@ -87,11 +87,24 @@ pub(crate) fn set(
 
 pub(crate) fn active(s: &Scene, index: usize) -> bool {
     s.rig.targets.get(&index).is_some_and(|t| t.enabled)
+        || s.rig.motion.get(&index).is_some_and(|r| r.active())
 }
 
 pub(crate) fn dependencies(s: &Scene, index: usize, mut add: impl FnMut(usize)) {
-    if let Some(c) = s.rig.targets.get(&index).filter(|t| t.enabled) {
-        match &c.focus {
+    let aim = s
+        .rig
+        .targets
+        .get(&index)
+        .filter(|t| t.enabled)
+        .map(|t| &t.focus);
+    let follow = s
+        .rig
+        .motion
+        .get(&index)
+        .filter(|r| r.enabled && r.amount > 0)
+        .and_then(|r| r.follow.as_ref());
+    for focus in aim.into_iter().chain(follow) {
+        match focus {
             Focus::Point { .. } => {}
             Focus::Bone { actor, .. } => add(*actor),
             Focus::Accessory { actor } => {
@@ -135,15 +148,21 @@ pub(crate) fn evaluate(
     index: usize,
     frame: f32,
     c: Camera,
-    joint: impl FnMut(usize, usize) -> Option<Joint>,
+    mut joint: impl FnMut(usize, usize) -> Option<Joint>,
 ) -> Camera {
-    let Some(target) = s.rig.targets.get(&index).filter(|c| c.enabled) else {
-        return c;
-    };
-    let Some(goal) = target.focus.position(s, frame, joint) else {
-        return c;
-    };
-    look_at(c, eye(&c), goal + Vec3::from_array(target.offset))
+    let goal = s
+        .rig
+        .targets
+        .get(&index)
+        .filter(|c| c.enabled)
+        .and_then(|target| {
+            target
+                .focus
+                .position(s, frame, &mut joint)
+                .map(|p| p + Vec3::from_array(target.offset))
+        });
+    let c = crate::camera_rig::evaluate(s, index, frame, c, goal, joint);
+    goal.map_or(c, |center| look_at(c, eye(&c), center))
 }
 
 #[cfg(test)]

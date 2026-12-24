@@ -310,6 +310,7 @@ impl<'a> Plan<'a> {
 pub fn validate(s: &Scene) -> Result<()> {
     crate::gaze::validate(s)?;
     crate::target_camera::validate(s)?;
+    crate::camera_rig::validate(s)?;
     let valid = |target: Option<(usize, usize)>| {
         target.is_none_or(|(i, b)| {
             s.actors
@@ -599,6 +600,7 @@ impl CameraBake {
         let (a, b) = (self.start, self.last);
         // Bake only the external parent. The camera target stays editable.
         self.scene.rig.targets.clear();
+        self.scene.rig.motion.clear();
         let s = &self.scene;
         ensure!(
             s.camera.iter().any(|k| k.frame >= a && k.frame <= b && hooked(k))
