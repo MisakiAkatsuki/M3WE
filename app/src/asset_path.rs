@@ -42,6 +42,15 @@ impl<'a> Stored<'a> {
     }
 }
 
+pub(crate) fn suffix_parts(path:&Path)->Option<Vec<&str>> {
+    if path.as_os_str().len()>4096{return None}
+    let parts=Stored::parse(path)?.parts;
+    if parts.is_empty() || parts.len()>64 || parts.iter().any(|part|part.chars().any(char::is_control)) {
+        return None
+    }
+    Some(parts)
+}
+
 pub(crate) fn file_name(path: &Path) -> Option<&str> {
     Stored::parse(path)?.parts.last().copied()
 }

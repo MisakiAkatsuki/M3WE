@@ -6,8 +6,86 @@ pub(super) fn open_project(path:&Path,en:bool,parent:&WebviewWindow)->Result<Doc
     resolve_project(path,en,parent,Document::open(path))
 }
 
+fn check_optional(doc:&Document)->bool{
+    let job=&doc.output;
+    [&job.audio,&job.plate].into_iter().flatten().chain(job.still_plate.iter().map(|p|&p.path))
+        .any(|p|project::local(p,false).is_err())
+        || doc.book.as_ref().is_some_and(|b|b.parked.values().any(|d|check_optional(d)))
+}
+
+// Both preloaded files and File > Open use the same review. The original
+// file is unchanged until the user explicitly saves the reopened project.
+fn offer_folders(path:&Path,en:bool,parent:&WebviewWindow,choices:&mut relink::Choices,
+                 result:&mut Result<Document>)->Result<()>{
+    use project::repair::Inventory;
+    match project::extension(path).as_str() {
+        "m3we" if result.as_ref().map_or(true,|d|check_optional(d))=>{},
+        "pmm" if result.as_ref().map_or(true,|d|!d.warnings.is_empty())=>{},
+        _=>return Ok(()),
+    }
+    let Ok(list)=Inventory::read(path) else{return Ok(())};
+    review_folder(path,en,parent,choices,list,false)?;
+    if !choices.replacements().links.is_empty(){*result=relink::reopen(path,choices);}
+    Ok(())
+}
+
+fn review_folder(path:&Path,en:bool,parent:&WebviewWindow,choices:&mut relink::Choices,
+                 mut list:project::repair::Inventory,images:bool)->Result<()>{
+    use rfd::{MessageButtons,MessageDialog,MessageDialogResult};
+    while list.count()>0 {
+        let n=list.count();
+        let names=list.names();
+        let title=match (en,images) {
+            (true,true)=>"Locate missing textures",
+            (true,false)=>"Locate missing assets",
+            (false,true)=>"テクスチャの参照先をまとめて再指定",
+            (false,false)=>"素材の参照先をまとめて再指定",
+        };
+        let (select,skip,cancel)=if en{("Choose folder…","Skip","Cancel")}else{("フォルダーを選ぶ…","一括指定を省略","キャンセル")};
+        let prompt=if en{format!("{n} missing paths\n{names}\n\nChoose the folder where the assets were moved? Existing links are kept.")}
+            else{format!("見つからない参照先が {n} 件あります。\n{names}\n\n移動先のフォルダーからまとめて探しますか？ 見つかっている素材は変更しません。")};
+        match MessageDialog::new().set_parent(parent).set_title(title).set_description(prompt)
+            .set_buttons(MessageButtons::YesNoCancelCustom(select.into(),skip.into(),cancel.into())).show(){
+            // The native Windows message box returns button IDs even
+            // when the platform does not support custom button titles.
+            MessageDialogResult::Yes=>{},
+            MessageDialogResult::Custom(s) if s==select=>{},
+            MessageDialogResult::No=>break,
+            MessageDialogResult::Custom(s) if s==skip=>break,
+            _=>return Err(Cancelled.into()),
+        }
+        let Some(root)=rfd::FileDialog::new().set_parent(parent).set_title(title)
+            .set_directory(path.parent().context("作品のフォルダーが見つかりません")?).pick_folder() else{continue};
+        let plan=list.plan(&root)?;
+        let found=plan.links.len();
+        if found==0{
+            let reason=if en{"No unambiguous matches. Try a folder that preserves the original subfolders."}
+                else{"一致する素材が見つからないか、同名の候補が重複しています。移動前の階層が残っているフォルダーを選んでください。"};
+            MessageDialog::new().set_parent(parent).set_title(title).set_description(reason).show();
+            continue;
+        }
+        let examples=plan.links.iter().take(6).map(|(old,new)|{
+            let relative=new.strip_prefix(&root).unwrap_or(new);
+            format!("{} → {}",project::repair::label(old).unwrap_or(""),relative.display())
+        }).collect::<Vec<_>>().join("\n");
+        let more=if found>6{format!("\n… +{}",found-6)}else{String::new()};
+        let root=root.display();
+        let prompt=if en{format!("Reconnect {found} of {n} paths under {root}?\n\n{examples}{more}\n\nSaving the project will store the new paths.")}
+            else{format!("{n} 件中 {found} 件を次のフォルダーに再接続しますか？\n{root}\n\n{examples}{more}\n\n作品を保存すると新しい参照先が記録されます。")};
+        let apply=if en{"Reconnect"}else{"再接続"};
+        let change=if en{"Choose again"}else{"選び直す"};
+        let response=MessageDialog::new().set_parent(parent).set_title(title).set_description(prompt)
+            .set_buttons(MessageButtons::OkCancelCustom(apply.into(),change.into())).show();
+        if response==MessageDialogResult::Ok||response==MessageDialogResult::Custom(apply.into()){
+            choices.accept_folder(&mut list,plan);
+        }
+    }
+    Ok(())
+}
+
 pub(super) fn resolve_project(path:&Path,en:bool,parent:&WebviewWindow,mut result:Result<Document>)->Result<Document>{
     let mut choices=relink::Choices::default();
+    offer_folders(path,en,parent,&mut choices,&mut result)?;
     while let Err(ref e)=result{
         let Some(missing)=e.downcast_ref::<relink::Missing>() else{break};
         let ext=&missing.extension;
@@ -25,7 +103,14 @@ pub(super) fn resolve_project(path:&Path,en:bool,parent:&WebviewWindow,mut resul
         choices.select(missing,&selected)?;
         result=relink::reopen(path,&choices);
     }
-    result
+    let mut document=result?;
+    let textures=project::repair::Inventory::images(path,&document);
+    if textures.count()>0 {
+        let mut images=relink::Choices::default();
+        review_folder(path,en,parent,&mut images,textures,true)?;
+        images.replacements().apply_images(path,&mut document)?;
+    }
+    Ok(document)
 }
 
 fn confirm(parent:&WebviewWindow,reason:&str)->bool{
