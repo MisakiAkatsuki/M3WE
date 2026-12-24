@@ -43,6 +43,7 @@ const paths={
   paste:'M7 4H4v13h12V4h-3 M7 2h6v4H7Z M7 10h6 M7 13h4',
   delete:'M3 5h14 M8 5V3h4v2 M5 5l1 12h8l1-12 M8 8v6 M12 8v6',
   camera:'M2 5h10v10H2Z M12 9l6-4v10l-6-4',
+  monitor:'M2 3.5h16v11H2Z M10 14.5v3 M6 17.5h8',
   light:'M14 10a4 4 0 1 1-8 0 4 4 0 1 1 8 0 M10 1v2 M10 17v2 M1 10h2 M17 10h2 M4 4l1 1 M15 15l1 1 M4 16l1-1 M15 5l1-1',
   wind:'M2 6h8a2 2 0 1 0-2-2 M2 10h14a2 2 0 1 0-2-2 M4 14h7a2 2 0 1 1-2 2',
   model:'M10 2l7 4v8l-7 4-7-4V6Z M3 6l7 4 7-4 M10 10v8',
@@ -131,7 +132,7 @@ export function Btn({icon,tip,active,children,solid,size,className='',...props}:
 // The drag handle stays put even when a panel is too narrow for its commands.
 // Measure the full available width, including the space occupied by the scroll
 // arrows. This lets both arrows disappear again as soon as the commands fit.
-export function CommandStrip({className,grip,children}:{className:string,grip?:ReactNode,children:ReactNode}){
+export function CommandStrip({className,grip,trailing,children}:{className:string,grip?:ReactNode,trailing?:ReactNode,children:ReactNode}){
   const area=useRef<HTMLDivElement>(null),view=useRef<HTMLDivElement>(null),row=useRef<HTMLDivElement>(null)
   const [sides,setSides]=useState(0)
   useLayoutEffect(()=>{
@@ -168,6 +169,7 @@ export function CommandStrip({className,grip,children}:{className:string,grip?:R
       </div>
       {!!sides&&<Btn icon="right" tip={t('右の操作を表示','Show more controls')} disabled={!(sides&2)} onClick={()=>scroll(1)}/>}
     </div>
+    {trailing}
   </div>
 }
 // Convert numeric punctuation and digits only when the field is evaluated.

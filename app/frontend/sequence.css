@@ -21,11 +21,38 @@
 .scope-bar{background:var(--panel);border-bottom:1px solid var(--edge)}
 .scope-bar .project-nav{margin-left:0}
 .scope-bar .divide{display:none}
-@container viewer-tools (width<1350px){
+/* Keep the file actions next to the viewport, outside the scrolling tools. */
+.viewer-captures{display:flex;flex:none;align-items:center;gap:var(--gap);padding-inline-end:var(--gap)}
+.viewer-look{min-width:136px;justify-content:space-between}
+.viewer-look>svg:first-child{display:none}
+.viewer-look:lang(en){min-width:160px}
+@container viewer-tools (width<1490px){
+  .view-menu :is(.viewer-monitor,.viewer-fit)>span{display:none}
+  .view-menu .viewer-fit{width:var(--row);padding-inline:0}
+  .view-menu .viewer-monitor{gap:2px;padding-inline:5px}
+}
+@container viewer-tools (width<1290px){
+  .viewer-captures button>span,.view-menu .look-title,.view-menu .viewer-guides>span{display:none}
+  .viewer-captures button{width:var(--row);padding-inline:0}
+  .view-menu .viewer-guides{gap:2px;padding-inline:5px}
+  .view-menu .viewer-look{min-width:0}
+}
+@container viewer-tools (width<1140px){
   .scope-switch>button{width:var(--row);padding:0}
   .scope-switch>button>span{display:none}
   .scope-switch>button>svg{display:block}
   .project-nav .scope-name{width:104px}
+}
+@container viewer-tools (width<960px){
+  .view-menu .rig-camera .switch button>span{display:none}
+  .view-menu .rig-camera .switch button{min-width:var(--row);padding-inline:4px}
+}
+@container viewer-tools (width<835px){
+  .project-nav .scope-name{width:76px}
+  .view-menu .viewer-look>svg:first-child{display:block}
+  .view-menu .viewer-look>span{display:none}
+  .view-menu .viewer-look{gap:2px;padding-inline:5px}
+  .view-menu .divide,.viewer-captures .divide,.project-nav .divide{margin-inline:0}
 }
 @container viewer-tools (width<560px){
   .project-nav .scope-name{width:var(--row);padding:0}

@@ -18,9 +18,9 @@ import {looks,shadowTypes} from './Quality'
 export function CaptureTools({final=false}:{final?:boolean}){
   const note=final?t('補正後の画像を出力サイズで','Final image at output size · '):t('出力サイズで','At output size · ')
   return <>
-    <Btn tip={note+t('コピー','Copy frame')} icon="copy" onClick={()=>send('capture',{method:'copy'})}>{t('画像コピー','Copy frame')}</Btn>
+    <Btn tip={note+t('コピー','Copy frame')} icon="copy" onClick={()=>send('capture',{method:'copy'})}><span>{t('画像コピー','Copy frame')}</span></Btn>
     <Btn tip={note+t('PNG保存　Ctrl＋クリックでクイック保存','Save PNG · Ctrl+click for quick save')} icon="save"
-      onClick={e=>send('capture',{method:commandKey(e)?'quick':'png'})}>{t('PNG保存','Save PNG')}</Btn>
+      onClick={e=>send('capture',{method:commandKey(e)?'quick':'png'})}><span>{t('PNG保存','Save PNG')}</span></Btn>
   </>
 }
 
@@ -138,6 +138,7 @@ export function Stage({s,composite,showScope}:{s:Workspace,showScope?:boolean,co
   const objects:[typeof tool,string][]=[['pointer',t('選択','Select')],['orbit',t('視点を回転  右ドラッグ','Orbit  Right drag')],['pan',t('平行移動  中ドラッグ','Pan  Middle drag')],['zoom',t('ズーム  Ctrl＋右ドラッグ','Zoom  Ctrl + right drag')]]
   const sizes=[t('三分割','Thirds'),t('中央','Center'),t('セーフエリア','Safe areas')]
   const styles=looks(),shades=shadowTypes(),dxrUnavailable=!s.quality.dxrAvailable
+  const look=styles.find(i=>i.look===s.drawing.look)?.label
   const fallback=s.preview.ready&&!s.quality.busy&&dxrUnavailable&&(s.shadows==='dxr'||s.quality.dxr.reflections)
   if(composite)return <section className="viewer comp-view">
     {composite.toolbar}
@@ -150,7 +151,8 @@ export function Stage({s,composite,showScope}:{s:Workspace,showScope?:boolean,co
     <Playback s={s} jump={composite.jump}/>
   </section>
   return <section className="viewer">
-    <CommandStrip className="view-menu" grip={<><Grip panel="view"/>{showScope&&<ProjectNav s={s}/>}</>}>
+    <CommandStrip className="view-menu" grip={<><Grip panel="view"/>{showScope&&<ProjectNav s={s}/>}</>}
+      trailing={<div className="viewer-captures" role="group" aria-label={t('現在のフレーム','Current frame')}>{divider}<CaptureTools/></div>}>
       {s.project.active===0?<SequenceHeading s={s}/>:s.library?.preview!=null?<><Icon name="clip"/><strong>{t('プリセットの確認','Preset preview')}</strong>
         <Btn tip={t('プリセットの確認を終了  Esc','End preset preview  Esc')} icon="close" onClick={()=>send('library',{command:{kind:'stop'}})}>{t('確認を終了','End preview')}</Btn></>:
 s.dialogue?<><Icon name="morph"/><strong className="text">{s.actors[s.actor]?.name}</strong>{divider}
@@ -170,7 +172,7 @@ s.dialogue?<><Icon name="morph"/><strong className="text">{s.actors[s.actor]?.na
         }))
       ]} tip={t('視点とモデルの表示','View and model display')}>{t('視点','View')}</Menu>
       <Tracking s={s}/>
-      <Menu style={{width:s.english?160:136,justifyContent:'space-between'}} tip={t('描画スタイル・輪郭線・影','Rendering style, outlines and shadows')} items={[
+      <Menu className="viewer-look" tip={t('描画スタイル・輪郭線・影','Rendering style, outlines and shadows')+(look?' · '+look:'')} items={[
         t('描画スタイル','Rendering style'),
         ...styles.map(({look,label,hint})=>({label,hint,checked:s.drawing.look===look,run:()=>send('look',{look})})),
         {label:t('輪郭線を描画','Draw outlines'),checked:s.drawing.edges,run:()=>send('edges')}, '',
@@ -179,27 +181,25 @@ s.dialogue?<><Icon name="morph"/><strong className="text">{s.actors[s.actor]?.na
         {label:t('スタイルと影の設定…','Style and shadow settings…'),run:()=>pane.set('quality-style')},
         {label:t('高解像度のセルフ影（4096 px）','High-resolution self shadows (4096 px)'),checked:s.drawing.high,disabled:s.shadows==='dxr',run:()=>send('highShadow')},
         {label:t('地面に落ちる影…','Ground shadow settings…'),run:()=>pane.set('ground')}
-      ]}>{t('見た目','Look')}　{styles.find(i=>i.look===s.drawing.look)?.label}</Menu>
+      ]}><Icon name="image"/><span className="look-title">{t('見た目','Look')}</span><span>{look}</span></Menu>
       {fallback&&<Btn tip={t('DXR が使えないため、通常の描画でプレビューしています。描画方式を変更','DXR is unavailable. Showing rasterized preview. Change renderer')} onClick={()=>pane.set('quality-gpu')}>{t('DXR 未使用','DXR inactive')}</Btn>}
-      <Menu tip={t('ガイド','Guides')} icon="grid" items={[
+      <Menu className="viewer-guides" tip={t('ガイド','Guides')} icon="grid" items={[
         {label:t('操作ビューの床グリッド','Work view grid'),checked:s.grid,run:()=>send('grid')},'',
         ...sizes.map((label,n)=>({label,checked:!!(guide&(1<<n)),run:()=>setGuide(guide^(1<<n))})), '',
         {label:t('枠外を隠す','Hide outside frame'),checked:s.prefs.hideOutside,run:()=>send('mask')},'',
         ...[['fit',t('余白なし','Fit to view')],['narrow',t('余白・小','Small margin')],['standard',t('余白・中','Medium margin')],['wide',t('余白・大','Large margin')]].map(([value,label])=>({
           label,checked:(s.prefs.overscan?s.prefs.margin:'fit')===value,run:()=>send('margin',{value})}))
 
-      ]}>{t('ガイド','Guides')}</Menu>
+      ]}><span>{t('ガイド','Guides')}</span></Menu>
       {!s.camera&&<Btn active={!!(s.handles.path.radius||s.handles.path.ghost)} tip={t('ボーンの軌跡、前後の姿勢、足の接地','Motion paths, ghost poses and foot contact')} onClick={()=>pane.set('paths')}>{t('軌跡','Paths')}</Btn>}
       </>}
       <span className="spring"/>
       <CompareMenu s={s}/>
-      <Menu icon="camera" tip={t('出力モニターの表示方法','Output monitor')} items={[
+      <Menu className="viewer-monitor" icon="monitor" tip={t('出力モニターの表示方法','Output monitor')} items={[
         {label:t('小窓を表示','Show inset'),checked:showMonitor,disabled:!!s.projector||s.camera&&!s.dialogue&&(s.rig.finder==null||s.rig.finder===s.rig.out),run:()=>send('monitor')},
         {label:t('小窓のサイズを変更','Cycle inset size'),disabled:!showMonitor,run:()=>send('screen',{item:'size'})},'',...monitorItems(s)
-      ]}>{s.projector?t('別窓','Window'):t('モニター','Monitor')}</Menu>
-      <Btn tip={t('枠外に余白を表示','Add margin outside frame')} icon="fit" active={s.prefs.overscan} onClick={()=>send('outside')}>{s.prefs.overscan?t('余白あり','Overscan'):t('フィット','Fit')}</Btn>
-      {divider}
-      <CaptureTools/>
+      ]}><span>{s.projector?t('別窓','Window'):t('モニター','Monitor')}</span></Menu>
+      <Btn className="viewer-fit" tip={t('枠外に余白を表示','Add margin outside frame')} icon="fit" active={s.prefs.overscan} onClick={()=>send('outside')}><span>{s.prefs.overscan?t('余白あり','Overscan'):t('フィット','Fit')}</span></Btn>
     </CommandStrip>
     <div className="stage" ref={surface}>
       {s.project.active!==0&&!s.dialogue&&s.library?.preview==null&&<div className="interaction" ref={pad} data-tool={tool}
