@@ -28,7 +28,7 @@
 .force-xyz{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
 .force-xyz input,.force-inline input{flex:auto;width:0;min-width:28px}
 .force-inline,.force-poles{font-size:11px}
-.force-compass{display:grid;gap:7px;margin:1px 8px 8px}
+.force-compass{display:grid;grid-template-columns:minmax(0,1fr);container:compass / inline-size;gap:7px;margin:1px 8px 8px}
 .force-stack>.force-compass{margin:0}
 .force-compass .ch0,.force-xyz .ch0{color:var(--x)}
 .force-compass .ch1,.force-xyz .ch1{color:var(--y)}
@@ -36,6 +36,18 @@
 .force-poles{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:3px}
 .force-poles button{padding:0;background:var(--base)}
 .force-inline label{flex:1;white-space:nowrap;gap:3px}
+/* Keep signs, fractions and units visible even in a narrow inspector. */
+@container compass (width<284px){
+  .force-compass .force-inline{display:grid;grid-template-columns:repeat(2,minmax(0,1fr)) auto;align-items:end;gap:var(--gap)}
+  .force-compass .force-inline label{display:grid;min-width:0;grid-template-columns:minmax(0,1fr) auto;row-gap:3px}
+  .force-compass .force-inline label>span{grid-column:1/-1}
+  .force-compass .force-inline .number{width:100%;min-width:0;padding-inline:4px}
+}
+@container compass (width<189px){
+  .force-compass .force-inline{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .force-compass .force-inline>button{grid-column:1/-1}
+  .force-poles{grid-template-columns:repeat(3,minmax(0,1fr))}
+}
 .force-stack .main-force{background:var(--chosen);color:var(--chosen-text)}
 .baked-range{color:var(--accent)}
 .body-list{max-height:210px;overflow:auto;border-radius:var(--radius);background:var(--base)}

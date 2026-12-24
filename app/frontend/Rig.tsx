@@ -112,9 +112,9 @@ export function RigDetails({s,light,frame}:{s:Workspace,light:boolean,frame:numb
   const l=r.lights[r.light]
   if(light)return <div className="rig-info">
     <div className="strip">
-      <Menu tip={t('ライトを選択','Select light')} items={r.lights.map((item,index)=>({
+      <Menu className="light-selector" tip={t('ライトを選択','Select light')} items={r.lights.map((item,index)=>({
         label:lamp(index)+' ・ '+label(item.kind),checked:index===r.light,run:()=>rig({Light:index})}))}>
-        {lamp(r.light)}　{label(l.kind)}</Menu>
+        <span><span>{lamp(r.light)}</span><span>{label(l.kind)}</span></span></Menu>
       <span className="spring"/>
       <Btn tip={l.off?t('点灯','Turn on'):t('消灯','Turn off')} icon={l.off?'hidden':'light'} active={!l.off} onClick={()=>rig('ToggleLight')}/>
       <Menu tip={t('ライト追加','Add light')} icon="plus" arrow={false} items={createItems(s).slice(3)}/>

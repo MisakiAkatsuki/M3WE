@@ -43,8 +43,8 @@ export function Compass({s,kind,vector:v}:{s:Workspace,kind:'light'|'gravity'|'w
         onClick={()=>submit(axes.map((_,j)=>i===j?n:0))}>{label}</Btn>
     }))}</div>
     <div className="force-inline">
-      <label>{t('方位角','Azimuth')}<NumberBox label={t('XからZへの角度（°）','Angle from X toward Z (°)')} v={bearing} min={-360} max={360} precision={1} onSet={n=>ang(n,tilt)}/>°</label>
-      <label>{t('仰角','Elevation')}<NumberBox label={t('水平面からの角度（°）','Angle above the XZ plane (°)')} v={tilt} min={-90} max={90} precision={1} onSet={n=>ang(bearing,n)}/>°</label>
+      <label><span>{t('方位角','Azimuth')}</span><NumberBox label={t('XからZへの角度（°）','Angle from X toward Z (°)')} v={bearing} min={-360} max={360} precision={1} onSet={n=>ang(n,tilt)}/>°</label>
+      <label><span>{t('仰角','Elevation')}</span><NumberBox label={t('水平面からの角度（°）','Angle above the XZ plane (°)')} v={tilt} min={-90} max={90} precision={1} onSet={n=>ang(bearing,n)}/>°</label>
       <Btn tip={t('方向を反転','Reverse direction')} onClick={()=>submit(v.map(x=>-x))}>{t('反転','Flip')}</Btn>
     </div>
   </div>
