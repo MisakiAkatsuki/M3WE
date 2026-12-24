@@ -55,6 +55,8 @@ pub struct Lamp {
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Rig {
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub(crate) gaze: BTreeMap<usize, crate::gaze::Gaze>,
     pub cameras: Vec<Vec<CameraKey>>,
     pub lights: Vec<Lamp>,
     pub camera: usize,
@@ -69,6 +71,7 @@ pub struct Rig {
 impl Default for Rig {
     fn default() -> Self {
         Self {
+            gaze: BTreeMap::new(),
             cameras: vec![vec![]],
             lights: vec![Lamp::default()],
             camera: 0,
@@ -85,6 +88,7 @@ impl Rig {
         self.cameras.len() == 1
             && self.lights.len() == 1
             && self.cuts.is_empty()
+            && self.gaze.is_empty()
             && !self.lights[0].off
     }
 
@@ -272,7 +276,7 @@ pub struct Extra {
 pub struct Snapshot(Rig, Vec<CameraKey>, Vec<LightKey>);
 
 impl Snapshot {
-    fn capture(s: &Scene) -> Self {
+    pub(crate) fn capture(s: &Scene) -> Self {
         Self(s.rig.clone(), s.camera.clone(), s.lights.clone())
     }
 

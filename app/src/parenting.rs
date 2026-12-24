@@ -308,6 +308,7 @@ impl<'a> Plan<'a> {
 }
 
 pub fn validate(s: &Scene) -> Result<()> {
+    crate::gaze::validate(s)?;
     let valid = |target: Option<(usize, usize)>| {
         target.is_none_or(|(i, b)| {
             s.actors

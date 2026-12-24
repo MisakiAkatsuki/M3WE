@@ -41,6 +41,7 @@ pub(super) enum Action {
     Object{actor:usize,command:super::objects::Control},
     Parent{command:super::attachment::Control,target:Target,frame:u32,version:String},
     ParentOptions{index:usize}, Bake{kind:super::bakes::Task},
+    FocusOptions{index:usize}, Gaze{actor:usize,revision:String,setting:Option<crate::gaze::Gaze>},
     Force{version:String,command:super::forces::Command},
     Quit, New, Open, Tab {id:String}, Close {id:String}, Save { #[serde(default)] copy:bool }, SaveAll,
     Appearance { theme:usize, language:UiLanguage },
@@ -139,6 +140,11 @@ impl Editor{
             anyhow::bail!("PMDの編集を完了してください")
         }
         if let ParentOptions{index}=&action{return super::attachment::choices(self.d(),*index);}
+        if let FocusOptions{index}=&action {
+            let d=self.d();
+            let m=&d.scene.actors.get(*index).context("モデルがありません")?.model;
+            return Ok(json!(m.bones.iter().map(|b|(&b.name,m.bone_label(&b.name,d.english_names))).collect::<Vec<_>>()));
+        }
         if let RenderTarget{settings}=action{return self.render_target(&settings)}
         if let ModelCard{token}=action{return self.model_card(token)}
         if matches!(action,ReadNotes){return Ok(self.d().studio_notes())}
@@ -213,7 +219,7 @@ impl Editor{
             |Background{..}|Physics{..}|Bake{..}|Rig{..}|Follow{..}|EditCut{..}|PlaceCut{..}
             |RecordRow|RecordEvent{..}|Key{..}|Property{..}|SaveAsset{..}|Paste|Object{..}
             |LightPreset{..}|Look{..}|Shadows{..}|ShadowKey{..}|Mattes{..}|Ground{..}
-            |Library{..}|Shelf{..}|Force{..}|Parent{..}|Handles{..}){
+            |Library{..}|Shelf{..}|Force{..}|Gaze{..}|Parent{..}|Handles{..}){
             anyhow::bail!(if self.d().english_ui{"Open a source scene to edit this."}else{"「シーン」に切り替えてから操作してください"});
         }
         if (self.d().is_sequence()||self.expression||self.composite.open(self.d())) && matches!(action,Wire{..}|Orbit{..}|Zoom{..}|Magnify{..}|Fit|View{..}|Perspective|Camera{..}|CameraValues{..}|BindView) {
@@ -249,7 +255,8 @@ impl Editor{
             }
             Object{actor,command}=>self.object_command(actor,command)?,
             Parent{command,target,frame,version}=>super::attachment::change(self.dm(),command,target,frame,version)?,
-            ParentOptions{..}=>unreachable!(),
+            Gaze{actor,revision,setting}=>crate::gaze::change(self.dm(),actor,revision,setting)?,
+            ParentOptions{..}|FocusOptions{..}=>unreachable!(),
             ReadNotes|ReadAssignment=>unreachable!(),
             WriteNotes{actor,slot,value,previous}=>{
                 ensure!(self.d().actor==actor||slot<2,"選択中のモデルが変わりました");
