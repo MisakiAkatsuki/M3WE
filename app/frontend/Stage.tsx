@@ -1,5 +1,5 @@
 import {navigation} from './gestures'
-import {commandKey,isMac} from './platform'
+import {commandKey} from './platform'
 import {monitorItems,Overlay} from './Projector'
 import {useEffect,useLayoutEffect,useMemo,useRef,useState} from 'react'
 import {Grip} from './Dock'
@@ -178,11 +178,11 @@ s.dialogue?<><Icon name="morph"/><strong className="text">{s.actors[s.actor]?.na
         {label:t('輪郭線を描画','Draw outlines'),checked:s.drawing.edges,run:()=>send('edges')}, '',
         t('影の方式','Shadow mode'),
         ...shades.map(([style,label])=>({label,checked:style===s.shadows,disabled:style==='dxr'&&dxrUnavailable,run:()=>send('shadows',{style})})), '',
-        {label:isMac?t('Metal の画質設定…','Metal quality settings…'):dxrUnavailable?t('DirectX 12 の設定…','DirectX 12 settings…'):t('レイトレーシング設定…','Ray tracing settings…'),run:()=>pane.set('quality')},
+        {label:t('スタイルと影の設定…','Style and shadow settings…'),run:()=>pane.set('quality-style')},
         {label:t('高解像度のセルフ影（4096 px）','High-resolution self shadows (4096 px)'),checked:s.drawing.high,disabled:s.shadows==='dxr',run:()=>send('highShadow')},
         {label:t('地面に落ちる影…','Ground shadow settings…'),run:()=>pane.set('ground')}
       ]}><Icon name="image"/><span className="look-title">{t('見た目','Look')}</span><span>{look}</span></Menu>
-      {fallback&&<Btn tip={t('DXR が使えないため、通常の描画でプレビューしています。描画方式を変更','DXR is unavailable. Showing rasterized preview. Change renderer')} onClick={()=>pane.set('quality')}>{t('DXR 未使用','DXR inactive')}</Btn>}
+      {fallback&&<Btn tip={t('DXR が使えないため、通常の描画でプレビューしています。描画方式を変更','DXR is unavailable. Showing rasterized preview. Change renderer')} onClick={()=>pane.set('quality-gpu')}>{t('DXR 未使用','DXR inactive')}</Btn>}
       <Menu className="viewer-guides" tip={t('ガイド','Guides')} icon="grid" items={[
         {label:t('操作ビューの床グリッド','Work view grid'),checked:s.grid,run:()=>send('grid')},'',
         ...sizes.map((label,n)=>({label,checked:!!(guide&(1<<n)),run:()=>setGuide(guide^(1<<n))})), '',

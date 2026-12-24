@@ -5,6 +5,7 @@ import {EdgeGrip} from './Dock'
 import type {Workspace,Matte,ShadowOutput,RenderMap,OutputSummary} from './store'
 import {Btn,Icon,NumberBox,Menu,Switch} from './widgets'
 import {RenderRange,type Scope} from './RenderRange'
+import {PanelTabs} from './Panel'
 import {LookSwitch} from './Quality'
 import {editProject} from './Sequence'
 import {composing,editingText} from './typing'
@@ -271,20 +272,7 @@ export function Output({s,tool}:{s:Workspace,tool:string}){
       <strong>{done.name}　/　{labels.find(([k])=>k===done.mode)?.[1]}</strong>
       <RenderSummary info={done.settings} mode={done.mode} count={done.total}/>
     </div>:<>
-      <div className="render-modes" role="tablist" aria-label={t('出力の種類','Output type')}
-        onKeyDown={e=>{
-          if(composing(e)||e.altKey||e.ctrlKey||e.metaKey||e.shiftKey)return
-          const index=labels.findIndex(([value])=>value===mode),n=labels.length
-          const next=e.key==='Home'?0:e.key==='End'?n-1:e.key==='ArrowLeft'?(index+n-1)%n:e.key==='ArrowRight'?(index+1)%n:-1
-          if(next<0)return
-          e.preventDefault();e.stopPropagation()
-          if(next!==index)modeSet(labels[next][0])
-          e.currentTarget.querySelectorAll<HTMLButtonElement>('[role=tab]')[next]?.focus()
-        }}>
-        {labels.map(([value,label])=><button type="button" key={value} id={'render-'+value} role="tab"
-          aria-selected={mode===value} aria-controls="render-options" tabIndex={mode===value?0:-1}
-          onClick={()=>modeSet(value)}>{label}</button>)}
-      </div>
+      <PanelTabs className="render-modes" prefix="render" label={t('出力の種類','Output type')} options={labels} value={mode} change={modeSet}/>
       <div className="render-body" id="render-options" role="tabpanel" aria-labelledby={'render-'+mode} ref={scroll}>
       {!details?<><section className="render-group">
         <h3>{t('出力設定','Output settings')}</h3>

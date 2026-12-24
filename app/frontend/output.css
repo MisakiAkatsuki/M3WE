@@ -33,9 +33,6 @@ main.fallback~.render-panel{top:66px}
 .render-panel[data-left=true]{right:auto;left:4px}
 .render-row .render-scope{width:100%;min-width:0}
 .render-scope>.text{min-width:0;flex:1;text-align:start}
-.render-modes{flex:none;display:grid;grid-auto-flow:column;grid-auto-columns:minmax(max-content,1fr);gap:var(--gap);background:var(--layer);padding:0 14px;border-bottom:1px solid var(--line)}
-.render-modes button{border-radius:var(--radius) var(--radius) 0 0;position:relative;top:1px;height:var(--bar);background:transparent;color:var(--soft);padding-inline:6px}
-.render-modes button[aria-selected=true],.render-modes button[aria-selected=true]:hover:enabled{color:var(--text);font-weight:600;background:var(--panel);border-color:var(--line);border-bottom-color:var(--panel)}
 .render-body{flex:1;min-height:0;padding:0 18px 14px;overflow:auto;overscroll-behavior:contain;overflow-anchor:none}
 .render-body .strip{gap:6px;padding:0;min-height:26px;flex-wrap:wrap;background:transparent}
 .render-body .strip>*{min-width:0}
