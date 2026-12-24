@@ -350,7 +350,8 @@ function Editor({s}:{s:Workspace}){
         else if(!s.dialogue&&s.time.span)void send('choose',{target:s.events.active??s.target,frames:[]})
         return
       }
-      if(e.target instanceof HTMLButtonElement&&(key==='Enter'||key==='Space')&&e.target.matches(':focus-visible'))return
+      if((key==='Enter'||key==='Space')&&e.target instanceof HTMLElement&&
+        (e.target.matches('summary,a[href]')||e.target.matches('button:focus-visible')))return
       if((s.dialogue||mode==='clips')&&['Enter','S','Ctrl+X','Ctrl+C','Ctrl+V','Ctrl+D','Ctrl+A','Delete','Backspace'].includes(key))return
       const cmd=binds.get(key)
       if(!cmd)return
@@ -378,7 +379,8 @@ function Editor({s}:{s:Workspace}){
   </div>
   if(detached)return <><MediaProvider key={s.tab} s={s} mode={mode}><Detached panel={detached} content={content}/></MediaProvider>
     {guide}{find&&<CommandSearch entries={commands} close={()=>search(false)}/>}</>
-  return <main data-render-left={renderLeft} className={[fallback?'fallback':'',tool?.startsWith('output-')?'render-open':''].join(' ')}>
+  const rendering=!!tool?.startsWith('output-')
+  return <main data-render-left={renderLeft} className={[fallback?'fallback':'',rendering?'render-open':''].join(' ')}>
     {fallback&&<div className="strip menus">
       {menus.map(([name,items])=><Menu key={name} items={items} tip={name} arrow={false}>{name}</Menu>)}
     </div>}
@@ -407,7 +409,9 @@ function Editor({s}:{s:Workspace}){
         <Menu className="theme-switch" tip={t('配色','Appearance')} icon="half" items={[t('OSに合わせる','System'),t('ダーク','Dark'),t('ライト','Light')].map((label,theme)=>({label,checked:s.prefs.theme===theme,run:()=>send('appearance',{theme,language:s.prefs.language})}))}>
           <span>{t('配色','Theme')}</span></Menu>
       </CommandStrip>
-      {divider}<Btn className="render-launch" icon="movie" tip={t('レンダリング　Ctrl＋M','Render  Ctrl+M')} onClick={()=>openOutput('movie')}><span>{t('レンダリング…','Render…')}</span></Btn>
+      {divider}<Btn className="render-launch" icon="movie" aria-expanded={rendering} aria-controls={rendering?'render-panel':undefined}
+        tip={rendering?t('レンダリング設定を閉じる　Esc','Close render settings  Esc'):t('レンダリング　Ctrl＋M','Render  Ctrl+M')}
+        onClick={()=>rendering?pane.set(null):openOutput('movie')}><span>{t('レンダリング','Render')}</span></Btn>
       </div>
     </header>
     {scopeAbove&&<div className="strip scope-bar"><ProjectNav s={s}/></div>}

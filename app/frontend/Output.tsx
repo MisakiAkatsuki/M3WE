@@ -7,6 +7,7 @@ import {Btn,Icon,NumberBox,Menu,Switch} from './widgets'
 import {RenderRange,type Scope} from './RenderRange'
 import {LookSwitch} from './Quality'
 import {editProject} from './Sequence'
+import {composing,editingText} from './typing'
 import './output.css'
 
 type Mode='still'|'sequence'|'movie'|'ae'
@@ -56,7 +57,8 @@ function displayPath(path:string){
   if(parts.length<3)return path
   const sep=path.includes('\\')?'\\':'/'
   const leaf=parts.at(-1)??''
-  return [parts[0],'…',...(leaf.length<16?parts.slice(-2):[leaf])].join(sep)
+  const pair=parts.slice(-2).join(sep)
+  return [parts[0],'…',pair.length<=24?pair:leaf].join(sep)
 }
 const defaultTransfer={scriptOnly:true,camera:true,lights:true,models:true,anchor:'center',selected:null as [number,string]|null}
 
@@ -99,8 +101,33 @@ export function Output({s,tool}:{s:Workspace,tool:string}){
   const [submitted,submit]=useState(false)
   const [previous,dismiss]=useState(o.result?.id)
   const done=o.result&&o.result.id!==previous?o.result:null
+  const panel=useRef<HTMLElement>(null)
   const scroll=useRef<HTMLDivElement>(null)
-  useLayoutEffect(()=>{scroll.current?.scrollTo(0,0)},[mode,details,done])
+  const returnToMaps=useRef(false)
+  useLayoutEffect(()=>{
+    const root=panel.current!
+    const opener=document.activeElement
+    const selected=root.querySelector<HTMLElement>('[role=tab][aria-selected=true]')
+    ;(selected??root).focus({preventScroll:true})
+    return ()=>{
+      if(pane.get()!==null||(!root.contains(document.activeElement)&&document.activeElement!==document.body))return
+      if(opener instanceof HTMLElement&&opener!==document.body&&opener.isConnected)opener.focus({preventScroll:true})
+      if(root.contains(document.activeElement)||document.activeElement===document.body)
+        document.querySelector<HTMLElement>('.render-launch')?.focus({preventScroll:true})
+    }
+  },[])
+  useLayoutEffect(()=>{
+    const body=scroll.current
+    if(!body)return
+    if(returnToMaps.current){
+      returnToMaps.current=false
+      const more=body.querySelector<HTMLElement>('.render-more')
+      if(more){more.focus({preventScroll:true});more.scrollIntoView({block:'nearest'});return}
+    }
+    body.scrollTop=0
+    if(details)body.querySelector<HTMLElement>('.render-passes button')?.focus({preventScroll:true})
+  },[mode,details,done?.id])
+  function backToSettings(){returnToMaps.current=true;detail(false)}
   useEffect(()=>{detail(false)},[mode])
   const [transfer,transferSet]=useState(defaultTransfer)
   const aeSet=(changes:Partial<typeof transfer>)=>transferSet({...transfer,...changes})
@@ -229,7 +256,12 @@ export function Output({s,tool}:{s:Workspace,tool:string}){
   const meta=[jsx?'JSX':ae?t('JSX＋PNG連番','JSX + PNGs'):labelFor(format),width+' × '+height,
     !still&&fps+' fps',still?start+' F':start+' – '+end+' F'].filter(Boolean).join('　 /　')
   const {renderLeft}=panelSides.use()
-  return <aside className="render-panel" aria-label={heading} data-left={renderLeft}>
+  return <aside id="render-panel" ref={panel} tabIndex={-1} className="render-panel" aria-label={heading} data-left={renderLeft}
+    onKeyDown={e=>{
+      if(details&&e.key==='Escape'&&!busy&&!done&&!e.defaultPrevented&&!composing(e)&&!editingText(e.target)&&!document.querySelector('.popup,[role=dialog]')){
+        e.preventDefault();e.stopPropagation();backToSettings()
+      }
+    }}>
     <div className="workflow-title"><EdgeGrip panel="render"/><Icon name="movie"/><strong>{heading}</strong>
       <span className="text" title={project}>{project}</span><span className="spring"/>
       <Btn tip={t('閉じる　Esc','Close  Esc')} icon="close" onClick={close}/></div>
@@ -239,20 +271,31 @@ export function Output({s,tool}:{s:Workspace,tool:string}){
       <strong>{done.name}　/　{labels.find(([k])=>k===done.mode)?.[1]}</strong>
       <RenderSummary info={done.settings} mode={done.mode} count={done.total}/>
     </div>:<>
-      <div className="render-modes" role="group" aria-label={t('出力の種類','Output type')}>
-        {labels.map(([value,label])=><Btn key={value} tip={label} active={mode===value&&!details} onClick={()=>modeSet(value)}>{label}</Btn>)}
+      <div className="render-modes" role="tablist" aria-label={t('出力の種類','Output type')}
+        onKeyDown={e=>{
+          if(composing(e)||e.altKey||e.ctrlKey||e.metaKey||e.shiftKey)return
+          const index=labels.findIndex(([value])=>value===mode),n=labels.length
+          const next=e.key==='Home'?0:e.key==='End'?n-1:e.key==='ArrowLeft'?(index+n-1)%n:e.key==='ArrowRight'?(index+1)%n:-1
+          if(next<0)return
+          e.preventDefault();e.stopPropagation()
+          if(next!==index)modeSet(labels[next][0])
+          e.currentTarget.querySelectorAll<HTMLButtonElement>('[role=tab]')[next]?.focus()
+        }}>
+        {labels.map(([value,label])=><button type="button" key={value} id={'render-'+value} role="tab"
+          aria-selected={mode===value} aria-controls="render-options" tabIndex={mode===value?0:-1}
+          onClick={()=>modeSet(value)}>{label}</button>)}
       </div>
-      <div className="render-body" ref={scroll}>
+      <div className="render-body" id="render-options" role="tabpanel" aria-labelledby={'render-'+mode} ref={scroll}>
       {!details?<><section className="render-group">
         <h3>{t('出力設定','Output settings')}</h3>
         <div className="render-row"><span>{t('出力対象','Source')}</span>
-          <Menu className="render-scope" tip={scopeName+'　'+t('書き出すシーンまたはシーケンスを開く','Open the scene or sequence to render')}
+          <Menu className="render-scope" tip={(sequence?t('シーケンス','Sequence'):t('シーン','Scene'))+'　'+scopeName+'　'+t('出力対象を変更','Change render source')}
             icon={sequence?'sequence':'scene'} items={[
               t('シーケンス','Sequence'),
               {label:s.project.name,icon:'sequence',checked:sequence,disabled:ae,run:()=>!sequence&&editProject(s,'open',{id:0})},
               t('シーン','Scenes'),...s.project.scenes.map(a=>({label:a.name,icon:'scene' as const,
                 checked:a.id===s.project.active,run:()=>a.id!==s.project.active&&editProject(s,'open',{id:a.id})}))
-            ]}><strong>{sequence?t('シーケンス','Sequence'):t('シーン','Scene')}</strong><span className="text">{scopeName}</span></Menu>
+            ]}><span className="text">{scopeName}</span></Menu>
         </div>
         <div className="render-row"><span>{t('形式','Format')}</span><div className="render-pair">
           {ae?<Switch value={jsx?'script':'package'} change={v=>aeSet({scriptOnly:v==='script'})}
@@ -336,7 +379,7 @@ export function Output({s,tool}:{s:Workspace,tool:string}){
         </div>
       </details>
       </>:<section className="render-passes">
-        <div className="strip"><Btn tip={t('設定に戻る','Back to settings')} icon="left" onClick={()=>detail(false)}/>
+        <div className="strip"><Btn tip={t('設定に戻る　Esc','Back to settings  Esc')} icon="left" onClick={backToSettings}/>
           <h3>{t('マット・マップ','Mattes and maps')}</h3>
           <span className="spring"/><span>{width} × {height}　{still?start:start+' – '+end} F</span></div>
       <details className="mattes"><summary>{t('モデル別マット','Model mattes')}　{mattes.length}</summary>
@@ -443,8 +486,8 @@ export function Output({s,tool}:{s:Workspace,tool:string}){
         <><Btn tip={t('閉じる　Esc','Close  Esc')} onClick={close}>{t('閉じる','Close')}</Btn>
           <span className="spring"/>
           {busy?<span>{t('閉じても処理は続きます','Processing continues in the background.')}</span>:
-            details?<Btn icon="left" className="workflow-primary" tip={t('設定に戻る','Back to settings')}
-              onClick={()=>detail(false)}>{t('設定に戻る','Back to settings')}</Btn>:
+            details?<Btn icon="left" className="workflow-primary" tip={t('設定に戻る　Esc','Back to settings  Esc')}
+              onClick={backToSettings}>{t('設定に戻る','Back to settings')}</Btn>:
               <Btn className="workflow-primary" icon={jsx?'export':'play'} solid={!jsx} disabled={!!reason||!target||submitted}
                 tip={reason||action} onClick={()=>execute(false)}>{action}</Btn>}
         </>}
