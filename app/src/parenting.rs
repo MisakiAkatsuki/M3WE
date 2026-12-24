@@ -309,6 +309,7 @@ impl<'a> Plan<'a> {
 
 pub fn validate(s: &Scene) -> Result<()> {
     crate::gaze::validate(s)?;
+    crate::target_camera::validate(s)?;
     let valid = |target: Option<(usize, usize)>| {
         target.is_none_or(|(i, b)| {
             s.actors
@@ -422,10 +423,10 @@ pub fn camera_motion(d: &Document) -> Result<crate::motion::Motion> {
     if !d.scene.lights.is_empty() { d.scene.require_vmd_light()?; }
     let s = &d.scene;
     ensure!(
-        !s.camera.is_empty() || !s.lights.is_empty() || !s.shadows.is_empty(),
+        crate::target_camera::active(s,s.rig.camera) || !s.camera.is_empty() || !s.lights.is_empty() || !s.shadows.is_empty(),
         "カメラ、ライトまたはセルフ影のキーを登録してください"
     );
-    let camera = if s.camera.iter().any(hooked) {
+    let camera = if crate::target_camera::active(s,s.rig.camera) || s.camera.iter().any(hooked) {
         bake_camera(d, 0, s.end)?
     } else {
         s.camera.clone()
@@ -460,6 +461,7 @@ fn camera_actors(s: &Scene, to: u32) -> Vec<usize> {
             pending.push(actor);
         }
     };
+    crate::target_camera::dependencies(s,s.rig.camera, |id| add(id,&mut needed,&mut pending));
     for (index, key) in s.camera.iter().enumerate() {
         if index > 0 && key.frame > to { break; }
         if let Some((owner, _)) = key.parent {
@@ -502,17 +504,20 @@ pub(crate) fn sample_camera(
     let count = selected.map_or((to - from + 1) as usize, |keys| keys.len());
     let mut keys = Vec::with_capacity(count);
     let actors = camera_actors(s, to);
+    let tracking = crate::target_camera::active(s,s.rig.camera);
     let mut sample = cache.camera_frames(s, version, physics, &actors);
     let mut prior = Vec3::ZERO;
     for f in 0..=to {
         ensure!(step(f), "カメラの追従変換を中止しました");
         let at = f as f32;
-        let rig = if actors.is_empty() { Vec::new() } else { sample(at) };
+        let mut rig = if actors.is_empty() { Vec::new() } else { sample(at) };
+        if !rig.is_empty() { crate::gaze::apply(s, at, &mut rig); }
         let basis = mount(s, at, |i, b| rig.get(i)?.get(b).copied());
         let local = scene::local_view(s, at);
-        let c = transform(local, basis);
+        let c = crate::target_camera::evaluate(s, s.rig.camera, at, transform(local,basis),
+            |i,b| rig.get(i)?.get(b).copied());
         let mut rotation = c.rotation;
-        if basis.q != Quat::IDENTITY || prior != Vec3::ZERO {
+        if tracking || basis.q != Quat::IDENTITY || prior != Vec3::ZERO {
             if let Ok(i) = s.camera.binary_search_by_key(&f, |k| k.frame)
                 && i > 0
                 && s.camera[i - 1].frame + 1 == f
@@ -553,10 +558,13 @@ pub(crate) fn sample_camera(
 pub(crate) fn camera_snapshot(source: &Scene) -> Scene {
     let mut scene = crate::ui::dynamics_panel::freeze_task::animation(source);
     scene.camera.clone_from(&source.camera);
+    scene.rig.clone_from(&source.rig);
     scene.width = source.width;
     scene.height = source.height;
     for (actor, original) in scene.actors.iter_mut().zip(&source.actors) {
         actor.motion.hidden_all = original.motion.hidden_all;
+        actor.motion.overlays.clone_from(&original.motion.overlays);
+        actor.motion.phrases.clone_from(&original.motion.phrases);
     }
     scene
 }
@@ -587,8 +595,10 @@ impl CameraBake {
         })
     }
 
-    pub(crate) fn compute(self, step: impl FnMut(u32) -> bool) -> Result<Vec<CameraKey>> {
+    pub(crate) fn compute(mut self, step: impl FnMut(u32) -> bool) -> Result<Vec<CameraKey>> {
         let (a, b) = (self.start, self.last);
+        // Bake only the external parent. The camera target stays editable.
+        self.scene.rig.targets.clear();
         let s = &self.scene;
         ensure!(
             s.camera.iter().any(|k| k.frame >= a && k.frame <= b && hooked(k))

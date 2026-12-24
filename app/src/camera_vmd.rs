@@ -21,7 +21,7 @@ use std::{
 fn full_motion(scene: &Scene) -> Result<Motion> {
     if !scene.lights.is_empty() { scene.require_vmd_light()?; }
     ensure!(
-        !scene.camera.is_empty() || !scene.lights.is_empty() || !scene.shadows.is_empty(),
+        crate::target_camera::active(scene,scene.rig.camera) || !scene.camera.is_empty() || !scene.lights.is_empty() || !scene.shadows.is_empty(),
         "カメラ、ライトまたはセルフ影のキーを登録してください"
     );
     Ok(Motion {
@@ -38,7 +38,8 @@ pub(crate) struct CameraSnapshot {
 
 impl CameraSnapshot {
     pub(crate) fn new(d:&Document,selection:bool)->Result<Option<Self>>{
-        if d.camera_vmd_local(selection)||!d.scene.camera.iter().any(parenting::hooked){return Ok(None)}
+        let rigged=crate::target_camera::active(&d.scene,d.scene.rig.camera);
+        if d.camera_vmd_local(selection)||(!rigged&&!d.scene.camera.iter().any(parenting::hooked)){return Ok(None)}
         let from_zero=if selection {
             let (scene,reset,_)=transfer::selection_options(d)?;
             if !scene{return Ok(None)}
@@ -46,7 +47,7 @@ impl CameraSnapshot {
         } else {false};
         let data=if selection{
             let keys=transfer::selected(d,true,false,false)?;
-            if !keys.camera.iter().any(parenting::hooked){return Ok(None)}
+            if keys.camera.is_empty()||(!rigged&&!keys.camera.iter().any(parenting::hooked)){return Ok(None)}
             keys
         }else{ full_motion(&d.scene)? };
         let origin=if from_zero{transfer::first_key(&data)}else{None};
@@ -90,7 +91,7 @@ impl CameraSource<'_> {
         let selected = (!data.camera.is_empty()).then_some(data.camera.as_slice());
         let source = selected.unwrap_or(&self.scene.camera);
         let mut total = 1;
-        if source.iter().any(parenting::hooked) {
+        if crate::target_camera::active(self.scene,self.scene.rig.camera) || source.iter().any(parenting::hooked) {
             let to = data.camera.last().map_or(self.scene.end, |key| key.frame);
             ensure!(
                 to <= self.scene.end && to <= 180_000,

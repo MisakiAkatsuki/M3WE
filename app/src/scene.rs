@@ -242,32 +242,46 @@ pub fn face(keys: &[FaceKey], f: f32) -> f32 {
     between(keys, f, |k| k.frame).map_or(0., |(a, b, u)| a.value + (b.value - a.value) * u)
 }
 pub fn view(s: &Scene, f: f32) -> Camera {
-    view_of_track(s, f, s.output_track(f))
+    view_of_track(s, f, s.rig.output_at(f as u32))
 }
-pub(crate) fn view_of_track(s: &Scene, f: f32, keys: &[CameraKey]) -> Camera {
-    let base = parenting::track_mount(keys, f, |i, b| {
-        let values = walk_subset(s, f, Some(&[i]), |_, _, _| {});
+pub(crate) fn view_of_track(s: &Scene, f: f32, index: usize) -> Camera {
+    let keys=s.camera_track(index);
+    let mut last=None;
+    let mut values=Vec::new();
+    let mut get=|i:usize,b:usize| {
+        if last!=Some(i) {
+            values=walk_subset(s, f, Some(&[i]), |_, _, _| {});
+            last=Some(i);
+        }
         values.get(i)?.get(b).copied()
-    });
-    parenting::transform(sample_view(s, f, keys), base)
+    };
+    let basis=parenting::track_mount(keys, f, &mut get);
+    let world=parenting::transform(sample_view(s,f,keys),basis);
+    crate::target_camera::evaluate(s,index,f,world,get)
 }
 pub(crate) fn view_with_rigs(s:&Scene,f:f32,rigs:&[Skeleton])->Camera{
-    let keys=s.output_track(f);
-    let base=parenting::track_mount(keys,f,|i,b|rigs.get(i)?.get(b).copied());
-    parenting::transform(sample_view(s,f,keys),base)
+    let index=s.rig.output_at(f as u32);
+    let keys=s.camera_track(index);
+    let get=|i:usize,b:usize| rigs.get(i)?.get(b).copied();
+    let base=parenting::track_mount(keys,f,get);
+    crate::target_camera::evaluate(s,index,f,parenting::transform(sample_view(s,f,keys),base),get)
 }
 pub fn view_with_pose(s: &Scene, f: f32, poses: &[Pose]) -> Camera {
-    track_view_with_pose(s, f, poses, s.output_track(f))
+    track_view_with_pose(s, f, poses, s.rig.output_at(f as u32))
 }
-pub(crate) fn track_view_with_pose(s: &Scene, f: f32, poses: &[Pose], keys: &[CameraKey]) -> Camera {
-    let base = parenting::track_mount(keys, f, |i, b| {
+pub(crate) fn track_view_with_pose(s: &Scene, f: f32, poses: &[Pose], index:usize) -> Camera {
+    projected_camera(s, f, poses, index, sample_view(s, f, s.camera_track(index)))
+}
+pub(crate) fn projected_camera(s:&Scene, f:f32, poses:&[Pose], index:usize, local:Camera)->Camera {
+    let get=|i:usize,b:usize| {
         let actor = poses.get(i)?;
         Some(Joint {
             p: *actor.joints.get(b)?,
             q: *actor.orientations.get(b)?,
         })
-    });
-    parenting::transform(sample_view(s, f, keys), base)
+    };
+    let base = parenting::track_mount(s.camera_track(index), f, get);
+    crate::target_camera::evaluate(s,index,f,parenting::transform(local,base),get)
 }
 pub(crate) fn local_view(s: &Scene, f: f32) -> Camera {
     sample_view(s, f, &s.camera)

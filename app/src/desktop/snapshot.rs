@@ -143,10 +143,13 @@ impl Editor {
         let info=self.gpu.as_ref().map(|r|json!({"gpu":r.adapter_name,"backend":format!("{:?}",r.backend)}));
         let lens=d.orbit.as_ref().map(|w|crate::camera_follow::work_projection_label(w,d.english_ui));
         let rig=&s.rig;
-        let rig_state=json!({"perspective":crate::scene::local_view(s,d.frame as f32).perspective,"camera":rig.camera,"cameras":rig.cameras.len(),"light":rig.light,
+        let lens_key=crate::scene::local_view(s,d.frame as f32);
+        let rig_state=json!({"perspective":lens_key.perspective,"camera":rig.camera,"cameras":rig.cameras.len(),"light":rig.light,
             "lights":rig.lights.iter().map(|l|json!({"kind":l.kind,"off":l.off})).collect::<Vec<_>>(),
             "out":rig.output_at(d.frame),"base":rig.output,"finder":d.finder_camera(),"cuts":rig.cuts,"dissolves":rig.dissolves,
             "gaze":crate::gaze::state(s,d.actor),
+            "aim":rig.targets.get(&rig.camera), "aimPoint":lens_key.target,
+            "aimed":rig.targets.iter().filter_map(|(id,c)|c.enabled.then_some(*id)).collect::<Vec<_>>(),
             "anchor":d.follow.anchor,"edit":d.follow.edit,"playback":d.follow.playback});
         json!({
             "v":self.serial, "tabs":tabs, "tab":d.mcp_id.to_string(), "startScreen":self.starter,

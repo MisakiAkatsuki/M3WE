@@ -17,6 +17,6 @@
 .focus-fields{display:grid;grid-template-columns:minmax(0,1fr);gap:4px}
 .focus-fields select,.focus-fields .find{width:100%;min-width:0}
 .focus-fields .find input{flex:1;min-width:0}
-.focus-fields .axis-values label{display:flex;align-items:center;gap:3px}
+.focus-fields .axis-values label,.focus-offset label{display:flex;align-items:center;gap:3px}
 .tracking-strength{display:grid;grid-template-columns:repeat(auto-fit,minmax(82px,1fr));gap:4px}
 .tracking-strength .number{min-width:32px;width:48px;flex:1}

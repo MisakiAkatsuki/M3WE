@@ -454,7 +454,7 @@ impl Surface {
     fn prepare_shot(&mut self,s:&Scene,pose:&[scene::Pose],time:f32) {
         if let Some(renderer)=&mut self.renderer {
             renderer.post.alternate=s.rig.other_shot(time,s.end).map(|(index,weight)|{
-                let mut view=scene::track_view_with_pose(s,time,pose,s.camera_track(index));
+                let mut view=scene::track_view_with_pose(s,time,pose,index);
                 view.aspect=self.width as f32/self.height as f32;
                 (view,weight)
             });
