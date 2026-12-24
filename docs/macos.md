@@ -12,11 +12,25 @@ npm ci
 ./scripts/build-macos.sh
 ```
 
-`app/target/release/bundle/macos/M3WE.app` が生成されます。本体と一緒に、MMD Link 用の `app/target/release/MMDFileHost` もビルドします。本体の起動にこの補助プログラムは不要です。ビルド時には Apple シリコンのリンカーが自動で生成する匿名の署名だけを使います。開発者証明書、公証、インストーラーは使いません。
+`app/target/release/bundle/macos/M3WE.app` が生成されます。本体と一緒に、MMD Link 用の `app/target/release/MMDFileHost` もビルドします。本体の起動にこの補助プログラムは不要です。本体、補助プログラム、AE プラグインには Apple シリコンのリンカーが自動で生成する匿名の署名だけを使います。Finder の拡張 2 本だけはサンドボックスのために Xcode の「ローカル実行用」の匿名の自動署名を使います。開発者証明書、公証、インストーラーは使いません。
 
 1. `M3WE.app` をホームの「アプリケーション」またはシステムの「アプリケーション」に置きます。更新前に本体と After Effects を終了してください。
 2. アプリをダブルクリックして起動します。作品は「ファイル」から開くか、Finder で `.m3we` を開きます。複数の版がある場合は「このアプリケーションで開く」で選択してください。
 3. 編集操作は[本体の使い方](../app/README.md)を参照してください。保存は ⌘S、取り消しは ⌘Z、やり直しは ⇧⌘Z です。タブの移動は ⌃Tab と ⌃⇧Tab です。
+
+## Finder で作品を確認する
+
+編集画面で現在のフレームの描画が終わってから作品を保存すると、長辺 640 ピクセル以下の画像が `.m3we` に入ります。Finder のアイコンプレビューを有効にするとサムネイルが表示されます。ファイルを選び、スペースキーを押すと Quick Look で確認できます。拡張を無効にしている場合は「システム設定」の Quick Look の項目で M3WE の拡張を確認してください。
+
+アプリを移動したあとも書類のアイコンしか表示されない場合は、アプリを置いた場所を確認し、次の手順で拡張を再登録できます。システム側に置いた場合は、先頭の行を `app="/Applications/M3WE.app"` に置き換えてください。
+
+```sh
+app="$HOME/Applications/M3WE.app"
+pluginkit -a "$app/Contents/PlugIns/M3WEThumbnail.appex"
+pluginkit -a "$app/Contents/PlugIns/M3WEPreview.appex"
+```
+
+画像は作品の一部として保存されるため、作品を渡した相手にも見えます。Finder は作品の先頭にある画像だけを使います。外付けドライブのモデルやテクスチャは読み込みません。以前の作品、描画中で画像を取得できなかった作品、一括保存で背面にあった作品には画像が付かない場合があります。目的のタブを表示し、描画後に再保存してください。コマンドラインで画像付きの複製を作る場合は `M3WE --save-as SCENE NEW_FILE.m3we --thumbnail` を使います。通常の `--save-as` では画像を付けません。
 
 ## After Effects と連携する
 

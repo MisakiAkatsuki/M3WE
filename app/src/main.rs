@@ -205,7 +205,7 @@ fn cli(args: &[String]) -> Result<()> {
         println!("M3WE --bake-gpu SCENE NEW_FILE.m3we START END");
         println!("--mcp は標準入出力で接続します。あらかじめ編集画面で接続を許可してください。");
         println!(
-            "M3WE [--dark | --light] [--windowed] [SCENE ...]\n--inspect SCENE\n--dialogue SCENE NEW_FILE.m3we MODEL START DURATION READING\n--list-dialogue SCENE MODEL\n--export SCENE CONFIG.json DEST\n--preview SCENE CONFIG.json NEW.png [SAMPLE_INDEX] [MATTE_ACTOR | ground | ground-N | stage | models | shadow-N | map-NAME]\n--save-as SCENE NEW_FILE.m3we\n--render SCENE IMAGE.png [FRAME]\n--sequence SCENE NEW_DIR START END [--ae [--with-wav]]\n--bench SCENE [FRAMES]\n--ui-bench SCENE NEW_FILE.json [FRAMES] [--full-hd]"
+            "M3WE [--dark | --light] [--windowed] [SCENE ...]\n--inspect SCENE\n--dialogue SCENE NEW_FILE.m3we MODEL START DURATION READING\n--list-dialogue SCENE MODEL\n--export SCENE CONFIG.json DEST\n--preview SCENE CONFIG.json NEW.png [SAMPLE_INDEX] [MATTE_ACTOR | ground | ground-N | stage | models | shadow-N | map-NAME]\n--save-as SCENE NEW_FILE.m3we [--thumbnail]\n--render SCENE IMAGE.png [FRAME]\n--sequence SCENE NEW_DIR START END [--ae [--with-wav]]\n--bench SCENE [FRAMES]\n--ui-bench SCENE NEW_FILE.json [FRAMES] [--full-hd]"
         );
         println!("--sequence の AE 連携で元の WAV をコピーする場合は --ae --with-wav を指定してください。");
         println!("--export で JSX のみを保存する場合は設定の ae と ae_data.scriptOnly を true にし、出力先に .jsx を指定してください。");
@@ -561,12 +561,35 @@ fn cli(args: &[String]) -> Result<()> {
         return Ok(());
     }
     if args[0] == "--save-as" {
-        ensure!(args.len() == 3, "--save-as SCENE NEW_FILE.m3we");
+        let thumbnail = args.len() == 4 && args[3] == "--thumbnail";
+        ensure!(args.len() == 3 || thumbnail, "--save-as SCENE NEW_FILE.m3we [--thumbnail]");
         let dest = Path::new(&args[2]);
         ensure!(
             !dest.try_exists()?,
             "新しいプロジェクト名を指定してください"
         );
+        if thumbnail {
+            let mut doc = edit::Document::from_open(file, s, settings)?;
+            let mut save = doc.save_snapshot()?;
+            let mut job = doc.output.clone();
+            (job.width,job.height) = project::thumbnail::fit(job.size(&doc.scene),640);
+            job.format = export::Format::Png;
+            job.scale = 1;
+            job.start = doc.frame;
+            job.end = doc.frame;
+            job.ae = false;
+            job.sequence = false;
+            job.transparent = false;
+            job.audio = None;
+            job.mattes.clear();
+            job.maps.passes.clear();
+            job.shadow_mattes = Default::default();
+            let mut image = export::preview_layer(&doc.scene,&job,&mut doc.cache,0,
+                None,None,None,|_|true)?.pixels;
+            for p in image.pixels_mut() { p.0.swap(0,2); }
+            save.set_thumbnail(image);
+            return save.write_to(dest,project::SaveTarget::New);
+        }
         return project::save(dest, &s, settings);
     }
     if args[0] == "--sequence" {

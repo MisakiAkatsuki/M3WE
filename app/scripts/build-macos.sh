@@ -52,6 +52,7 @@ info = dict(CFBundleIdentifier=identifier, CFBundleName=name, CFBundleDisplayNam
 with open(sys.argv[1],'wb') as file:
     plistlib.dump(info,file)
 PY
+python3 scripts/quicklook-macos.py "$out"
 python3 scripts/check-macos.py "$work/M3WE.app" target/release/MMDFileHost
 ditto "$work/M3WE.app" "$dest/M3WE.app"
 printf 'Built %s/M3WE.app\n' "$dest"

@@ -8,6 +8,9 @@ use std::fs::{self, File};
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 
+#[path = "project_thumbnail.rs"]
+pub(crate) mod thumbnail;
+
 const MAX_PROJECT: u64 = 256 << 20;
 pub(crate) const MAX_ACTORS: usize = 510;
 const VERSION: u32 = 2;
@@ -61,10 +64,11 @@ pub(crate) fn scene_guids(scene: &Scene) -> Result<Vec<String>> {
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Document {
-    #[serde(default,skip_serializing_if="Option::is_none")]
-    assembly: Option<Box<Assembly>>,
+    // The shell reads only the beginning of the zlib stream, even for assemblies.
     #[serde(default)]
     settings: Settings,
+    #[serde(default,skip_serializing_if="Option::is_none")]
+    assembly: Option<Box<Assembly>>,
     format: String,
     version: u32,
     width: u32,
@@ -546,6 +550,8 @@ impl WorkRange {
 pub struct Settings {
     #[serde(skip)]
     pub(crate) book: Option<Box<crate::assembly::Loaded>>,
+    #[serde(skip_deserializing,skip_serializing_if = "Option::is_none")]
+    pub(crate) thumbnail: Option<String>,
     // Resolve the original reference first; use the relative path after a move.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub source_folder: Option<PathBuf>,
@@ -930,7 +936,12 @@ impl SaveSnapshot {
             for scene in archive.scenes.values_mut(){Self::prepare_scene(scene,&target)?;}
         }
         validate(&doc)?;
-        let bytes = encode_document(&doc)?;
+        // A thumbnail must never keep a project close to the size limit from saving.
+        let bytes = match encode_document(&doc) {
+            Ok(bytes) if bytes.len() as u64 <= MAX_PROJECT => bytes,
+            _ if doc.settings.thumbnail.take().is_some() => encode_document(&doc)?,
+            other => other?,
+        };
         drop(doc);
         write_project_bytes(&target, policy, &bytes)
     }
