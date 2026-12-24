@@ -343,7 +343,40 @@ export function GripDots(){
   </svg>
 }
 export function Switch({options,value,change}:{options:[string,string][],value:string,change:(n:string)=>void}){
-  return <div className="switch">{options.map(([k,label])=><Btn key={k} tip={label} active={k===value} onClick={()=>change(k)}>{label}</Btn>)}</div>
+  // Browse without committing a new tool or changing a project setting.
+  const [cursor,focus]=useState<string|null>(null)
+  const entry=cursor!=null&&options.some(([key])=>key===cursor)?cursor:
+    options.some(([key])=>key===value)?value:options[0]?.[0]
+  return <div className="switch" role="group" onKeyDown={e=>{
+    if(composing(e)||e.metaKey||e.ctrlKey||e.shiftKey||e.altKey)return
+    const buttons=Array.from(e.currentTarget.querySelectorAll<HTMLButtonElement>('button'))
+    const i=buttons.indexOf(e.target as HTMLButtonElement)
+    if(i===-1)return
+    const selected=options.findIndex(([key])=>key===value)
+    let next:number
+    switch(e.key){
+      case 'Home':next=0;break
+      case 'End':next=buttons.length-1;break
+      case 'ArrowRight':next=(i+1)%buttons.length;break
+      case 'ArrowLeft':next=(i+buttons.length-1)%buttons.length;break
+      case 'ArrowDown':case 'ArrowUp':{
+        // The inspector can wrap into two rows at its minimum width.
+        const width=buttons.findIndex(b=>b.offsetTop!==buttons[0].offsetTop)
+        const step=width>0?width:1
+        next=(i+buttons.length+(e.key==='ArrowDown'?step:-step))%buttons.length
+        break
+      }
+      case 'Escape':
+        if(selected<0||selected===i)return
+        next=selected;break
+      default:return
+    }
+    e.preventDefault();e.stopPropagation()
+    buttons[next].focus()
+  }}>
+    {options.map(([k,label])=><Btn key={k} tip={label} active={k===value} tabIndex={entry===k?0:-1}
+      onFocus={()=>focus(k)} onBlur={()=>focus(null)} onClick={()=>change(k)}>{label}</Btn>)}
+  </div>
 }
 export function useBounds<T extends HTMLElement>(){
   const node=useRef<T>(null)
