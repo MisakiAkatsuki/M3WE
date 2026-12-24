@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: 'Version on main, for example 0.2.0'
+        description: 'Date and build on main, for example 20261225.1'
         required: true
         type: string
       checks:
@@ -41,7 +41,10 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           if ($env:RUN_ID -notmatch '^[0-9]+$') {throw 'Invalid checks ID'}
-          $version=node deploy/release.mjs version
+          $semver=node deploy/release.mjs version
+          if ($LASTEXITCODE) {throw 'Invalid internal version'}
+          "SEMVER=$semver" >> $env:GITHUB_ENV
+          $version=node deploy/release.mjs label
           if ($LASTEXITCODE -or $version -cne $env:VERSION) {throw 'Version mismatch'}
           $run=gh api "repos/$env:GITHUB_REPOSITORY/actions/runs/$env:RUN_ID" | ConvertFrom-Json
           if ($LASTEXITCODE -or $run.head_sha -ne $env:GITHUB_SHA -or $run.head_branch -ne 'main' -or
@@ -65,7 +68,7 @@ jobs:
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         run: |
           if (!$env:TAURI_SIGNING_PRIVATE_KEY) {throw 'Set the protected release environment secret first.'}
-          node app/node_modules/@tauri-apps/cli/tauri.js signer sign --app-version $env:VERSION "package/M3WE_$($env:VERSION)_x64-setup.exe"
+          node app/node_modules/@tauri-apps/cli/tauri.js signer sign --app-version $env:SEMVER "package/M3WE_$($env:VERSION)_x64-setup.exe"
       - name: Verify detached signatures and metadata
         run: |
           node deploy/release.mjs manifest package

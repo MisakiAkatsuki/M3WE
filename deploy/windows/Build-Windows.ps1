@@ -41,10 +41,20 @@ try {
         Remove-Item Env:TAURI_SIGNING_PRIVATE_KEY -ErrorAction SilentlyContinue
         Remove-Item Env:TAURI_SIGNING_PRIVATE_KEY_PASSWORD -ErrorAction SilentlyContinue
     }
+    $label=& node ../deploy/release.mjs label
+    if ($LASTEXITCODE) {throw 'Invalid release date'}
+    $dir=Join-Path $pwd 'target/release/bundle/windows'
+    $null=[IO.Directory]::CreateDirectory($dir)
+    $raw=Join-Path $pwd "target/release/bundle/nsis/M3WE_$($version)_x64-setup.exe"
+    $setup=Join-Path $dir "M3WE_$($label)_x64-setup.exe"
+    if ($Mode -eq 'Candidate' -and (Test-Path -LiteralPath "$setup.sig")) {
+        throw 'A signed package already exists. Use a clean build directory for candidate builds.'
+    }
+    Copy-Item -LiteralPath $raw -Destination $setup
+    if($Mode -eq 'Local'){Copy-Item -LiteralPath "$raw.sig" -Destination "$setup.sig"}
     $kind=if ($Mode -eq 'Candidate'){'candidate'}else{'manifest'}
     Invoke-Checked node @('../deploy/release.mjs',$kind)
-    $dir=(Resolve-Path -LiteralPath 'target/release/bundle/nsis').Path
-    Write-Output (Join-Path $dir "M3WE_$($version)_x64-setup.exe")
+    Write-Output $setup
 } finally {
     Pop-Location
     if ([IO.File]::Exists($override)) { [IO.File]::Delete($override) }

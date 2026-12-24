@@ -24,10 +24,22 @@ impl Service {
 
 type Response = std::result::Result<Value, String>;
 const RELEASES: &str = "https://github.com/MisakiAkatsuki/M3WE/releases/download";
+fn dated_build(version:&str)->Option<String>{
+    let mut parts=version.split('.');
+    let yy=parts.next()?.parse::<u16>().ok()?;
+    let md=parts.next()?.parse::<u16>().ok()?;
+    let build=parts.next()?.parse::<u16>().ok()?;
+    if parts.next().is_some() || !(10..=99).contains(&yy) || build==0 ||
+        format!("{yy}.{md}.{build}")!=version {return None}
+    let max=match md/100 {
+        2 if yy%4==0=>29,2=>28,4|6|9|11=>30,1|3|5|7|8|10|12=>31,_=>return None
+    };
+    if !(1..=max).contains(&(md%100)){return None}
+    Some(format!("20{yy:02}{md:04}.{build}"))
+}
 fn allowed(version: &str, url: &str) -> bool {
-    version.split('.').count()==3 && version.split('.').all(|part|
-        !part.is_empty() && part.bytes().all(|v|v.is_ascii_digit()))
-        && url == format!("{RELEASES}/v{version}/M3WE_{version}_x64-setup.exe")
+    dated_build(version).is_some_and(|label|
+        url == format!("{RELEASES}/v{label}/M3WE_{label}_x64-setup.exe"))
 }
 
 async fn check(window: &WebviewWindow) -> std::result::Result<Option<Update>, &'static str> {
@@ -191,13 +203,18 @@ mod tests{
     use super::*;
     #[test]
     fn updates_require_the_exact_tag_product_and_tls(){
-        let exe="M3WE_0.3.1_x64-setup.exe";
-        let valid=format!("{RELEASES}/v0.3.1/{exe}");
-        assert!(allowed("0.3.1",&valid));
-        for altered in [valid.replace("https:","http:"),valid.replace("github.com","github.com.example.org"),
-            valid.replace("/v0.3.1/","/v0.3.2/"),valid.replace("M3WE_","Other_"),format!("{valid}?a=1")]{
-            assert!(!allowed("0.3.1",&altered))
+        let exe="M3WE_20261225.2_x64-setup.exe";
+        let valid=format!("{RELEASES}/v20261225.2/{exe}");
+        assert!(allowed("26.1225.2",&valid));
+        assert_eq!(dated_build("27.101.1").as_deref(),Some("20270101.1"));
+        assert_eq!(dated_build("28.229.1").as_deref(),Some("20280229.1"));
+        for bad in ["27.229.1","27.1232.1","27.100.2","27.101.0","27.0101.1","27.101.1.2"]{
+            assert!(dated_build(bad).is_none())
         }
-        assert!(!allowed("0.3.2",&valid))
+        for altered in [valid.replace("https:","http:"),valid.replace("github.com","github.com.example.org"),
+            valid.replace("/v20261225.2/","/v20261225.3/"),valid.replace("M3WE_","Other_"),format!("{valid}?a=1")]{
+            assert!(!allowed("26.1225.2",&altered))
+        }
+        assert!(!allowed("26.1225.3",&valid))
     }
 }

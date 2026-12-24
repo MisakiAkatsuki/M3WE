@@ -34,5 +34,5 @@ jobs:
           if-no-files-found: error
           retention-days: 7
           path: |
-            app/target/release/bundle/nsis/M3WE_*_x64-setup.exe
-            app/target/release/bundle/nsis/SHA256SUMS
+            app/target/release/bundle/windows/M3WE_*_x64-setup.exe
+            app/target/release/bundle/windows/SHA256SUMS

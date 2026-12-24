@@ -7,7 +7,9 @@ if ($env:GITHUB_ACTIONS -ne 'true' -or $env:RUNNER_ENVIRONMENT -ne 'github-hoste
 }
 $root=(Resolve-Path -LiteralPath "$PSScriptRoot/../..").Path
 $version=(Get-Content -Raw -LiteralPath "$root/app/tauri.conf.json" | ConvertFrom-Json).version
-$installer=Join-Path $root "app/target/release/bundle/nsis/M3WE_$($version)_x64-setup.exe"
+$label=& node "$root/deploy/release.mjs" label
+if ($LASTEXITCODE) {throw 'Invalid release date'}
+$installer=Join-Path $root "app/target/release/bundle/windows/M3WE_$($label)_x64-setup.exe"
 $appPath='HKCU:\Software\Microsoft\Windows\CurrentVersion\App Paths\M3WE.exe'
 $assoc='HKCU:\Software\Classes\.m3we'
 $remove='HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\M3WE'

@@ -34,7 +34,8 @@ BrandingText "MisakiAkatsuki"
 VIProductVersion "${VERSION}.0"
 VIAddVersionKey ProductName "${EDITOR} for After Effects"
 VIAddVersionKey FileDescription "${PRODUCT} Setup"
-VIAddVersionKey FileVersion "${VERSION}"
+VIAddVersionKey FileVersion "${LABEL}"
+VIAddVersionKey ProductVersion "${LABEL}"
 VIAddVersionKey LegalCopyright "Copyright (c) 2026 MisakiAkatsuki"
 SetCompressor /SOLID lzma
 ShowInstDetails nevershow
@@ -257,13 +258,14 @@ Section "Install"
   WriteINIStr "$Stage\Installed.ini" "Link" "Owner" "${OWNER}"
   WriteINIStr "$Stage\Installed.ini" "Link" "Host" "$Host"
   WriteINIStr "$Stage\Installed.ini" "Link" "Version" "${VERSION}"
+  WriteINIStr "$Stage\Installed.ini" "Link" "Display" "${LABEL}"
   WriteUninstaller "$Stage\Uninstall.exe"
   SetOutPath "$Base"
   IfErrors discard
   !insertmacro Each BackupFile
   !insertmacro Each Publish
   WriteRegStr ${ROOT} "$ProductKey" "DisplayName" "${EDITOR} for After Effects $Host"
-  WriteRegStr ${ROOT} "$ProductKey" "DisplayVersion" "${VERSION}"
+  WriteRegStr ${ROOT} "$ProductKey" "DisplayVersion" "${LABEL}"
   WriteRegStr ${ROOT} "$ProductKey" "Publisher" "MisakiAkatsuki"
   WriteRegStr ${ROOT} "$ProductKey" "InstallLocation" "$INSTDIR"
   WriteRegStr ${ROOT} "$ProductKey" "UninstallString" '"$INSTDIR\Uninstall.exe"'
@@ -277,7 +279,7 @@ Section "Install"
   Goto done
   rollback:
     !insertmacro Each Restore
-    ReadINIStr $0 "$INSTDIR\Installed.ini" "Link" "Version"
+    ReadINIStr $0 "$INSTDIR\Installed.ini" "Link" "Display"
     ${If} $0 != ""
       WriteRegStr ${ROOT} "$ProductKey" "DisplayVersion" "$0"
     ${Else}

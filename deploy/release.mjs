@@ -1,6 +1,7 @@
 // Cross-check what users will download. Run from a directory containing only
 // the NSIS package, its signature and update metadata.
 import fs from 'node:fs'
+import {release} from './calendar.mjs'
 import path from 'node:path'
 import assert from 'node:assert/strict'
 import {createHash,createPublicKey,verify} from 'node:crypto'
@@ -9,7 +10,9 @@ import {fileURLToPath} from 'node:url'
 const base=fileURLToPath(new URL('..',import.meta.url))
 const read=file=>fs.readFileSync(path.join(base,file),'utf8').trim()
 const version=JSON.parse(read('app/tauri.conf.json')).version
-assert.match(version,/^\d+\.\d+\.\d+$/)
+const {label}=release(version)
+assert.equal(JSON.parse(read('app/package-lock.json')).version,version)
+assert.equal(read('app/Cargo.lock').match(/^name = "m3we"\r?\nversion = "([^"]+)"/m)?.[1],version)
 assert.equal(JSON.parse(read('app/package.json')).version,version)
 assert.equal(JSON.parse(read('app/package-lock.json')).packages[''].version,version)
 assert.equal(read('app/Cargo.toml').match(/^version\s*=\s*"([^"]+)"/m)?.[1],version)
@@ -27,16 +30,18 @@ assert.ok(hooks.includes('Software\\Classes\\.m3we\\OpenWithProgids'))
 assert.ok(hooks.includes('Software\\Classes\\M3WE.Project\\shell\\open\\command'))
 assert.equal(config.bundle.windows.allowDowngrades,false)
 assert.ok(read('app/src/desktop/updates.rs').includes(root+'/download'))
-const name='M3WE_'+version+'_x64-setup.exe'
-const url=root+'/download/v'+version+'/'+name
-const note=read('CHANGELOG.md').split(/^## /m).find(s=>s.startsWith(version+'\n')||s.startsWith(version+'\r\n'))
+const name='M3WE_'+label+'_x64-setup.exe'
+const url=root+'/download/v'+label+'/'+name
+const note=read('CHANGELOG.md').split(/^## /m).find(s=>s.startsWith(label+'\n')||s.startsWith(label+'\r\n'))
 assert.ok(note,'Missing release notes')
-const notes=note.slice(version.length).trim()
+const notes=note.slice(label.length).trim()
 assert(notes.length>0 && notes.length<=5000)
 if (process.argv[2]==='version') {
   console.log(version)
+} else if(process.argv[2]==='label'){
+  console.log(label)
 } else {
-  const dir=path.resolve(process.argv[3]||path.join(base,'app/target/release/bundle/nsis'))
+  const dir=path.resolve(process.argv[3]||path.join(base,'app/target/release/bundle/windows'))
   const file=path.join(dir,name)
   const bytes=fs.readFileSync(file)
   assert(bytes.length>1024*1024 && bytes.toString('ascii',0,2)==='MZ','Missing Windows installer')

@@ -32,7 +32,9 @@ jobs:
         run: |
           node deploy/inventory.mjs
           if ($LASTEXITCODE) {exit $LASTEXITCODE}
-          node deploy/release.mjs version
+          node deploy/calendar.mjs test
+          if ($LASTEXITCODE) {exit $LASTEXITCODE}
+          node deploy/release.mjs label
       - name: Compile and test
         working-directory: app
         run: |

@@ -6,6 +6,12 @@ import {Panel} from './Panel'
 import {atom,pane,t} from './store'
 import './updates.css'
 
+function versionLabel(v:string,compact=false){
+  const found=/^(\d\d)\.(\d{3,4})\.(\d+)$/.exec(v)
+  if(!found)return v
+  const day='20'+found[1]+found[2].padStart(4,'0')
+  return compact?day+'.'+found[3]:t(day+'（ビルド'+found[3]+'）',day+' (build '+found[3]+')')
+}
 type Candidate={version:string,notes:string}
 type Step='idle'|'checking'|'current'|'available'|'download'|'ready'|'install'|'error'
 type View={step:Step,release?:Candidate,error?:string,bytes?:number,total?:number}
@@ -97,7 +103,7 @@ export function UpdateStatus(){
   },[])
   if(!state.release)return null
   return <button className="update-hint" onClick={openUpdates}>
-    {state.step==='ready'?t('再起動して更新','Restart to update'):state.step==='download'?t('更新を取得中…','Downloading…'):t('更新あり','Update available')}　{state.release.version}
+    {state.step==='ready'?t('再起動して更新','Restart to update'):state.step==='download'?t('更新を取得中…','Downloading…'):t('更新あり','Update available')}　{versionLabel(state.release.version,true)}
   </button>
 }
 export function UpdatePanel(){
@@ -114,7 +120,7 @@ export function UpdatePanel(){
   }
   return <Panel title={t('M3WE の更新','M3WE updates')} center width={446}>
     <div className="update-info">
-      <strong>M3WE　{version}</strong>
+      <strong>M3WE　{versionLabel(version)}</strong>
       <label><input type="checkbox" checked={prefs.automatic} onChange={e=>remember({automatic:e.target.checked})}/>{t('起動時に更新を確認','Check on startup')}</label>
     </div>
     <p className="update-help">{t('自動確認は1日1回まで。インストールするタイミングは自分で選べます。','Automatic checks run at most once a day. You decide when to install.')}</p>
@@ -122,7 +128,7 @@ export function UpdatePanel(){
       {step==='checking'&&<strong>{t('更新を確認中…','Checking for updates…')}</strong>}
       {step==='current'&&<strong>{t('最新のバージョンです。','You’re up to date.')}</strong>}
       {release&&<>
-        <strong>{t('新しいバージョン','New version')}　{release.version}</strong>
+        <strong>{t('新しいバージョン','New version')}　{versionLabel(release.version)}</strong>
         {release.notes&&<div className="update-notes" tabIndex={0}>{release.notes}</div>}
         {step==='download'&&<><progress aria-label={t('ダウンロード','Download')} max={total||1} value={total?bytes:undefined}/>
           <span>{(bytes/1048576).toFixed(1)} MB{total?' / '+(total/1048576).toFixed(1)+' MB':''}</span></>}

@@ -122,6 +122,11 @@ fn sequence_ae_audio_requires_an_explicit_copy_request() -> Result<()> {
 }
 
 fn cli(args: &[String]) -> Result<()> {
+    if args == ["--version"] {
+        let md = env!("CARGO_PKG_VERSION_MINOR").parse::<u16>()?;
+        println!("M3WE 20{}{:04}.{}",env!("CARGO_PKG_VERSION_MAJOR"),md,env!("CARGO_PKG_VERSION_PATCH"));
+        return Ok(())
+    }
     if args == ["--ae-worker"] {
         return export::ae_link::serve();
     }

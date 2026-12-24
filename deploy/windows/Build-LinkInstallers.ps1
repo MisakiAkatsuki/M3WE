@@ -12,6 +12,8 @@ $root=(Resolve-Path -LiteralPath "$PSScriptRoot/../..").Path
 $MakeNsis=(Resolve-Path -LiteralPath $MakeNsis).Path
 $version=& node "$root/deploy/release.mjs" version
 if($LASTEXITCODE -or $version -notmatch '^\d+\.\d+\.\d+$'){throw 'Version mismatch'}
+$label=& node "$root/deploy/release.mjs" label
+if($LASTEXITCODE -or $label -notmatch '^\d{8}\.\d+$'){throw 'Invalid date'}
 $out=Join-Path $root 'app/target/release/bundle/after-effects'
 if($Test) {
     $out=Join-Path $env:TEMP ('M3WE-link-test-'+[guid]::NewGuid().ToString('N'))
@@ -38,11 +40,14 @@ foreach($edition in @('M3WE','MMD')) {
     foreach ($file in $entries) {
         $path=Join-Path $source $file
         if(!(Test-Path -LiteralPath $path -PathType Leaf)){throw "Build the $edition plug-ins first: $file"}
+        if ($file.EndsWith('.aex') -and [Diagnostics.FileVersionInfo]::GetVersionInfo($path).ProductVersion -ne $label) {
+            throw "Rebuild $file for $label"
+        }
     }
     if($mmd){Test-Payload @('MMDFileHost.exe') "$root/app/target/release" $source}
-    $setup=Join-Path $out "$($edition)Link_${version}_x64-setup.exe"
+    $setup=Join-Path $out "$($edition)Link_${label}_x64-setup.exe"
     $guide=Join-Path $root "plugins/after-effects/$($edition.ToLowerInvariant())-link/README.md"
-    $opts=@('/INPUTCHARSET','UTF8','/V2',"/DVERSION=$version","/DOUTFILE=$setup",
+    $opts=@('/INPUTCHARSET','UTF8','/V2',"/DVERSION=$version","/DLABEL=$label","/DOUTFILE=$setup",
             "/DEDITION=$edition","/DPAYLOAD=$source","/DSOURCE=$root","/DGUIDE=$guide")
     if ($mmd){$opts+='/DMMD'}
     if ($Test) {
@@ -57,6 +62,9 @@ foreach($edition in @('M3WE','MMD')) {
     if ($LASTEXITCODE -or !(Test-Path -LiteralPath $setup)){throw "Installer build failed for $edition"}
     if (!$Test) {
         if (!$mmd -and (Test-Path -LiteralPath "$source/ImporterM3WE.prm")) {
+            if([Diagnostics.FileVersionInfo]::GetVersionInfo("$source/ImporterM3WE.prm").ProductVersion -ne $label){
+                throw 'Rebuild the optional MediaCore importer for this release.'
+            }
             # Optional MediaCore importer is never installed globally by either setup.
             Copy-Item -LiteralPath "$source/ImporterM3WE.prm" -Destination $out
             Test-Payload @('ImporterM3WE.prm') $source $out
@@ -66,7 +74,7 @@ foreach($edition in @('M3WE','MMD')) {
     }
     Invoke-Fixture $setup
     Test-Payload $entries $source $folder
-    if((Get-Item -LiteralPath $reg).GetValue('DisplayVersion') -ne $version){throw 'Missing entry'}
+    if((Get-Item -LiteralPath $reg).GetValue('DisplayVersion') -ne $label){throw 'Missing entry'}
     if(Test-Path -LiteralPath "$folder/ImporterM3WE.prm"){throw 'Unexpected shared plug-in'}
     if(!$mmd -and (Test-Path -LiteralPath "$folder/MMDFileHost.exe")){throw 'Unexpected worker'}
     # Simulate a loaded effect. Reject the upgrade before replacing the first file.

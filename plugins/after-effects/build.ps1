@@ -68,13 +68,49 @@ function Write-ResourceInput([string]$source,[string]$output) {
     if ($LASTEXITCODE) {throw "PiPL preprocessing failed: $source"}
     [IO.File]::WriteAllLines($output,[string[]]$content,[Text.Encoding]::ASCII)
 }
+$calendar=(Get-Content -Raw -LiteralPath "$PSScriptRoot/../../app/tauri.conf.json" | ConvertFrom-Json).version
+if ($calendar -notmatch '^(\d\d)\.(\d{3,4})\.(\d+)$'){throw 'Use a dated application version.'}
+$year=2000+[int]$Matches[1]
+$month=[Math]::Floor([int]$Matches[2]/100)
+$day=[int]$Matches[2]%100
+$revision=[int]$Matches[3]
+$date=[datetime]::new($year,$month,$day)
+$display=$date.ToString('yyyyMMdd',[Globalization.CultureInfo]::InvariantCulture)+'.'+$revision
+# Adobe's PiPL field is a packed API value. Keep it distinct from the file
+# version visible in Explorer and in the installer.
+$versionResource=@"
+1 VERSIONINFO
+ FILEVERSION $year,$month,$day,$revision
+ PRODUCTVERSION $year,$month,$day,$revision
+ FILEOS 0x40004L
+ FILETYPE 0x2L
+BEGIN
+ BLOCK "StringFileInfo"
+ BEGIN
+  BLOCK "040904b0"
+  BEGIN
+   VALUE "CompanyName", "MisakiAkatsuki\0"
+   VALUE "ProductName", "$Product Link\0"
+   VALUE "FileDescription", "$Product Link for After Effects\0"
+   VALUE "FileVersion", "$display\0"
+   VALUE "ProductVersion", "$display\0"
+  END
+ END
+ BLOCK "VarFileInfo"
+ BEGIN
+  VALUE "Translation", 0x409, 1200
+ END
+END
+"@
 Push-Location -LiteralPath $work
 try {
+    [IO.File]::WriteAllText("$work\Version.rc",$versionResource,[Text.Encoding]::ASCII)
+    Invoke-BuildStep 'rc.exe' @('/nologo','/foVersion.res','Version.rc')
     if (!$mmd -and ($Target -eq 'Media' -or ($Target -eq 'All' -and $PremiereSdk))) {
         if (!$PremiereSdk) {throw 'Specify -PremiereSdk with the Examples directory of the Premiere SDK.'}
         Invoke-BuildStep 'rc.exe' @('/nologo','/foMedia.res',"$branch\Media.rc")
         Invoke-BuildStep 'cl.exe' @('/nologo','/std:c++20','/EHsc','/utf-8','/MT','/O2','/W3','/DNDEBUG','/DWIN32','/D_WINDOWS',
-          '/DPRWIN_ENV','/DMSWindows',"/I$work","/I$shared","/I$PremiereSdk\Headers",'/LD',"$branch\Media.cpp",'Media.res',
+          '/DPRWIN_ENV','/DMSWindows',"/I$work","/I$shared","/I$PremiereSdk\Headers",'/LD',"$branch\Media.cpp",'Media.res','Version.res',
           '/link','/INCREMENTAL:NO','/DYNAMICBASE','/NXCOMPAT','/OUT:ImporterM3WE.prm')
         Copy-Item -LiteralPath 'ImporterM3WE.prm' -Destination $Destination -Force
         if ($Target -eq 'Media') {return}
@@ -106,7 +142,7 @@ try {
         }
         $file=if ($name -eq 'Import') {"$package.aex"} else {"$Product Importer - Render.aex"}
         Invoke-BuildStep 'cl.exe' ($opts+@('/LD',"$shared\$name.cpp",'AEGP_SuiteHandler.obj','MissingSuiteError.obj',
-                  "$name.res",'User32.lib','Comdlg32.lib','Shell32.lib','/link','/INCREMENTAL:NO','/OPT:REF','/OPT:ICF','/DYNAMICBASE','/NXCOMPAT',"/OUT:$file"))
+                  "$name.res",'Version.res','User32.lib','Comdlg32.lib','Shell32.lib','/link','/INCREMENTAL:NO','/OPT:REF','/OPT:ICF','/DYNAMICBASE','/NXCOMPAT',"/OUT:$file"))
         Copy-Item -LiteralPath $file -Destination $Destination -Force
         Write-Output (Join-Path $Destination $file)
     }
