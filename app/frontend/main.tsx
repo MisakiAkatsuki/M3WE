@@ -309,6 +309,7 @@ function Editor({s}:{s:Workspace}){
   showWave.use()
   audition.use()
   const large=enlarged.use()
+  const scopeAbove=!s.compositeOpen&&(s.prefs.layout.detached.includes('view')||!!large&&large!=='view')
   const menus=statusMenus(s,change,large==='timeline',mode)
   // A shared command may appear in several native menus, but only once in search.
   const listed=new Set<Entry>()
@@ -361,9 +362,9 @@ function Editor({s}:{s:Workspace}){
   // inspector. Keep those subtrees mounted without reconciling them again.
   const panels=useMemo(()=>({
     scene:assembling?<ProjectPanel s={s} key={s.tab}/>:s.dialogue?<DialogueList key={'dialogue-tracks:'+s.tab+':'+s.actor} s={s}/>:<Scene s={s}/>,
-    view:<Stage s={s}/>,
+    view:<Stage s={s} showScope={!detached&&!scopeAbove}/>,
     properties:assembling?<MediaProperties><SequenceInspector s={s}/></MediaProperties>:s.library?<Library s={s} key={'library:'+s.tab+'/'+s.actor}/>:s.dialogue?<MouthPanel key={'mouth:'+s.tab+':'+s.actor} s={s}/>:s.shelf?<PoseShelf s={s} key={'pose:'+s.tab+'/'+s.actor}/>:<MediaProperties><Inspector s={s}/></MediaProperties>,
-  }),[s])
+  }),[s,scopeAbove])
   const content={...panels,
     timeline:<Timeline key={s.tab} s={s} mode={mode} change={change}/>
   }
@@ -389,7 +390,7 @@ function Editor({s}:{s:Workspace}){
         items={s.tabs.map((tab,i)=>({label:(i+1)+'　'+tab.name+(tab.dirty?t('　未保存',' • Unsaved'):''),checked:tab.id===s.tab,run:()=>send('tab',{id:tab.id})}))}/>}
       </nav>
       <div className="workspace-actions" role="group" aria-label={t('作業画面とツール','Workspace and tools')}>
-      <ProjectNav s={s}/>{divider}<CompositeToggle s={s}/>{divider}
+      <CompositeToggle s={s}/>{divider}
       {s.access!=='off'&&<Btn active tip={t('AI連携の許可を確認・変更','Review AI access')} onClick={()=>pane.set('access')}>MCP　{accessName(s.access)}</Btn>}
       <CommandStrip className="workspace-options">
         <div className="quick-actions" role="toolbar" aria-label={t('よく使う操作','Quick actions')}>
@@ -407,6 +408,7 @@ function Editor({s}:{s:Workspace}){
       {divider}<Btn className="render-launch" icon="movie" tip={t('レンダリング　Ctrl＋M','Render  Ctrl+M')} onClick={()=>openOutput('movie')}><span>{t('レンダリング…','Render…')}</span></Btn>
       </div>
     </header>
+    {scopeAbove&&<div className="strip scope-bar"><ProjectNav s={s}/></div>}
     <MediaProvider key={s.tab} s={s} mode={mode}>
       {s.compositeOpen?<CompositeWorkspace s={s}/>:<Panels s={s} content={content}/>}
     </MediaProvider>

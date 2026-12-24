@@ -12,21 +12,25 @@
 .workspace-options>.layout-switch>svg:first-child{display:none}
 .tabs .comp-toggle.switch{flex:none;gap:2px;padding:2px;border-radius:var(--radius);background:var(--base);height:28px;border:0}
 .tabs .comp-toggle.switch button{height:24px}
-.project-nav{gap:6px;flex:none;--name-width:clamp(138px,9vw,194px)}
-.scope-current,.scope-destination{display:flex;align-items:center;flex:none}
-.scope-current{width:calc(126px + var(--name-width));height:var(--row);background:var(--chosen);color:var(--chosen-text);border-radius:var(--radius)}
-.scope-current .scope-title{padding-inline:8px}
-.scope-current .scope-name{flex:1;min-width:0;padding:0 6px 0 0;background:transparent;color:inherit}
-.scope-current .scope-name:is(:hover,[aria-expanded=true]){background:color-mix(in srgb,var(--chosen-text) 10%,var(--chosen))}
-.scope-destination{width:144px;gap:1px;background:var(--line);border-radius:var(--radius)}
-.scope-destination button.scope-go{flex:1;min-width:0;font-weight:500;gap:6px}
-.scope-go>.text{display:none;color:var(--soft);font-weight:400;text-align:left}
-.scope-destination .scope-go:not(:only-child){border-radius:var(--radius) 0 0 var(--radius)}
-.scope-destination button.scope-options.drop{width:var(--row);padding:0;border-radius:0 var(--radius) var(--radius) 0;background:var(--layer)}
-.scope-destination button.scope-options.drop:is(:hover,[aria-expanded=true]){background:var(--hover)}
-@media(min-width:1560px){
-  .scope-destination{width:clamp(216px,13vw,272px)}
-  .scope-go>.text{display:block;flex:1}
+/* Editing scope stays with the preview. Pin it ahead of the scrolling view tools. */
+.viewer>.command-strip,.scope-bar{container:viewer-tools / inline-size}
+.project-nav{flex:none;gap:var(--gap);margin-left:4px;white-space:nowrap}
+.scope-switch>button{width:76px}
+.scope-switch>button>svg{display:none}
+.project-nav .scope-name{width:clamp(112px,10cqw,176px);font-weight:500}
+.scope-bar{background:var(--panel);border-bottom:1px solid var(--edge)}
+.scope-bar .project-nav{margin-left:0}
+.scope-bar .divide{display:none}
+@container viewer-tools (width<1350px){
+  .scope-switch>button{width:var(--row);padding:0}
+  .scope-switch>button>span{display:none}
+  .scope-switch>button>svg{display:block}
+  .project-nav .scope-name{width:104px}
+}
+@container viewer-tools (width<560px){
+  .project-nav .scope-name{width:var(--row);padding:0}
+  .project-nav .scope-name>.text{display:none}
+  .project-nav .divide{margin-inline:0}
 }
 .preview-source{max-width:min(31cqw,360px)}
 .scope-name .text,.project-row .text,.project-occurrence .text,.cut-summary .text,.instance-layer .text{flex:1;min-width:0;text-align:start}
@@ -110,7 +114,6 @@
 @media(max-width:1240px){
   .workspace-actions,.command-window>.workspace-options{gap:3px;margin-left:0}
   .workspace-actions .divide{margin:0 2px}
-  .project-nav{--name-width:90px;gap:4px}
   .workspace-options>.layout-switch>svg:first-child{display:block}
   .workspace-options>:is(.theme-switch,.layout-switch,.restore-panel){width:var(--row);padding:0}
   .workspace-options>:is(.theme-switch,.layout-switch,.restore-panel)>span,
@@ -120,7 +123,6 @@
   .tabs .file-tabs{flex-basis:146px}
   .file-tabs .tab{max-width:100%}
   .file-tabs .tab>button:first-child{min-width:0}
-  .project-nav{--name-width:66px;gap:4px}
   .tabs .workspace-actions button.render-launch{width:var(--row);padding:0}
   .workspace-actions .render-launch>span{display:none}
 }

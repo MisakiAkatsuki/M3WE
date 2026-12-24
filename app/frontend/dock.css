@@ -2,6 +2,9 @@
    available panel space, including windows on a second or rotated display. */
 main{grid-template-rows:32px minmax(0,1fr) 22px}
 main.fallback{grid-template-rows:30px 32px minmax(0,1fr) 22px}
+/* A detached preview or another maximized panel leaves no viewer toolbar here. */
+main:has(>.scope-bar){grid-template-rows:32px var(--bar) minmax(0,1fr) 22px}
+main.fallback:has(>.scope-bar){grid-template-rows:30px 32px var(--bar) minmax(0,1fr) 22px}
 .quick-actions{display:flex;align-items:center;gap:2px;flex-shrink:0}
 @media(max-width:1024px){.tabs{gap:2px}.quick-actions{gap:0}}
 .desk-grid{position:relative;min-width:0;min-height:0;overflow:hidden}
