@@ -31,8 +31,8 @@ function Bones({s,focus,set}:{s:Workspace,focus:Extract<Focus,{kind:'bone'}>,set
   </>
 }
 
-export function FocusPicker({s,value,set,label,empty,point=[0,10,0]}:{
-  s:Workspace,value:Focus|null,set:(v:Focus|null)=>void,label:string,empty?:string,point?:[number,number,number]
+export function FocusPicker({s,value,set,label,empty,allowPoint=true,point=[0,10,0]}:{
+  s:Workspace,value:Focus|null,set:(v:Focus|null)=>void,label:string,empty?:string,allowPoint?:boolean,point?:[number,number,number]
 }){
   const selected=value==null?'none':value.kind==='point'?'point':String(value.actor)
   const pending=useRef(0)
@@ -53,7 +53,7 @@ export function FocusPicker({s,value,set,label,empty,point=[0,10,0]}:{
   return <div className="focus-fields">
     <select aria-label={label} value={selected} onChange={e=>void select(e.target.value)}>
       {empty&&<option value="none">{empty}</option>}
-      <option value="point">{t('座標を指定','World coordinates')}</option>
+      {allowPoint&&<option value="point">{t('座標を指定','World coordinates')}</option>}
       {s.actors.filter(a=>a.accessory||a.bones).map(a=>
         <option key={a.index} value={a.index}>{a.index+1}　{a.name}</option>)}
     </select>

@@ -20,3 +20,8 @@
 .focus-fields .axis-values label,.focus-offset label{display:flex;align-items:center;gap:3px}
 .tracking-strength{display:grid;grid-template-columns:repeat(auto-fit,minmax(82px,1fr));gap:4px}
 .tracking-strength .number{min-width:32px;width:48px;flex:1}
+.camera-motion .motion-rate{display:flex;align-items:center;gap:5px;min-width:0}
+.camera-motion .motion-rate span{flex:1}
+.camera-motion .motion-rate .number{width:64px;min-width:40px}
+.camera-motion .tracking-strength{grid-template-columns:repeat(auto-fit,minmax(108px,1fr))}
+.camera-motion .tracking-strength .number{min-width:40px;width:55px}

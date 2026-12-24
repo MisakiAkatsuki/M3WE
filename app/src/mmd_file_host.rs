@@ -8,6 +8,7 @@ mod app;
 mod assembly;
 mod asset_path;
 mod camera_follow;
+mod camera_rig;
 mod clips;
 mod compositing;
 mod corrections;

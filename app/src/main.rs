@@ -52,6 +52,7 @@ mod sheet;
 mod sound;
 mod studio;
 mod target_camera;
+mod camera_rig;
 mod track;
 mod transfer;
 mod ui;
