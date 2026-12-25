@@ -698,9 +698,9 @@ impl ReviewTicket {
 impl Plan {
     pub(crate) fn unbound_hint(&self, english: bool) -> Option<&'static str> {
         (self.unbound > 0).then_some(if english {
-            "Unmatched keys are kept in .m3we. Use “Assign unmatched keys…” to map them later."
+            "Unmatched keys are kept in .m3we. Use “Assign motion…” to map them later."
         } else {
-            "未割り当てのキーは .m3we に残ります。「未割り当てキーを移す…」で後から割り当てられます。"
+            "未割り当てのキーは .m3we に残ります。「モーションの割り当て…」で後から割り当てられます。"
         })
     }
 
@@ -1425,8 +1425,8 @@ impl Document {
                     };
                     let summary = match (d.english_ui, plan.unbound) {
                         (_, 0) => summary,
-                        (true, n) => format!("{summary} · {n} unmatched → Assign unmatched keys…"),
-                        (false, n) => format!("{summary}　未割り当て {n} 本 →「未割り当てキーを移す…」"),
+                        (true, n) => format!("{summary} · {n} unmatched → Assign motion…"),
+                        (false, n) => format!("{summary}　未割り当て {n} 本 →「モーションの割り当て…」"),
                     };
                     if plan.apply(d)? {
                         result = summary;
@@ -1810,8 +1810,9 @@ mod tests {
         let (ticket, input) = ReviewTicket::start(&mut d)?;
         let plan = Plan::review(&ticket, input)?;
         assert!(plan.auto_keep && plan.channels.is_empty());
-        assert!(plan.unbound_hint(false).unwrap().contains("未割り当てキーを移す"));
-        assert!(plan.unbound_hint(true).unwrap().contains(".m3we"));
+        assert!(plan.unbound_hint(false).unwrap().contains("モーションの割り当て…"));
+        let english = plan.unbound_hint(true).unwrap();
+        assert!(english.contains(".m3we") && english.contains("Assign motion…"));
         assert_eq!((plan.unbound_conflicts, plan.conflicts), (1, 2));
         ticket.finish(&mut d, Ok(plan))?;
         assert_eq!(d.transfer.mode, Strategy::Keep);
