@@ -604,6 +604,9 @@ pub struct Material {
     pub sphere_mode: u8,
     pub toon: Option<PathBuf>,
     pub shared_toon: u8,
+    /// PMD slot 0xff explicitly disables toon shading. Keep this on the
+    /// material: preview transfers omit the editor's original file layout.
+    pub neutral_toon: bool,
     pub cast_ground: bool,
     pub cast_shadow: bool,
     pub receive_shadow: bool,
@@ -634,6 +637,7 @@ impl Default for Material {
             sphere_mode: 0,
             toon: None,
             shared_toon: 255,
+            neutral_toon: false,
             cast_ground: true,
             cast_shadow: true,
             receive_shadow: true,
@@ -1132,6 +1136,7 @@ impl Binary<'_> {
                 name: format!("材質 {}", model.materials.len() + 1),
                 unresolved:unresolved.unresolved,
                 shared_toon,
+                neutral_toon: shared_toon == u8::MAX,
                 sphere_mode: if sphere.is_none() {
                     0
                 } else if sphere_add {
@@ -1793,6 +1798,38 @@ impl Binary<'_> {
 #[cfg(test)]
 mod metadata_tests {
     use super::*;
+    #[test]
+    fn pmd_no_toon_is_distinct_from_a_missing_texture() -> Result<()> {
+        let mut bytes = b"Pmd".to_vec();
+        bytes.extend(1f32.to_le_bytes());
+        bytes.extend([0; 20 + 256 + 8]); // Name, comment, no vertices or indices.
+        bytes.extend(3u32.to_le_bytes());
+        for slot in [0xff, 0, 1] {
+            bytes.extend([0; 44]); // Material colors and specular power.
+            bytes.push(slot);
+            bytes.extend([0; 25]); // Edge, index count, texture name.
+        }
+        bytes.extend([0; 6 + 6 + 1]); // No bones, IK, morphs, display or English entries.
+        let end = bytes.len() + 10 * 100;
+        bytes.extend(b"missing.bmp");
+        bytes.resize(end - 9 * 100, 0);
+        bytes.extend(b"toon02.bmp");
+        bytes.resize(end, 0);
+        let mut model = Model::default();
+        Binary { rest: &bytes, utf8: false }.pmd(Path::new("."), &mut model)?;
+        let preview = model.preview_copy();
+        for m in [&model, &preview] {
+            assert_eq!(m.materials[0].shared_toon, u8::MAX);
+            assert_eq!(m.materials[1].shared_toon, u8::MAX);
+            assert_eq!(m.materials[2].shared_toon, 1);
+            assert!(m.materials[0].neutral_toon);
+            assert!(!m.materials[1].neutral_toon);
+            assert!(!m.materials[2].neutral_toon);
+        }
+        assert!(!Material::default().neutral_toon);
+        Ok(())
+    }
+
     #[test]
     fn scene_search_normalizes_names_and_only_the_file_name() {
         let model = Model {

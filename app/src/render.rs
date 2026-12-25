@@ -726,6 +726,7 @@ fn screen_gate_tracks_the_same_world_points_as_the_main_dxr_view() {
 }
 
 type MaterialData = [[f32; 4]; 12];
+
 fn material_data(
     mat: &crate::model::Material,
     mode: f32,
@@ -1048,6 +1049,7 @@ struct PaintPart {
     source: Option<PathBuf>,
     sphere: Option<PathBuf>,
     toon: Option<PathBuf>,
+    use_ramp: bool,
     monitor: bool,
 }
 
@@ -1153,7 +1155,7 @@ impl MipmapRequest {
                 ramp_view: image(&p.toon).clone(),
                 sphere_view: image(&p.sphere).clone(),
                 screen,
-                enabled: p.toon.is_some(),
+                enabled: p.use_ramp,
             });
         }
         Ok(ToonUpdate {
@@ -1342,8 +1344,7 @@ fn toon_rebind_keeps_existing_scene() -> Result<()> {
     let index = (0..10)
         .find(|&i| shared_path(Some(&dir), i).unwrap().is_file())
         .context("toon01.bmp ～ toon10.bmp がありません")?;
-    // Include a known shared material and an unaffected control even when
-    // all the source scene's materials have local toons.
+    // Switching shared textures must not change a PMD material with no toon.
     let mut probe = Model::default();
     probe.vertices.resize(3, Default::default());
     probe.indices = vec![0, 1, 2, 0, 1, 2];
@@ -1355,6 +1356,8 @@ fn toon_rebind_keeps_existing_scene() -> Result<()> {
         2
     ];
     probe.materials[0].shared_toon = index;
+    probe.materials[1].neutral_toon = true;
+    let probe = probe.preview_copy();
     let mut models = scene.actors.iter().map(|a| &a.model).collect::<Vec<_>>();
     models.push(&probe);
     let mut gpu = Renderer::for_preview(LiveQuality::default())?;
@@ -1368,6 +1371,7 @@ fn toon_rebind_keeps_existing_scene() -> Result<()> {
     let initial = &gpu.meshes.last().unwrap().parts;
     let shared = initial[0].material.clone();
     let control = initial[1].material.clone();
+    assert_eq!(initial[1].original[8][0], 1.);
     let stale = gpu.toon_request(&models).unwrap().prepare(None)?;
     let change = gpu.toon_request(&models).unwrap().prepare(Some(dir))?;
     assert!(gpu.accept_toon(change));
@@ -1376,9 +1380,11 @@ fn toon_rebind_keeps_existing_scene() -> Result<()> {
     assert_ne!(parts[0].material, shared);
     assert_eq!(parts[0].original[8][0], 1.);
     assert_eq!(parts[1].material, control);
+    assert_eq!(parts[1].original[8][0], 1.);
     let restore = gpu.toon_request(&models).unwrap().prepare(None)?;
     assert!(gpu.accept_toon(restore));
     assert_eq!(gpu.meshes.last().unwrap().parts[0].original[8][0], 0.);
+    assert_eq!(gpu.meshes.last().unwrap().parts[1].original[8][0], 1.);
     let restored = gpu.textures.as_ref().unwrap();
     assert_eq!(restored.remaining, textures.remaining);
     assert_eq!(restored.images, textures.images);
@@ -2561,6 +2567,7 @@ impl Renderer {
                     constants: current.constants.clone(),
                     source: mat.texture.clone(),
                     sphere: mat.sphere.clone(),
+                    use_ramp: mat.neutral_toon || toon.is_some(),
                     toon,
                     monitor: current.screen.is_some(),
                 });
@@ -3408,7 +3415,9 @@ impl Uploader {
                     mode,
                     if accessory { 1. } else { 0. },
                     (first_actor + index + 1) as f32,
-                    if toon.is_some() { 1. } else { 0. },
+                    // A neutral ramp samples the white binding. Only unresolved
+                    // textures use the renderer's fallback shading.
+                    if mat.neutral_toon || toon.is_some() { 1. } else { 0. },
                 );
                 let constants = self
                     .device
