@@ -17,8 +17,8 @@ export const showObject=()=>{easeOpen.set(false);objectPanel.set(true)}
 
 export function addAssetItems():MenuItem[]{
   return [
-    {label:t('モデルを追加…','Add model…'),icon:'model',run:()=>send('openModels')},
-    {label:t('アクセサリを追加…','Add accessory…'),icon:'accessory',run:()=>send('openAccessories')},
+    {label:t('モデルを追加…','Add model…'),keywords:'PMX PMD モデル 読み込み import model',icon:'model',run:()=>send('openModels')},
+    {label:t('アクセサリを追加…','Add accessory…'),keywords:'.x VAC アクセサリー ステージ 読み込み import accessory stage',icon:'accessory',run:()=>send('openAccessories')},
   ]
 }
 

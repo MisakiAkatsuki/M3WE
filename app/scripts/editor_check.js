@@ -77,6 +77,30 @@ void (async()=>{
     await wait('help focus return',()=>!help.isConnected&&document.activeElement===helpOpener)
     expect((await state()).tick.at===455,'Opening help moved the playhead')
 
+    step='find commands'
+    const findCommands=async()=>{
+      key(document.body,'p',/Mac/.test(navigator.platform)?{metaKey:true}:{ctrlKey:true})
+      return wait('command search',()=>get('.palette input[aria-controls=commands]'))
+    }
+    const query=async(input,text,expected)=>{
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(input,text)
+      input.dispatchEvent(new Event('input',{bubbles:true}))
+      await wait('search: '+text,()=>{
+        const item=get('#commands [aria-selected=true]')
+        return item&&!item.disabled&&expected.test(item.textContent)
+      })
+    }
+    const search=await findCommands()
+    for(const [text,pattern] of [
+      ['VMD',/モーションを読み込む|Import motion/],['.vpd',/ポーズを読み込む|Import pose/],
+      ['ＷＡＶ',/音声を読み込む|Open audio/],['口パク',/口パク|lip sync/i],['自動キー',/自動キー|Auto key/],
+      ['キー設定',/ショートカット|shortcuts/i],['モーション　読込',/モーションを読み込む|Import motion/],
+      ['import motion',/モーションを読み込む|Import motion/],
+    ])await query(search,text,pattern)
+    key(search,'Escape')
+    await wait(step,()=>!get('.palette'))
+    expect((await state()).tick.at===455,'Searching moved the playhead')
+
     step='browse and open sequence'
     const [scene,sequence]=all('.scope-switch button')
     scene.focus()

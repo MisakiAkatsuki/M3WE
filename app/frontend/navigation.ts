@@ -67,7 +67,6 @@ export function navigationEntries(s:Workspace,mode:Mode,search:()=>void,change:(
   if(mm){
     add(keys,'S',t('未登録のボーンを選択','Select pending bones'),()=>pose('select',{mode:'draft'}),noActor)
     add(keys,'F',t('選択した行に貼り付け…','Paste to active track…'),()=>openTime('paste:active'),!editing||!s.flags.paste)
-    add(keys,']',t('自動キーを切り替え','Toggle auto key'),()=>send('autoKey'),!editing)
     for(const [bind,scope,insert] of [['I','primary',true],['K','primary',false],['U','secondary',true],['J','secondary',false]] as const){
       const name=scope==='primary'?(s.time.stage?t('カメラ','Camera'):t('ボーン','Bones')):(s.time.stage?t('ライト','Light'):t('モーフ','Morphs'))
       add(keys,bind,name+(insert?t('のフレーム列を挿入…',' • Insert frames…'):t('のフレーム列を削除…',' • Remove frames…')),

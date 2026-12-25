@@ -79,7 +79,7 @@ function statusMenus(s:Workspace,change:(m:Mode)=>void,timelineLarge:boolean,mod
     t('言語','Language'),
     ...(['system','japanese','english'] as const).map((lang,i)=>({label:[t('OSの言語','System language'),'日本語','English'][i],checked:s.prefs.language===lang,run:()=>set(s.prefs.theme,lang)}))
   ]
-  const renderCommand:Entry={label:t('動画をレンダリング…','Render movie…'),icon:'movie',shortcut:'Ctrl+M',run:()=>openOutput('movie')}
+  const renderCommand:Entry={label:t('動画をレンダリング…','Render movie…'),keywords:'動画 レンダリング 書き出し MP4 MOV AVI ProRes render export movie video',icon:'movie',shortcut:'Ctrl+M',run:()=>openOutput('movie')}
   const modes=['Always','Playback','Trace','Off']
   const editing=mode==='list'||mode==='graph'
   const event=s.events.active
@@ -90,11 +90,11 @@ function statusMenus(s:Workspace,change:(m:Mode)=>void,timelineLarge:boolean,mod
       (('Bone'in r.target&&r.target.Bone[0]===s.actor)||('Face'in r.target&&r.target.Face[0]===s.actor)))||
     s.events.rows.some(r=>r.selected.length&&typeof r.target==='object'&&r.target.Switch===s.actor))
   const assets=sceneOnly(addAssetItems())
-  const motion:Entry={label:t('モーションを読み込む（VMD）…','Import motion (VMD)…'),shortcut:'Ctrl+I',disabled:assembling,run:()=>send('pickMotion')}
-  const pose:Entry={label:t('ポーズを読み込む（VPD）…','Import pose (VPD)…'),disabled:assembling,run:()=>send('pickMotion',{kind:'pose'})}
-  const score:Entry={label:t('口パクを読み込む（VSQ）…','Import lip sync (VSQ)…'),disabled:assembling,run:()=>send('pickMotion',{kind:'score'})}
+  const motion:Entry={label:t('モーションを読み込む（VMD）…','Import motion (VMD)…'),keywords:'モーション カメラ 読み込み motion camera import',shortcut:'Ctrl+I',disabled:assembling,run:()=>send('pickMotion')}
+  const pose:Entry={label:t('ポーズを読み込む（VPD）…','Import pose (VPD)…'),keywords:'ポーズ 読み込み pose import',disabled:assembling,run:()=>send('pickMotion',{kind:'pose'})}
+  const score:Entry={label:t('口パクを読み込む（VSQ）…','Import lip sync (VSQ)…'),keywords:'VOCALOID 歌詞 口パク 読み込み lyrics import lip sync',disabled:assembling,run:()=>send('pickMotion',{kind:'score'})}
   const audio:Entry={label:s.audio.name&&!s.audio.assembled?t('音声を差し替え…','Replace audio…'):t('音声を読み込む…','Open audio…'),
-    disabled:s.audio.loading,run:()=>sound('open')}
+    keywords:'WAV WAVE MP3 FLAC 音声 音楽 読み込み import audio sound',disabled:s.audio.loading,run:()=>sound('open')}
   const key=keyCommands(s),play=playItems(s)
   const showMorphs=async()=>{
     enlarged.set(null)
@@ -191,15 +191,16 @@ function statusMenus(s:Workspace,change:(m:Mode)=>void,timelineLarge:boolean,mod
       {label:t('モーションを別のモデルへ…','Transfer motion…'),disabled:!transferReady,run:()=>transfer('actor')},
     ])],
     [t('表情','Expressions'),sceneOnly([
-      {label:t('口パクを編集','Edit lip sync'),run:()=>change('expression')},
-      {label:t('モーフを調整','Edit morphs'),disabled:!!s.dialogue||!s.actors[s.actor]?.morphs,run:showMorphs},
+      {label:t('口パクを編集','Edit lip sync'),keywords:'口パク リップシンク セリフ 表情編集 lip sync lipsync dialogue',run:()=>change('expression')},
+      {label:t('モーフを調整','Edit morphs'),keywords:'モーフ 表情 morph expression',disabled:!!s.dialogue||!s.actors[s.actor]?.morphs,run:showMorphs},
       {label:t('表情キーの一括編集…','Batch edit morph keys…'),disabled:!!s.dialogue||!!s.actors[s.actor]?.accessory||!s.actors[s.actor]?.morphs,run:()=>pane.set('batch')},
       ...adjustItems(s,['face']),
       '',score
     ])],
     [t('タイムライン','Timeline'),[
       {label:t('キー登録','Set key'),icon:'key',shortcut:'Enter',disabled:assembling,run:()=>send('recordRow')},
-      {label:t('自動キー','Auto key'),checked:!s.flags.manual,disabled:assembling||!editing,run:()=>send('autoKey')},
+      {label:t('自動キー','Auto key'),keywords:'自動キー 自動登録 自動記録 auto key autokey',shortcut:s.prefs.mmdKeys?']':undefined,
+        checked:!s.flags.manual,disabled:assembling||!editing,run:()=>send('autoKey')},
       {label:t('未登録の編集をすべて登録','Record all pending edits'),shortcut:'Ctrl+Enter',disabled:!s.flags.pending||!!s.dialogue,run:()=>send('recordAll')},
       '',{label:s.project.active===0?t('前の区間へ','Previous cut'):t('前のキーへ','Previous key'),icon:'prev',shortcut:s.prefs.mmdKeys?undefined:'J',run:()=>send('jump',{forward:false})},
       {label:s.project.active===0?t('次の区間へ','Next cut'):t('次のキーへ','Next key'),icon:'next',shortcut:s.prefs.mmdKeys?undefined:'K',run:()=>send('jump',{forward:true})},
@@ -258,7 +259,7 @@ function statusMenus(s:Workspace,change:(m:Mode)=>void,timelineLarge:boolean,mod
     ]],
     [t('ヘルプ','Help'),[
       {label:t('M3WEの使い方','M3WE help'),shortcut:'F1',run:()=>pane.set('help-guide')},
-      {label:t('ショートカット一覧…','Keyboard shortcuts…'),shortcut:'F2',run:()=>pane.set('help-shortcuts')},
+      {label:t('ショートカット一覧…','Keyboard shortcuts…'),keywords:'MMD キー設定 ショートカット キー割り当て key bindings shortcuts hotkeys',shortcut:'F2',run:()=>pane.set('help-shortcuts')},
       '',
       ...(!detached&&navigator.userAgent.includes('Windows')?[{label:t('更新を確認…','Check for updates…'),run:openUpdates}]:[]),
       {label:t('M3WEについて','About M3WE'),run:()=>pane.set('help-about')}
@@ -268,12 +269,29 @@ function statusMenus(s:Workspace,change:(m:Mode)=>void,timelineLarge:boolean,mod
 function CommandSearch({entries,close}:{entries:Entry[],close:()=>void}){
   const [query,search]=useState('')
   const [pos,set]=useState(0)
-  const normalize=(text:string)=>text.normalize('NFKC').toLocaleLowerCase()
-  const parts=normalize(query).trim().split(/\s+/)
-  const items=entries.filter(v=>{
-    const text=normalize(v.label+' '+(v.group??'')+' '+(v.shortcut?shortcutSearch(v.shortcut):''))
-    return parts.every(part=>text.includes(part))
-  })
+  const normalize=(value:string)=>value.normalize('NFKC').toLowerCase()
+    .replace(/読(?:み)?(?:込|こ)[みむ]?/g,'読込').replace(/書き?出[しす]?/g,'書出')
+    .replace(/[.](?=[a-z])/g,'')
+  const parts=normalize(query).trim().split(/\s+/).filter(Boolean)
+  // Prefer direct commands over matches inherited from the menu heading.
+  // Preserve menu order for ties, in particular Import before Export.
+  const items=parts.length?entries.flatMap(entry=>{
+    const name=normalize(entry.label)
+    const terms=normalize([entry.keywords,entry.shortcut&&shortcutSearch(entry.shortcut)].join(' '))
+    const group=normalize(entry.group??'')
+    let rank=0
+    for(const term of parts){
+      if(name.startsWith(term)){
+        rank--
+        continue
+      }
+      if(name.includes(term))continue
+      if(terms.includes(term))rank++
+      else if(group.includes(term))rank+=2
+      else return []
+    }
+    return [{entry,rank}]
+  }).sort((a,b)=>a.rank-b.rank).map(v=>v.entry):entries
   const run=(m?:Entry)=>{if(!m||m.disabled)return;close();m.run()}
   const modal=useRef<HTMLDialogElement>(null),results=useRef<HTMLDivElement>(null)
   const field=useRef<HTMLInputElement>(null),dismiss=useRef<HTMLButtonElement>(null)
