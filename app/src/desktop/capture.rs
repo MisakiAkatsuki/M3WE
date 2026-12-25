@@ -68,6 +68,8 @@ impl Editor{
     }
     pub(super) fn read_preview(&mut self,thumbnail:Option<u32>)->Result<impl FnOnce()->Result<RgbaImage> + Send + 'static + use<>>{
         let d=self.d();
+        // The live preview may include a pose omitted from this save.
+        ensure!(thumbnail.is_none()||!d.has_drafts(),"未登録の変更を含む画像はサムネイルに使えません。");
         let s=self.shot.as_ref().filter(|s|preview_current(d.mcp_id,d.frame,s.owner,s.frame,self.owner,self.recompose))
             .context("表示を更新しています。描画後にもう一度取得してください")?;
         let (w,h)=d.output.size(&d.scene);

@@ -65,7 +65,7 @@ impl Editor{
         let d=&self.tabs[i];
         let rev=d.changed;
         let mut data=d.save_snapshot()?;
-        let thumbnail=if i==self.index&&!d.has_drafts() {self.read_preview(Some(640)).ok()}else{None};
+        let thumbnail=if i==self.index {self.read_preview(Some(640)).ok()}else{None};
         let tx=self.tx.clone();
         let dest=path.clone();
         let history=self.recovery.manual(&self.tabs[i],&dest);
