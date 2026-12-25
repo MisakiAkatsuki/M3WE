@@ -3,7 +3,7 @@ import type {PointerEvent as PE} from 'react'
 import {createPortal} from 'react-dom'
 import {Grip} from './Dock'
 import {useMedia} from './Media'
-import {Btn,Icon,Menu,NumberBox,divider} from './widgets'
+import {Btn,Icon,Menu,NumberBox,Switch,divider} from './widgets'
 import type {MenuItem} from './widgets'
 import {clamp,playhead,send,shared,t,timecode} from './store'
 import type {Workspace} from './store'
@@ -110,12 +110,11 @@ export function ProjectNav({s}:{s:Workspace}){
     t('シーケンス名の変更・区間やシーンへ移動','Rename sequence or go to a cut or scene')
   const items=scene?(uses.length?[...scenes,'',...positions]:scenes):[...sequence,'',...scenes]
   return <nav className="project-nav" aria-label={t('編集対象の切り替え','Editing scope')}>
-    <div className="switch scope-switch" role="group" aria-label={t('編集対象','Edit')}>
-      <Btn className={scene?'scope-current':'scope-go'} active={scene} icon="scene"
-        tip={sceneLabel+'　'+source.name} onClick={()=>open(source.id)}><span>{sceneLabel}</span></Btn>
-      <Btn className={scene?'scope-go':'scope-current'} active={!scene} icon="sequence"
-        tip={sequenceLabel+'　'+p.name} onClick={()=>open(0)}><span>{sequenceLabel}</span></Btn>
-    </div>
+    <Switch className="scope-switch" label={t('編集対象','Edit')} value={scene?'scene':'sequence'}
+      change={value=>open(value==='scene'?source.id:0)} options={[
+        ['scene',sceneLabel,{icon:'scene',className:scene?'scope-current':'scope-go',tip:sceneLabel+'　'+source.name,content:<span>{sceneLabel}</span>}],
+        ['sequence',sequenceLabel,{icon:'sequence',className:scene?'scope-go':'scope-current',tip:sequenceLabel+'　'+p.name,content:<span>{sequenceLabel}</span>}],
+      ]}/>
     <Menu key={s.tab+':'+p.active} className="scope-name" tip={name+'　'+tip} items={items}>
       <span className="text">{name}</span>
     </Menu>
