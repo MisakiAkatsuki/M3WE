@@ -128,6 +128,11 @@ void (async()=>{
     expect(document.activeElement===scene,'Esc did not return to the current item')
     sequence.click()
     await wait('sequence at 455F',()=>scope(true))
+    const cutSearch=await findCommands()
+    await query(cutSearch,start.english?'Split scene cut':'区間を分割',/区間を分割|Split scene cut/)
+    expect(!get('#commands [aria-selected=true]').disabled,'Cannot split an interior frame')
+    key(cutSearch,'Escape')
+    await wait('dismiss cut search',()=>!get('.palette'))
     get('.scope-switch button:first-child').click()
     await wait('scene at 455F',()=>scope(false))
 
