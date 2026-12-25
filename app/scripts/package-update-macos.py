@@ -25,7 +25,7 @@ def label(version):
     return f'{day:%Y%m%d}.{build}'
 
 
-def check_contents(root, version, identifier):
+def layout():
     expected = {'Contents/Resources/' + name for name in
                 ('LICENSE', 'M3WE.icns', 'Artwork.md', 'THIRD_PARTY_NOTICES.txt')}
     executables = set()
@@ -36,6 +36,20 @@ def check_contents(root, version, identifier):
         if name != 'M3WE':
             expected.add(base + '_CodeSignature/CodeResources')
     expected.update(executables)
+    return expected, executables
+
+
+def identity(data, name, version, identifier):
+    info = plistlib.loads(data)
+    role = name[4:].lower()
+    require(info['CFBundleExecutable'] == name
+            and info['CFBundleIdentifier'] == identifier + ('.' + role if role else '')
+            and info['CFBundleVersion'] == info['CFBundleShortVersionString'] == version,
+            'Unexpected application identity or version')
+
+
+def check_contents(root, version, identifier):
+    expected, executables = layout()
     paths = set()
     for file in root.rglob('*'):
         mode = file.lstat().st_mode
@@ -47,15 +61,54 @@ def check_contents(root, version, identifier):
     require(paths == expected, 'Use a clean M3WE.app build with both Finder extensions')
     for executable in executables:
         binary = root / executable
-        info = plistlib.loads((binary.parents[1] / 'Info.plist').read_bytes())
-        role = binary.name[4:].lower()
-        require(info['CFBundleExecutable'] == binary.name
-                and info['CFBundleIdentifier'] == identifier + ('.' + role if role else '')
-                and info['CFBundleVersion'] == info['CFBundleShortVersionString'] == version,
-                'Unexpected application identity or version')
+        identity((binary.parents[1] / 'Info.plist').read_bytes(), binary.name, version, identifier)
         with binary.open('rb') as file:
             require(file.read(8) == bytes.fromhex('cffaedfe0c000001'), 'Expected arm64')
     return sorted(expected)
+
+
+def inspect_archive(filename, expected_hash):
+    """Check the Mac build on the signing machine without unpacking or running it."""
+    base = Path(__file__).resolve().parents[1]
+    config = json.loads((base / 'tauri.conf.json').read_text(encoding='utf-8'))
+    version = config['version']
+    require(filename.name == f'M3WE_{label(version)}_aarch64.app.tar.gz'
+            and not filename.is_symlink() and filename.is_file(), 'Unexpected update path')
+    require(0 < filename.stat().st_size <= 512 * 1024**2, 'Update is empty or too large')
+    with filename.open('rb') as file:
+        actual = hashlib.file_digest(file, 'sha256').hexdigest()
+    require(actual == expected_hash.lower(), 'Mac build SHA-256 does not match')
+    expected, executables = layout()
+    roles = {exe.rsplit('/', 2)[0] + '/Info.plist': exe.rsplit('/', 1)[1]
+             for exe in executables}
+    notices = {'Contents/Resources/LICENSE': base.parent / 'LICENSE',
+               'Contents/Resources/Artwork.md': base / 'assets/README.md'}
+    remaining = 512 * 1024**2
+    with tarfile.open(filename, 'r|gz') as archive:
+        for item in archive:
+            name = item.name.removeprefix('M3WE.app/')
+            require(name != item.name and name in expected and item.type == tarfile.REGTYPE,
+                    'Unexpected, repeated or non-regular archive entry')
+            expected.remove(name)
+            require(item.mode == (0o755 if name in executables else 0o644)
+                    and not (item.uid or item.gid or item.uname or item.gname
+                             or item.linkname or item.pax_headers or item.mtime),
+                    'Unexpected permissions or metadata')
+            require(0 < item.size <= remaining, 'Unexpected file size')
+            remaining -= item.size
+            if name in executables:
+                require(archive.extractfile(item).read(8) == bytes.fromhex('cffaedfe0c000001'),
+                        'Expected arm64')
+            elif name in roles or name in notices:
+                require(item.size <= 1024**2, 'Metadata too large')
+                data = archive.extractfile(item).read()
+                if name in roles:
+                    identity(data, roles[name], version, config['identifier'])
+                else:
+                    require(data.replace(b'\r\n', b'\n') == notices[name].read_bytes().replace(b'\r\n', b'\n'),
+                            'License or artwork notice differs from this checkout')
+    require(not expected, 'Incomplete application bundle')
+    print(f'Checked {filename.name} and both Finder extensions ({actual})')
 
 
 def package(app, destination):
@@ -93,7 +146,13 @@ def package(app, destination):
     print(hashlib.sha256(filename.read_bytes()).hexdigest() + '  ' + filename.name)
 
 
-if __name__ == '__main__':
+if __name__ == '__main__' and sys.argv[1:2] == ['--inspect']:
+    cli = argparse.ArgumentParser(description=inspect_archive.__doc__)
+    cli.add_argument('--inspect', type=Path, required=True)
+    cli.add_argument('--sha256', required=True)
+    args = cli.parse_args()
+    inspect_archive(args.inspect, args.sha256)
+elif __name__ == '__main__':
     cli = argparse.ArgumentParser(description=__doc__)
     cli.add_argument('app', type=Path, help='clean M3WE.app from build-macos.sh')
     cli.add_argument('destination', type=Path, help='output directory')
