@@ -1,5 +1,5 @@
 import {useState,useRef} from 'react'
-import {atom,shared,send,t} from './store'
+import {atom,shared,send,t,doc,navigate,selectedMode} from './store'
 import type {Workspace,Args} from './store'
 import {SearchBox,Btn,Switch,NumberBox,ScrubField} from './widgets'
 import './physics.css'
@@ -132,6 +132,11 @@ function Bodies({s}:{s:Workspace}){
       {trace&&<Btn tip={t('物理演算後のボーンの姿勢をキーに記録','Record the simulated pose')} onClick={()=>request(s,'trace')}>{t('姿勢を記録','Record pose')}</Btn>}
     </div>
     <details><summary>{t('物理キーの一括変更','Batch edit physics keys')}</summary><div className="force-stack">
+      <Btn disabled={!bodies.length} tip={t('このモデルの全区間から、物理演算がオンのキーだけを選択','Select keys with physics enabled across the entire model timeline')} onClick={async()=>{
+        if(await request(s,'selectEnabled')&&doc.get()?.tab===s.tab){
+          select("0");selectedMode.set('list');navigate('boneKeys')
+        }
+      }}>{t('物理演算がオンのキーを選択','Select keys with physics on')}</Btn>
       <Switch options={[[ '0',t('選択キー','Selection')],['1',t('再生範囲','Range')],['2',t('全区間','All frames')]]} value={scope} change={select}/>
       <div className="force-row">{[t('計算','Enable'),t('停止','Disable'),t('反転','Invert')].map((x,method)=>
         <Btn key={x} tip={x} onClick={()=>request(s,'convert',{scope:Number(scope),method})}>{x}</Btn>)}</div></div></details>

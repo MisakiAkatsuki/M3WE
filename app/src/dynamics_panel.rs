@@ -166,6 +166,33 @@ pub(crate) fn simulated(d: &Document) -> Vec<(usize, Target)> {
         .collect()
 }
 
+/// Select authored physics-on keys across the current model. Interpolated
+/// frames, static rigid bodies and keys from other models are out of scope.
+pub(crate) fn select_enabled(d: &mut Document) -> Result<usize> {
+    let mut group = crate::sheet::Group::new();
+    for (_, target) in simulated(d) {
+        let off = d.bone_flags(&target);
+        let frames: BTreeSet<_> = track(d, &target).iter().map(|k| k.frame)
+            .filter(|f| *f <= d.scene.end && off.binary_search(f).is_err()).collect();
+        if !frames.is_empty() {
+            group.insert(target, frames);
+        }
+    }
+    if !group.contains_key(&d.target) {
+        let first = group.keys().next().context(if d.english_ui {
+            "This model has no keys with physics enabled."
+        } else {
+            "このモデルには物理演算がオンのキーがありません"
+        })?;
+        d.choose_scene_row(first.clone());
+    }
+    let count = group.values().map(BTreeSet::len).sum();
+    d.timeline.selected_rows = group.keys().cloned().collect();
+    d.set_group(group);
+    d.finish_event_selection(None, Default::default());
+    Ok(count)
+}
+
 pub(crate) fn marked(d: &Document, t: &Target) -> bool {
     d.target == *t
         || (matches!(d.target, Target::Bone(..))
@@ -497,7 +524,8 @@ fn drafted(d: &Document, t: &Target) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::{Body, Document, Model, Target, next_change, plan, register, simulated, track};
+    use super::{Body, Document, Model, Target, next_change, plan, register, select_enabled, simulated, track};
+    use std::collections::BTreeSet;
     use crate::model::Bone;
     use crate::motion::{Actor, BoneKey, Motion};
     #[test]
@@ -548,6 +576,12 @@ mod tests {
         d.choose(t.clone());
         assert_eq!(super::menu_targets(&d), (true, true));
         (d.start, d.last) = (5, 12);
+        let version = d.version;
+        assert_eq!(select_enabled(&mut d).unwrap(), 3);
+        assert_eq!(d.current_keys()[&t], BTreeSet::from([0, 5, 15]));
+        assert_eq!((d.frame, d.start, d.last, d.version), (0, 5, 12, version));
+        let selected = plan(&d, &simulated(&d), 0, 1);
+        assert_eq!((selected.keys, selected.off, selected.changed), (3, 0, 3));
         let p = plan(&d, &simulated(&d), 1, 2);
         assert_eq!((p.keys, p.off, p.after, p.changed), (2, 1, 1, 2));
         p.apply(&mut d).unwrap();

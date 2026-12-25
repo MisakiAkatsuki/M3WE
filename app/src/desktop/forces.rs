@@ -13,7 +13,7 @@ pub(super) enum Command {
     Key{wind:bool,remove:bool}, Gust, Seek{wind:bool,next:bool},
     Guides{mode:u8,links:bool},
     Bodies{index:Option<usize>}, BodyKey{enabled:bool}, NextBody{next:bool},
-    Convert{scope:u8,method:u8}, Trace,
+    SelectEnabled, Convert{scope:u8,method:u8}, Trace,
 }
 
 pub(super) fn data(d:&Document, mode:u8, links:bool)->Value{
@@ -137,6 +137,10 @@ impl Editor{
             NextBody{next}=>{
                 ensure!(!d.has_drafts(),"未登録のポーズを登録または取り消してください");
                 d.ruler_seek(d.physics_change(if next{1}else{-1}).context("この方向に切り替えキーがありません")?);
+            }
+            SelectEnabled=>{
+                let count=bodies::select_enabled(d)?;
+                self.messages.push(if d.english_ui{format!("Selected {count} keys with physics enabled")}else{format!("物理演算がオンのキーを{count}個選択しました")});
             }
             Convert{scope,method}=>{
                 ensure!(scope<3&&method<3,"対象のキーと操作を選び直してください");
