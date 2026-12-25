@@ -20,6 +20,7 @@ export function navigationEntries(s:Workspace,mode:Mode,search:()=>void,change:(
   const noCamera=!!s.dialogue||s.project.active===0
   const noActor=!s.actors.length||noCamera
   const bones=s.rows.filter(r=>r.kind==='bone')
+  const noSkeleton=noActor||!s.actors[s.actor]?.bones||s.actors[s.actor].accessory
   const current=s.tabs.findIndex(tab=>tab.id===s.tab)
   const go=(frame:number)=>send('seek',{frame:clamp(Math.floor(frame),0,s.end)})
   const markers=Object.keys(s.markers).map(Number).sort((a,b)=>a-b)
@@ -57,13 +58,13 @@ export function navigationEntries(s:Workspace,mode:Mode,search:()=>void,change:(
   add(timeline,'=',t('時間軸を拡大','Zoom in'),()=>navigate('in'))
   add(timeline,'/',t('選択軸だけ表示','Isolate channel'),()=>navigate('axis'),!editing)
   add(timeline,'F3',t('キー一覧とグラフを切り替え','Toggle keys and graph'),()=>change(mode==='graph'?'list':'graph'),!editing)
-  add(view,'A',t('全ボーンを選択','Select all bones'),()=>pose('select',{mode:'all'}),noActor||!bones.length)
+  add(view,'A',s.handles.controls?t('操作用ボーンを全選択','Select all control bones'):t('全ボーンを選択','Select all bones'),()=>pose('select',{mode:s.handles.controls?'controls':'all'}),noSkeleton)
   add(view,mm?'Z':'G',t('移動ツール','Move tool'),()=>pose('tool',{translate:true}),noCamera)
   add(view,mm?'X':'R',t('回転ツール','Rotate tool'),()=>pose('tool',{translate:false}),noCamera)
   add(view,'L',t('座標系を切り替え','Switch coordinate space'),()=>pose('tool',{global:!s.handles.global}),noCamera)
   add(view,'0',t('操作ビューと出力カメラを切り替え','Toggle work and output views'),()=>send('camera',{output:!s.camera}),noCamera)
   add(view,'1',t('正面から見る','Front view'),()=>send('view',{side:5}),noCamera)
-  add(view,mm?'C':'Shift+B',t('ボーン選択を切り替え','Toggle bone picking'),()=>pose('tool',{bones:!s.handles.bones}),noActor||!bones.length)
+  add(view,mm?'C':'Shift+B',t('ボーン選択を切り替え','Toggle bone picking'),()=>pose('tool',{bones:!s.handles.bones}),noSkeleton)
   if(mm){
     add(keys,'S',t('未登録のボーンを選択','Select pending bones'),()=>pose('select',{mode:'draft'}),noActor)
     add(keys,'F',t('選択した行に貼り付け…','Paste to active track…'),()=>openTime('paste:active'),!editing||!s.flags.paste)

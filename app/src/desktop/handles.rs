@@ -16,7 +16,7 @@ pub(super) struct PoseGuard {
 #[derive(Deserialize)]
 #[serde(tag="cmd",rename_all="camelCase")]
 pub(super) enum Control {
-    Tool{bones:Option<bool>,translate:Option<bool>,global:Option<bool>},
+    Tool{bones:Option<bool>,controls:Option<bool>,translate:Option<bool>,global:Option<bool>},
     Trajectory{radius:u32,ghost:u32,tip:bool,numbers:bool},
     PathKey{stamp:u32,frame:u32,delta:[f32;2]},
     Contact{method:String},
@@ -32,16 +32,22 @@ pub(super) enum Control {
 pub(super) struct Handles {
     pub(super) body_mode:u8, pub(super) show_links:bool,
     pub(super) paths:crate::motion_path::Paths, path_camera:Option<(Camera,f32)>,
-    pub(super) scale:f32, stamp:u32, pub(super) bones:bool, pub(super) translate:bool, global:bool,
+    pub(super) scale:f32, stamp:u32, pub(super) bones:bool, controls:bool, pub(super) translate:bool, global:bool,
     origin:Option<(Vec3,Vec3)>, local:[Vec3;6], rotations:Vec<Vec<Quat>>,
     arrows:Vec<Handle>, rings:Vec<Ring>, turn:Option<(u32,Adjust)>,
     clipboard:Option<pose_clipboard::Clipboard>,
 }
 
 impl Handles {
+    pub(super) fn initial()->Self { Self{bones:true,..Self::default()} }
+
+    fn picking(&self,d:&Document)->bool {
+        self.bones && matches!(d.target,Target::Bone(i,_) if i==d.actor)
+    }
+
     pub(super) fn is_dragging(&self)->bool{self.turn.is_some()}
     pub(super) fn snapshot(&self,d:&Document)->Value{
-        json!({"bones":self.bones,"translate":self.translate,"global":self.global,"paste":self.clipboard.is_some(),
+        json!({"bones":self.picking(d),"controls":self.controls,"translate":self.translate,"global":self.global,"paste":self.clipboard.is_some(),
             "path":{"radius":self.paths.radius,"tip":self.paths.tip,"numbers":self.paths.numbers,"ghost":self.paths.ghost,
                 "contact":self.paths.check_info(d),"info":self.paths.description(d,false,false)},
             "picked":d.pose_selection(),"sets":d.bone_set_rows(),
@@ -67,16 +73,18 @@ impl Handles {
         let mut joints=vec![];
         let actor=d.actor;
         let shown=bone_pick::visible(d,actor);
-        if self.bones && shown && let Some(pose)=poses.get(actor) {
+        let picking=self.picking(d) && shown;
+        if picking && let Some(pose)=poses.get(actor) {
             let model=&d.scene.actors[actor].model;
             let picked=d.picked_bones();
             for (i,b) in model.bones.iter().enumerate() {
+                // An explicit selection from the tree or a selection set must stay visible.
+                let selected=picked.contains(&b.name);
+                if self.controls && b.auxiliary && !selected {continue}
                 let Some(p)=pose.joints.get(i).and_then(|p|at(*p)).filter(|p|in_view(*p)) else{continue};
-                if let Some(q)=b.parent.and_then(|k|pose.joints.get(k)).and_then(|p|at(*p)) {
-                    lines.push((p.to_array(),q.to_array(),0));
-                }
-                let role=if b.ik.is_some(){2}else{u8::from(b.movable)};
-                joints.push((p.to_array(),&b.name,model.bone_label(&b.name,d.english_names),role,picked.contains(&b.name)));
+                let tip=bone_pick::display_tip(pose,i,b.display_tail).and_then(at).map(|p|p.to_array());
+                let role=if b.ik.is_some(){2}else if b.movable{1}else if b.ik_link{3}else{0};
+                joints.push((p.to_array(),&b.name,b.label(d.english_names),role,selected,tip,b.auxiliary));
             }
         }
         self.local=[Vec3::ZERO;6];
@@ -88,13 +96,16 @@ impl Handles {
                 if let Some(j)=d.scene.actors[*i].model.bones.iter().position(|b|b.name==*n)
                     && let Some(&p)=poses.get(*i).and_then(|pose|pose.joints.get(j)){
                     self.origin=Some((p,p));
-                    self.rotations.resize_with(poses.len(),Vec::new);
-                    for (a,b) in self.rotations.iter_mut().zip(poses){a.clone_from(&b.orientations)}
-                    let axes=bone_axes(d);
-                    for k in 0..6{
-                        enabled[k]=axes.enabled(k);
-                        if let Some((local,world))=bone_basis(d,&self.rotations,self.global,k,*i,j){
-                            self.local[k]=local;basis[k]=world;
+                    // In selection mode even a bone at the centre of a ring must be pickable.
+                    if !picking {
+                        self.rotations.resize_with(poses.len(),Vec::new);
+                        for (a,b) in self.rotations.iter_mut().zip(poses){a.clone_from(&b.orientations)}
+                        let axes=bone_axes(d);
+                        for k in 0..6{
+                            enabled[k]=axes.enabled(k);
+                            if let Some((local,world))=bone_basis(d,&self.rotations,self.global,k,*i,j){
+                                self.local[k]=local;basis[k]=world;
+                            }
                         }
                     }
                 }
@@ -135,7 +146,7 @@ impl Handles {
             });
         }
         let pivot=self.origin.and_then(|(p,_)|at(p)).filter(|p|in_view(*p));
-        if let Some(p)=pivot {
+        if let Some(p)=pivot && !picking {
             let view_dir=scene::rotate(-view.rotation);
             let is_move=if let Some((_,a))=&self.turn{a.axis<3}
                 else{self.translate||d.target==Target::Light};
@@ -251,9 +262,30 @@ impl Editor {
             Abort{key}=>{
                 if h.turn.as_ref().is_some_and(|(id,_)|key==*id){h.cancel(d);}
             }
-            Tool{bones,translate,global}=>{
-                if let Some(v)=bones{h.bones=v;}
-                if let Some(v)=translate{h.translate=v;}
+            Tool{bones,controls,translate,global}=>{
+                if let Some(v)=controls {
+                    if v {bone_pick::restrict_to_controls(d)?;}
+                    h.controls=v;
+                }
+                if let Some(v)=bones {
+                    if v {
+                        ensure!(!self.expression && bone_pick::visible(d,d.actor),"操作するモデルを表示してください");
+                        d.follow.edit=false;
+                        if d.orbit.is_none(){d.restore_work_camera(None);}
+                        if !matches!(d.target,Target::Bone(..)){
+                            d.restore_work_selection();
+                            if !matches!(d.target,Target::Bone(..)){
+                                let target=Document::actor_target(&d.scene,d.actor);
+                                d.choose_scene_row(target);
+                            }
+                        }
+                    }
+                    h.bones=v;
+                }
+                if let Some(v)=translate{
+                    h.translate=v;
+                    if matches!(d.target,Target::Bone(..)){h.bones=false;}
+                }
                 if let Some(v)=global{h.global=v;d.follow.camera_global=v;}
             }
             Focus{light}=>{
@@ -294,9 +326,14 @@ impl Editor {
             Select{mode}=>{
                 match mode.as_str(){
                     "clear"=>{d.timeline.selected_rows.clear();}
-                    "all"=>{
-                        let a=d.scene.actors.get(d.actor).context("モデルを選択してください")?;
-                        d.apply_rows(a.model.bones.iter().map(|b|b.name.clone()).collect());
+                    "all"|"controls"=>{
+                        let a=d.scene.actors.get(d.actor).filter(|a|a.accessory.is_empty()).context("モデルを選択してください")?;
+                        let controls=mode=="controls";
+                        let names:BTreeSet<_>=a.model.bones.iter().filter(|b|!controls||!b.auxiliary).map(|b|b.name.clone()).collect();
+                        ensure!(!names.is_empty(),if d.english_ui{"No bones are available for this selection."}else{"選択できるボーンがありません"});
+                        h.controls=controls;
+                        h.bones=true;
+                        d.apply_rows(names);
                     }
                     "draft"=>{d.edit_bone_set(SetOp::Draft)?;}
                     _=>{
