@@ -19,6 +19,6 @@ export function fileEntries(s:Workspace):(Entry|string)[]{
     item('vac',t('アクセサリの配置 VAC…','Accessory placement VAC…'),!actor?.accessory),
     item('pmm',t('プロジェクト PMM…','Project PMM…')),
     item('pmmCopy',label,copy!=='ready'),
-    item('credits',t('クレジット TXT…','Credits TXT…'))
+    '',item('credits',t('クレジットをテキストで保存…','Save credits as text…'))
   ]
 }

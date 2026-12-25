@@ -166,8 +166,11 @@ function Solver({s}:{s:Workspace}){
       <label>{t('計算のタイミング','Simulation')}<select value={s.physics} onChange={e=>send('physics',{mode:e.target.value,modern:s.modern})}>
         <option value="Always">{t('常時','Always')}</option><option value="Playback">{t('再生中のみ','Playback')}</option>
         <option value="Trace">{t('トレース','Trace')}</option><option value="Off">{t('無効','Off')}</option></select></label>
-      <Switch options={[['0',t('MMD互換','MMD')],['1',t('伸びを抑える','Reduced stretch')]]} value={s.modern?'1':'0'}
+      <Switch label={t('計算方法','Solver')} options={[['0',t('MMD互換','MMD')],['1',t('伸びを抑える','Reduced stretch')]]} value={s.modern?'1':'0'}
         change={v=>send('physics',{mode:s.physics,modern:v==='1'})}/>
+      <p className="solver-hint">{s.modern
+        ?t('髪や衣装が伸びにくくなります。MMD互換とは揺れ方が変わります。','Limits stretching in hair and clothing. The motion can differ from MMD.')
+        :t('髪や衣装が伸びすぎるときは「伸びを抑える」を試してください。','If hair or clothing stretches too far, try Reduced stretch.')}</p>
       <div className="force-inline frequency"><span>{t('計算頻度','Frequency')}</span>
         <Switch options={[30,60,120].map(n=>[String(n),n+' Hz'])} value={String(hz)} change={v=>options({hz:Number(v)})}/>
       </div>
