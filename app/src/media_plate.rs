@@ -715,8 +715,34 @@ impl Movie {
 include!("macos/movie.rs");
 
 #[cfg(windows)]
+struct VideoOrigin { start: i128, scale: i128 }
+
+#[cfg(windows)]
+impl VideoOrigin {
+    // Some MP4 sources expose the positive composition offset for reordered
+    // frames even though an edit makes sample zero the first visible frame.
+    // Correct only an exact match. In particular, do not erase a real gap.
+    fn matching(first: i64, (start,scale): (u64,u32)) -> Option<Self> {
+        let (start,scale) = (i128::from(start), i128::from(scale));
+        (first > 0 && start > 0 && scale > 0 &&
+            (i128::from(first)*scale - start*i128::from(TICKS)).abs() <= scale)
+            .then_some(Self { start, scale })
+    }
+
+    fn presentation_time(&self, time: i64) -> i64 {
+        // Reconstruct media units before subtracting. Simply subtracting two
+        // truncated 100ns times can put a cut one tick after its frame.
+        let ticks = i128::from(TICKS);
+        let sample = (i128::from(time) * self.scale + ticks/2) / ticks;
+        let stamp = ((sample-self.start) * ticks + self.scale/2) / self.scale;
+        stamp.clamp(0,i128::from(i64::MAX)) as i64
+    }
+}
+
+#[cfg(windows)]
 struct MovieReader {
     next: Option<(i64, IMFSample)>,
+    origin: Option<VideoOrigin>,
     reader: IMFSourceReader,
     _session: Session,
     width: u32,
@@ -827,6 +853,7 @@ impl MovieReader {
                 reader,
                 _session: session,
                 next: None,
+                origin: None,
                 width,
                 height,
                 coded: [width, height],
@@ -841,6 +868,14 @@ impl MovieReader {
             };
             movie.advance()?;
             ensure!(movie.next.is_some(), "背景動画に映像フレームがありません");
+            if let Some((first,_)) = &mut movie.next
+                && *first > 0 && matches!(&magic[4..8], b"ftyp"|b"moov"|b"mdat")
+                && let Ok(edit) = super::media_aac::video_edit(&absolute)
+                && let Some(origin) = VideoOrigin::matching(*first, edit)
+            {
+                *first = 0;
+                movie.origin = Some(origin);
+            }
             Ok(movie)
         }
     }
@@ -927,6 +962,9 @@ impl MovieReader {
             }
             if let Some(sample) = sample {
                 self.negotiated = true;
+                if let Some(origin) = &self.origin {
+                    time = origin.presentation_time(time);
+                }
                 self.next = Some((time, sample));
                 return Ok(());
             }
@@ -1047,6 +1085,21 @@ impl MovieReader {
 #[cfg(test)]
 mod movie_tests {
     use super::{Movie, TICKS};
+
+    #[cfg(windows)]
+    #[test]
+    fn edited_movie_starts_on_frame_zero_without_delaying_cuts() {
+        use super::VideoOrigin;
+        let edit = (1024,15360);
+        let origin = VideoOrigin::matching(666_666,edit).unwrap();
+        for f in [0,1,2,14,15,16,30,45,599] {
+            let raw = (f+2)*TICKS/30;
+            assert_eq!(origin.presentation_time(raw), (f*TICKS+15)/30);
+        }
+        assert!(VideoOrigin::matching(0,edit).is_none());
+        assert!(VideoOrigin::matching(2*TICKS,edit).is_none());
+        assert!(VideoOrigin::matching(333_333,(0,15360)).is_none());
+    }
 
     #[test]
     fn opaque_movie_matches_alpha_composition_at_both_edges_and_native_scale() {

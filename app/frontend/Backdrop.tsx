@@ -99,12 +99,12 @@ export function WorkBackdrop({s}:{s:Workspace}){
     ]}/>
     {s.camera&&<Btn tip={t('操作ビューに切り替える','Switch to work view')} onClick={()=>send('camera',{output:false})}>{t('操作ビューに切り替え','Switch to work view')}</Btn>}
     {b.loading&&<p role="status">{t('読み込み中…','Loading…')}</p>}
-    {!s.camera&&b.mode!=='solid'&&<p>{t('トレース用の画像や動画をここにドロップできます。','Drop an image or video here to trace it.')}</p>}
     {b.mode==='output'?<>
       <p>{t('出力カメラと同じ背景を表示します。','The work view uses the output camera’s background.')}</p>
+      {!s.camera&&<p>{t('トレース用の画像や動画をここにドロップできます。','Drop an image or video here to trace it.')}</p>}
       <div className="strip"><Btn tip={outputSettings()} onClick={()=>pane.set('backdrop')}>{outputSettings()}</Btn></div>
     </>:<>
-      <p>{t('画像コピーや書き出しには含まれません。','Excluded from copied frames and exports.')}</p>
+      <span className="faint">{t('画像コピーや書き出しには含まれません。','Excluded from copied frames and exports.')}</span>
       {b.mode==='reference'&&l&&<section>
         <div className="strip">
           <strong className="text" title={l.name}>{l.name}</strong><span className="spring"/>
