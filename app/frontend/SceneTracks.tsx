@@ -57,6 +57,9 @@ function RecordingTargets({s,anchor,actions,close}:{
       el.style.left=Math.max(4,Math.min(box.left,innerWidth-el.offsetWidth-4))+'px'
       el.style.top=up?'auto':Math.max(4,box.bottom+4)+'px'
       el.style.bottom=up?Math.max(4,innerHeight-box.top+4)+'px':'auto'
+      // The list can shrink without a focus change. Keep the whole label visible.
+      el.querySelector('.record-choices label:focus-within')
+        ?.scrollIntoView({block:'nearest',inline:'nearest'})
     }
     el.showModal()
     place()
@@ -72,7 +75,13 @@ function RecordingTargets({s,anchor,actions,close}:{
     for(const node of [document.documentElement,anchor.closest('.tl-main'),anchor.closest('.command-window')]){
       if(node)observer.observe(node)
     }
-    return ()=>{observer.disconnect();cancelAnimationFrame(frame);el.close()}
+    return ()=>{
+      observer.disconnect()
+      cancelAnimationFrame(frame)
+      el.close()
+      // A pointer click in WebKit need not focus the opener before showModal().
+      if(anchor.isConnected&&!anchor.disabled)anchor.focus({preventScroll:true})
+    }
   },[anchor])
   const title=t('同時にキーを登録','Set keys on multiple tracks')
   return createPortal(<dialog ref={dialog} className="record-picker" role="dialog" aria-label={title}
