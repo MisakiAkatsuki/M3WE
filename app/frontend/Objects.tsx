@@ -22,20 +22,21 @@ export function addAssetItems():MenuItem[]{
   ]
 }
 
+export function assignMotion(s:Workspace){
+  return {label:t('モーションの割り当て…','Assign motion…'),disabled:!s.object||!!s.dialogue||!!s.library||!!s.actors[s.actor]?.accessory,run:()=>pane.set('assign')}
+}
 export function modelMenu(s:Workspace):MenuItem[]{
   const disabled=!s.object||!!s.dialogue||!!s.library
   return [
-    ...addAssetItems(),'',
     {label:t('素材情報…','Asset information…'),disabled:!s.object,run:()=>pane.set('notes-info')},
     {label:t('差し替え…','Replace asset…'),disabled,run:()=>send('changeModel')},
-    {label:t('モーションの割り当て…','Assign motion…'),disabled:disabled||!!s.actors[s.actor]?.accessory,run:()=>pane.set('assign')},
     {label:t('PMD編集・複製保存…','Edit PMD and save a copy…'),disabled:disabled||!s.actors[s.actor]?.pmd,run:openPmd},
     '',
     {label:t('モデルとアクセサリの設定','Model and accessory settings'),icon:'model',disabled,run:async()=>{if(!s.shelf||await scratch(s,'close'))showObject()}},
+    t('モデルの表示','Model visibility'),
     {label:t('選択に合わせて単独表示','Solo follows selection'),checked:s.object?.soloSelection??false,disabled,run:()=>item(s,'soloSelection')},
     {label:t('このモデルだけを表示','Only this model in work view'),disabled,run:()=>item(s,'hide',{index:s.actor,solo:true})},
     {label:t('操作ビューですべて表示','Unhide all in work view'),disabled:!!s.dialogue||(!s.actors.some(a=>a.hidden)&&!s.object?.soloSelection&&s.object?.opacity===1),run:()=>item(s,'hide',{solo:false})},
-    '',
     {label:t('選択モデルを半透明で表示','Dim selected model'),shortcut:'V',disabled,checked:s.object?.opacity===.45,run:()=>item(s,'fade',{full:false})},
     {label:t('選択モデルを透明にしてボーンを表示','Show only selected skeleton'),shortcut:'Shift+V',disabled,checked:s.object?.opacity===0,
       run:async()=>{if(await item(s,'fade',{full:true})&&s.object?.opacity!==0)await send('handles',{command:{cmd:'tool',bones:true}},s.tab)}}

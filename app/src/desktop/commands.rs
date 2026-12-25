@@ -1,6 +1,15 @@
 use super::*;
 use crate::{camera_follow as nav, edit::Selection, language::UiLanguage};
 
+#[derive(Deserialize,Default)]
+#[serde(rename_all="camelCase")]
+pub(super) enum MotionPicker {
+    #[default]
+    Motion,
+    Pose,
+    Score,
+}
+
 #[derive(Deserialize)]
 #[serde(tag="op", rename_all="camelCase")]
 pub(super) enum Action {
@@ -19,7 +28,7 @@ pub(super) enum Action {
     Correction{actor:usize,version:String,kind:String,index:Option<usize>,value:Option<u8>},
     Library{command:super::library::Control}, FaceLight,
     Shelf{actor:usize,at:u32,version:String,current:Option<String>,command:super::library::Scratch},
-    CancelOpen,Motion{command:super::assets::Control},PickMotion,
+    CancelOpen,Motion{command:super::assets::Control},PickMotion{#[serde(default)] kind:MotionPicker},
     OpenModels, OpenAccessories, OpenProjects,
     ModelCard{token:u64}, ModelChoice{token:u64,index:Option<usize>}, AddModel{token:u64,apply:bool,solo:bool},
     ChangeModel, ConfirmModel{token:u64,apply:bool,#[serde(default)]images:bool}, EnglishNames,
@@ -217,7 +226,7 @@ impl Editor{
             self.end_library_preview();
         }
         if self.d().is_sequence() && matches!(action,
-            OpenModels|OpenAccessories|PickMotion|Length{..}|ChangeModel|Expression{open:true,..}
+            OpenModels|OpenAccessories|PickMotion{..}|Length{..}|ChangeModel|Expression{open:true,..}
             |Background{..}|Physics{..}|Bake{..}|Rig{..}|Follow{..}|EditCut{..}|PlaceCut{..}
             |RecordRow|RecordEvent{..}|Key{..}|Property{..}|SaveAsset{..}|Paste|Object{..}
             |LightPreset{..}|Look{..}|Shadows{..}|ShadowKey{..}|Mattes{..}|Ground{..}
@@ -382,9 +391,14 @@ impl Editor{
             New=>self.add(Document::new_blank()),
             CancelOpen=>{self.loading.clear();self.models.clear();self.change.reading=None;}
             Motion{command}=>self.edit_motion(command)?,
-            PickMotion=>{
-                if let Some(paths)=self.picker(self.d(),"motion")
-                    .add_filter("VMD / VPD / VSQ",&["vmd","vpd","vsq"]).pick_files(){
+            PickMotion{kind}=>{
+                let dialog=self.picker(self.d(),"motion");
+                let dialog=match kind {
+                    MotionPicker::Motion=>dialog.add_filter("VMD",&["vmd"]),
+                    MotionPicker::Pose=>dialog.add_filter("VPD",&["vpd"]),
+                    MotionPicker::Score=>dialog.add_filter("VSQ",&["vsq"]),
+                };
+                if let Some(paths)=dialog.add_filter("VMD / VPD / VSQ",&["vmd","vpd","vsq"]).pick_files(){
                     if let Some(first)=paths.first(){self.picked("motion",first);}
                     self.queue_files(paths)?;
                 }

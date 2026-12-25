@@ -2,7 +2,7 @@ import {composing} from './typing'
 import {useEffect,useState} from 'react'
 import {invoke} from '@tauri-apps/api/core'
 import {Btn,NumberBox,Switch,Menu} from './widgets'
-import type {MenuItem} from './widgets'
+import type {MenuItem,Entry} from './widgets'
 import {clock,doc,pane,send,t,equal} from './store'
 import type {Args,Workspace} from './store'
 import {Panel} from './Panel'
@@ -23,30 +23,34 @@ export function rangeItems(s:Workspace):MenuItem[]{
     '',{label:t('再生範囲を管理…','Manage playback ranges…'),icon:'list',run:()=>openTime('bookmarks')},
     ...s.time.marks.map((m,index)=>({label:m.name+'　'+m.start+' – '+m.end+' F',run:()=>timeOp('recall',{index,repeat:false})}))]
 }
-export function keyItems(s:Workspace):MenuItem[]{
+export function keyCommands(s:Workspace){
   const empty=!s.time.span||!!s.dialogue
   const one=empty||s.time.span![0]===s.time.span![1]
-  return [
-    {label:t('範囲を指定して選択…','Select by range…'),disabled:!!s.dialogue,run:()=>openTime('select')},
-    {label:t('移動・伸縮…','Move or stretch…'),disabled:empty,run:()=>openTime('timing')},
-    {label:t('1フレーム前に移動','Move one frame earlier'),shortcut:'Alt+ArrowLeft',disabled:empty,run:()=>timeOp('nudge',{by:-1})},
-    {label:t('1フレーム後に移動','Move one frame later'),shortcut:'Alt+ArrowRight',disabled:empty,run:()=>timeOp('nudge',{by:1})},
-    {label:t('複製','Duplicate'),shortcut:'Ctrl+D',disabled:empty,run:()=>timeOp('duplicate')},
-    {label:t('時間を反転','Reverse time'),disabled:one,run:()=>timeOp('reverse')},
-    {label:t('再生範囲に伸縮','Stretch to playback range'),disabled:one,run:()=>timeOp('fit')},
-    '',{label:t('貼り付け先・左右反転…','Paste options or mirror…'),icon:'paste',shortcut:'Ctrl+Alt+V',disabled:!s.flags.paste||!!s.dialogue,run:()=>openTime('paste')},
-    {label:t('フレーム列の挿入・削除…','Insert or remove frames…'),disabled:!!s.dialogue,run:()=>openTime('columns')}
-  ]
+  return {
+    select:{label:t('範囲を指定して選択…','Select by range…'),disabled:!!s.dialogue,run:()=>openTime('select')},
+    timing:{label:t('移動・伸縮…','Move or stretch…'),disabled:empty,run:()=>openTime('timing')},
+    earlier:{label:t('1フレーム前に移動','Move one frame earlier'),shortcut:'Alt+ArrowLeft',disabled:empty,run:()=>timeOp('nudge',{by:-1})},
+    later:{label:t('1フレーム後に移動','Move one frame later'),shortcut:'Alt+ArrowRight',disabled:empty,run:()=>timeOp('nudge',{by:1})},
+    duplicate:{label:t('複製','Duplicate'),shortcut:'Ctrl+D',disabled:empty,run:()=>timeOp('duplicate')},
+    reverse:{label:t('時間を反転','Reverse time'),disabled:one,run:()=>timeOp('reverse')},
+    fit:{label:t('再生範囲に伸縮','Stretch to playback range'),disabled:one,run:()=>timeOp('fit')},
+    paste:{label:t('貼り付け先・左右反転…','Paste options or mirror…'),icon:'paste',shortcut:'Ctrl+Alt+V',disabled:!s.flags.paste||!!s.dialogue,run:()=>openTime('paste')},
+    columns:{label:t('フレーム列の挿入・削除…','Insert or remove frames…'),disabled:!!s.dialogue,run:()=>openTime('columns')},
+  } satisfies Record<string,Entry>
 }
-export function playItems(s:Workspace):MenuItem[]{
+export function keyItems(s:Workspace):MenuItem[]{
+  const k=keyCommands(s)
+  return [k.select,k.timing,k.earlier,k.later,k.duplicate,k.reverse,k.fit,'',k.paste,k.columns]
+}
+export function playItems(s:Workspace){
   const once=(part:string)=>()=>timeOp('audition',{part})
-  return [
-    {label:t('現在位置から再生','Start playback at playhead'),checked:s.time.cursor,run:()=>timeOp('mode',{cursor:!s.time.cursor})},
-    {label:t('停止位置に移動','Keep playhead at stop position'),checked:s.time.follow,run:()=>timeOp('mode',{follow:!s.time.follow})},
-    '',{label:t('選択範囲を再生','Play selection'),shortcut:'Shift+Space',disabled:!s.time.span||!!s.dialogue,run:once('selected')},
-    {label:t('補間区間を再生','Play active curve'),disabled:!s.time.active||!!s.dialogue,run:once('interval')},
-    {label:t('選択した補間区間を再生','Play selected curves'),disabled:!s.time.curves||!!s.dialogue,run:once('curves')}
-  ]
+  return {
+    cursor:{label:t('現在位置から再生','Start playback at playhead'),checked:s.time.cursor,run:()=>timeOp('mode',{cursor:!s.time.cursor})},
+    follow:{label:t('停止位置に移動','Keep playhead at stop position'),checked:s.time.follow,run:()=>timeOp('mode',{follow:!s.time.follow})},
+    selection:{label:t('選択範囲を再生','Play selection'),shortcut:'Shift+Space',disabled:!s.time.span||!!s.dialogue,run:once('selected')},
+    interval:{label:t('補間区間を再生','Play active curve'),disabled:!s.time.active||!!s.dialogue,run:once('interval')},
+    curves:{label:t('選択した補間区間を再生','Play selected curves'),disabled:!s.time.curves||!!s.dialogue,run:once('curves')},
+  } satisfies Record<string,Entry>
 }
 export function MarkerMenu({s}:{s:Workspace}){
   const markers=Object.keys(s.markers).map(Number)
