@@ -19,7 +19,7 @@ import {SaveDecision} from './SaveDecision'
 import {Recovery} from './Recovery'
 import {useState,useEffect,useLayoutEffect,useRef,useMemo} from 'react'
 import {Panels,Detached,LayoutMenu,LayoutList,detached,enlarged,zoomPanel} from './Dock'
-import {equal,panelLabel,panelSides,selectedMode,audition,doc,scratch,alertMsg,textCopy,navigate,send,boot,t,device,clock,clamp,pane,previewLabel,previewRates} from './store'
+import {equal,panelLabel,selectedMode,audition,doc,scratch,alertMsg,textCopy,navigate,send,boot,t,device,clock,clamp,pane,previewLabel,previewRates} from './store'
 import type {Workspace} from './store'
 import {Icon,Btn,CommandStrip,Menu,divider} from './widgets'
 import {endAtCursor} from './SceneEnd'
@@ -431,7 +431,6 @@ function ProjectTabs({s}:{s:Workspace}){
 }
 
 function Editor({s}:{s:Workspace}){
-  const {renderLeft}=panelSides.use()
   const baseMode=selectedMode.use()
   const assembling=s.project.active===0
   const mode=assembling?'clips':s.diagnosticMode??(s.dialogue?'expression':baseMode)
@@ -485,8 +484,7 @@ function Editor({s}:{s:Workspace}){
       if(editingText(e.target)||document.querySelector('[role=dialog]'))return
       if(s.compositeOpen&&!['Space','ArrowLeft','ArrowRight','Home','End','Shift+Home','Shift+N','Ctrl+S','Ctrl+Shift+S','Ctrl+N','Ctrl+O','Ctrl+Z','Ctrl+Y','Ctrl+Shift+Z','Ctrl+P','Ctrl+Shift+P','F1','F2','Ctrl+W','Ctrl+Tab','Ctrl+M','F12','Escape'].includes(key))return
       if(key==='Escape'){
-        if(tool?.startsWith('output-')){e.preventDefault();pane.set(null)}
-        else if(enlarged.get()){e.preventDefault();enlarged.set(null)}
+        if(enlarged.get()){e.preventDefault();enlarged.set(null)}
         else if(s.library){e.preventDefault();void catalog(s.library.preview!=null?'stop':'close')}
         else if(s.shelf){e.preventDefault();void scratch(s,s.shelf.preview?'stop':'close')}
         else if(alertMsg.get())alertMsg.set('')
@@ -525,7 +523,7 @@ function Editor({s}:{s:Workspace}){
   if(detached)return <><MediaProvider key={s.tab} s={s} mode={mode}><Detached panel={detached} content={content}/></MediaProvider>
     {guide}{find&&<CommandSearch entries={commands} close={()=>search(false)}/>}</>
   const rendering=!!tool?.startsWith('output-')
-  return <main data-render-left={renderLeft} className={[fallback?'fallback':'',rendering?'render-open':''].join(' ')}>
+  return <main className={fallback?'fallback':''}>
     {fallback&&<div className="strip menus">
       {menus.filter(([,items])=>items.length).map(([name,items])=><Menu key={name} items={items} tip={name} arrow={false}>{name}</Menu>)}
     </div>}
@@ -548,8 +546,8 @@ function Editor({s}:{s:Workspace}){
           <span>{t('配色','Theme')}</span></Menu>
       </CommandStrip>
       {divider}<Btn className="render-launch" icon="movie" aria-expanded={rendering} aria-controls={rendering?'render-panel':undefined}
-        tip={rendering?t('レンダリング設定を閉じる　Esc','Close render settings  Esc'):t('レンダリング　Ctrl＋M','Render  Ctrl+M')}
-        onClick={()=>rendering?pane.set(null):openOutput('movie')}><span>{t('レンダリング','Render')}</span></Btn>
+        tip={t('レンダリング　Ctrl＋M','Render  Ctrl+M')}
+        onClick={()=>openOutput('movie')}><span>{t('レンダリング','Render')}</span></Btn>
       </div>
     </header>
     {scopeAbove&&<div className="strip scope-bar"><ProjectNav s={s}/></div>}
@@ -585,7 +583,7 @@ function Application(){
     {tool==='access'&&<AccessPanel s={s}/>}
     {tool==='vmd-review'&&<VmdExport s={s}/>}
     {tool==='batch'&&<Batch s={s} key={s.tab+s.actor}/>}
-    {tool?.startsWith('output-')&&<Output key={s.tab} s={s} tool={tool}/>}
+    {tool?.startsWith('output-')&&<Output key={s.tab+':'+s.project.active} s={s} tool={tool}/>}
     {tool==='motion'&&s.motion&&<Motion s={s} m={s.motion} key={s.tab}/>}
     {tool?.startsWith('time-')&&<TimePanel s={s} key={tool+s.tab} page={tool.slice(5)}/>}
     {tool?.startsWith('adjust-')&&<AdjustPanel s={s} key={tool+s.tab+s.actor} kind={tool.slice(7)}/>}

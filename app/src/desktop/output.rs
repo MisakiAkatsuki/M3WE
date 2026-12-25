@@ -15,6 +15,7 @@ pub(super) struct Settings {
     #[serde(default)] maps:export::MapOutput,
     map:Option<export::RenderMap>,
     composite:Option<bool>,
+    look:Option<crate::render::Look>,
     destination:Option<Destination>,
 }
 #[derive(Deserialize)]
@@ -170,6 +171,7 @@ impl Settings {
             j.omit_scene_audio=!self.audio||!j.scene_sound();
         }
         j.width=self.width;j.height=self.height;
+        if !d.is_sequence() && let Some(look)=self.look {j.style.look=look;}
         j.start=self.start;j.end=self.end;
         j.fps=self.fps;j.scale=self.scale;j.format=self.format;
         j.mattes=self.mattes.clone();
@@ -395,6 +397,7 @@ impl Editor{
                     }
                 }
             }
+            Err(_) if task.snapshot && task.cancel.load(Ordering::Relaxed)=>{},
             Err(_) if task.cancel.load(Ordering::Relaxed)=>self.messages.push(if self.prefs.english(){"Cancelled".into()}else{"中止しました".into()}),
             Err(e)=>self.messages.push(format!("{e:#}")),
             _=>{}

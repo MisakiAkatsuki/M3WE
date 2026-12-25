@@ -114,7 +114,7 @@ export function shared<T>(key:string,initial:T){
 export const selectedMode=shared<import('./Timeline').Mode>('mode','list')
 // Independent of the scene being edited. Moving the native preview across
 // the workspace may change its origin without triggering a resize.
-export const panelSides=atom({effectsLeft:false,layersTop:false,renderLeft:false})
+export const panelSides=atom({effectsLeft:false,layersTop:false})
 export const navigation=shared<{action:string,span?:[number,number],nonce:string}|null>('navigation',null)
 export function navigate(action:string,span?:[number,number]){navigation.set({action,span,nonce:crypto.randomUUID()})}
 export const doc=atom<Workspace|null>(null)

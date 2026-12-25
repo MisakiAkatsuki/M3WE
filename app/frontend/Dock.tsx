@@ -224,14 +224,14 @@ export function Grip({panel}:{panel:Panel}){
 
 // The compositing workspace has two attached tools. Let each move across
 // its own splitter while retaining the preview's aspect ratio and size.
-export function EdgeGrip({panel}:{panel:'preview'|'effects'|'layers'|'render'}){
+export function EdgeGrip({panel}:{panel:'preview'|'effects'|'layers'}){
   const sides=panelSides.use()
   const [popup,show]=useState<{x:number,y:number}|null>(null)
   const start=useRef<{x:number,y:number,rect:DOMRect}|null>(null)
   const [hint,mark]=useState<{x:number,y:number,label:string}|null>(null)
   const vertical=panel==='layers'
   const both=panel==='preview'
-  const id=vertical?'layersTop':panel==='render'?'renderLeft':'effectsLeft'
+  const id=vertical?'layersTop':'effectsLeft'
   const first=vertical?t('上に配置','Dock at top'):t('左に配置','Dock on left')
   const last=vertical?t('下に配置','Dock at bottom'):t('右に配置','Dock on right')
   const locations=both?[t('左上','Top left'),t('右上','Top right'),t('左下','Bottom left'),t('右下','Bottom right')]:[first,last]
@@ -253,7 +253,7 @@ export function EdgeGrip({panel}:{panel:'preview'|'effects'|'layers'|'render'}){
     onPointerDown={e=>{
       if(e.button!==0)return
       const el=e.currentTarget
-      const area=panel==='render'?document.documentElement:el.closest('.comp')
+      const area=el.closest('.comp')
       if(!area)return
       start.current={x:e.clientX,y:e.clientY,rect:area.getBoundingClientRect()}
       el.setPointerCapture(e.pointerId)
@@ -313,18 +313,14 @@ export function Panels({s,content}:{s:Workspace,content:Content}){
   useEffect(()=>{
     if((s.shelf||s.library)&&enlarged.get()!=='properties')enlarged.set(null)
   },[!!s.shelf,!!s.library])
-  const rendering=pane.use()?.startsWith('output-')&&!z&&!l.detached.includes('properties')&&!l.detached.includes('view')
   const layout=temp==null?l:{...l,tree:temp}
   // Temporarily use the inspector's space for output. Keep its local state
   // mounted and never persist the temporary split to the workspace layout.
-  const plan=geometry(rendering?{...layout,detached:[...l.detached,'properties']}:layout,w,h,!!s.library)
-  if(rendering)plan.cells.set('properties',{left:0,top:0,width:0,height:0})
+  const plan=geometry(layout,w,h,!!s.library)
   const save=(tree:Tree)=>void dispatch('arrange',{order:l.order,tree}).finally(()=>preview(null))
   const handles=plan.cuts.map(cut=>{
     // Keep the separators opaque over the native surface. Resizing this
     // temporary layout would save workspace sizes without the inspector.
-    if(rendering)return <div key={'bar'+cut.path} aria-hidden="true"
-      style={{position:'absolute',...cut.box,background:'var(--desk)',pointerEvents:'none'}}/>
     const vertical=cut.axis==='x'
     const coord=(e:PE)=>vertical?e.clientX:e.clientY
     return <div key={'bar'+cut.path} className={'splitter '+(vertical?'':'horizontal')} style={{position:'absolute',...cut.box}}
@@ -360,7 +356,7 @@ export function Panels({s,content}:{s:Workspace,content:Content}){
   })
   return <div id="project-desk" role="tabpanel" aria-labelledby="active-project-tab" className="desk-grid" ref={host}>
     {Array.from(plan.cells,([p,box])=>dock(p,content,z===p?{position:'absolute',inset:0}:
-      {position:'absolute',...box,visibility:z||rendering&&p==='properties'?'hidden':undefined}))}
+      {position:'absolute',...box,visibility:z?'hidden':undefined}))}
     {!z&&handles}
     <div className="dock-hint" aria-hidden="true" hidden/>
   </div>
