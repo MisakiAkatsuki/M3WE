@@ -1,4 +1,4 @@
-import {commandKey} from './platform'
+import {commandKey,shortcutKeys,shortcutName} from './platform'
 import {composing} from './typing'
 import {useEffect,useLayoutEffect,useRef,useState} from 'react'
 import type {ButtonHTMLAttributes, CSSProperties, RefObject, ReactNode} from 'react'
@@ -310,7 +310,7 @@ export function Popup({items,x,y,close,alignRight,anchor,fromEnd=false,resetPrev
   return createPortal(<div className="popup" ref={popup} role="menu" aria-label={anchor?.getAttribute('aria-label')??undefined}
     onPointerLeave={()=>preview()}>
     {items.map((i,n)=>typeof i==='string'?(i?<h5 key={n}>{i}</h5>:<hr key={n}/>):<button key={n}
-      role={i.checked==null?'menuitem':'menuitemcheckbox'} aria-checked={i.checked} aria-keyshortcuts={i.shortcut?.replaceAll('Ctrl','Control')}
+      role={i.checked==null?'menuitem':'menuitemcheckbox'} aria-checked={i.checked} aria-keyshortcuts={i.shortcut?shortcutKeys(i.shortcut):undefined}
       data-item={n} tabIndex={-1} disabled={i.disabled}
       onPointerEnter={e=>{
         if(e.pointerType==='touch')return
@@ -319,7 +319,7 @@ export function Popup({items,x,y,close,alignRight,anchor,fromEnd=false,resetPrev
       }}
       onClick={()=>{anchor?.focus({preventScroll:true});close();i.run()}} title={i.hint} className={i.danger?'danger':''}>
       <span>{i.checked?<Icon name="check"/>:i.icon?<Icon name={i.icon}/>:null}</span>
-      <span>{i.label}</span><kbd>{i.shortcut}</kbd></button>)}
+      <span>{i.label}</span><kbd>{i.shortcut&&shortcutName(i.shortcut)}</kbd></button>)}
     </div>,document.body)
 }
 export function Menu({items,children,icon,tip,className='',arrow=true,style,disabled,resetPreview}:{disabled?:boolean,items:MenuItem[],children?:ReactNode,

@@ -1,9 +1,8 @@
-import {isMac} from './platform'
+import {isMac,shortcutName} from './platform'
 import {useLayoutEffect,useRef,useState} from 'react'
 import {invoke} from '@tauri-apps/api/core'
 import {listen} from '@tauri-apps/api/event'
 import {error,panelLabel} from './store'
-import {shortcutName} from './navigation'
 import type {Entry,MenuItem} from './widgets'
 
 // Japanese captions follow Windows' access-key convention. In English use

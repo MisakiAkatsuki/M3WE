@@ -7,7 +7,8 @@ import {createRoot} from 'react-dom/client'
 import {usePlatformMenu} from './platformMenu'
 import {Guide} from './Guide'
 import {UpdatePanel,UpdateStatus,openUpdates} from './Updates'
-import {chord,navigationEntries,keysFor,shortcutName} from './navigation'
+import {chord,navigationEntries,keysFor} from './navigation'
+import {shortcutName,shortcutSearch} from './platform'
 import {AdjustPanel,adjustItems} from './Adjust'
 import {PathsPanel} from './Paths'
 import {Batch} from './Batch'
@@ -220,7 +221,7 @@ function CommandSearch({entries,close}:{entries:Entry[],close:()=>void}){
   const normalize=(text:string)=>text.normalize('NFKC').toLocaleLowerCase()
   const parts=normalize(query).trim().split(/\s+/)
   const items=entries.filter(v=>{
-    const text=normalize(v.label+' '+(v.group??'')+' '+(v.shortcut??''))
+    const text=normalize(v.label+' '+(v.group??'')+' '+(v.shortcut?shortcutSearch(v.shortcut):''))
     return parts.every(part=>text.includes(part))
   })
   const run=(m?:Entry)=>{if(!m||m.disabled)return;close();m.run()}
