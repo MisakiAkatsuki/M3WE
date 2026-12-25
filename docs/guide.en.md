@@ -75,7 +75,7 @@ With **Auto key** off, you can try changes to bones, morphs and accessories befo
 
 Clear the search and click **Key all** to record all pending changes to models and accessories in the scene. From the timeline, press `Ctrl+Enter` on Windows or `⌘Return` on Mac.
 
-If **Record keys and save** appears when you save the project, check the frame number and the number of pending changes. To keep only some of them, click **Cancel**, return to **Review pending changes…**, record the changes you want and discard the others before saving.
+When saving, check the frame number and the number of pending changes. Choose **Record keys and save** to include them all. To include only some, choose **Review changes…**, uncheck any changes you want to keep pending, then choose **Confirm selection** and save. Unchecked edits stay in the editor and are omitted from the file. If you were closing the project or quitting, the project stays open so you can continue editing.
 
 ### Select edited bones or key several tracks together
 
@@ -249,7 +249,8 @@ For subsequent images, press `F12` or hold `Ctrl` on Windows or `⌘` on Mac and
 1. Open **Scene** to render a single scene or **Sequence** to render the assembled cuts. Choose **Export → Render…** or press `Ctrl+M` on Windows or `⌘R` on Mac.
 2. Check the **Source**, format, resolution and frame rate. If the movie ends too soon, change **Playback range** to **Entire scene** or **Full sequence**. Check **Audio** to include sound.
 3. Use the slider beneath the preview to pick a frame, then click **Full quality**. You can inspect that frame at the output resolution without moving the project playhead or saving a file.
-4. Confirm the destination and name, then click **Start render**. For an image sequence, enter a new folder name. If pending changes prevent rendering, return to the editor and use **Timeline → Review pending changes…** to record or discard them.
+4. If you have pending changes, choose **Review pending changes…**, check the ones to include, and choose **Key selected**. Unchecked edits stay pending in the editor. Choose **Continue without keying** to preview and render only the existing keys.
+5. Confirm the destination and name, then click **Start render**. For an image sequence, enter a new folder name.
 
 ### Make a movie with transparency
 

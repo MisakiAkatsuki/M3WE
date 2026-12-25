@@ -610,7 +610,7 @@ function Application(){
     {!detached&&s.replacement&&<ReviewModel s={s} plan={s.replacement}/>}
     {!detached&&s.pmd&&<Pmd key={s.tab} d={s.pmd} s={s}/>}
     {!detached&&s.recovery&&!s.modelAdd&&!s.decision&&!s.replacement&&!s.pmd&&<Recovery data={s.recovery}/>}
-    {!detached&&s.decision&&<SaveDecision key={s.decision.token} decision={s.decision}/>}
+    {!detached&&s.decision&&<SaveDecision key={s.decision.token} s={s} decision={s.decision}/>}
   </>:<div className="loading">M3WE</div>}<Notice/></>
 }
 if(panelLabel==='output')initOutput()

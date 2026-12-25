@@ -3,6 +3,37 @@
 use super::*;
 use std::collections::{BTreeMap,BTreeSet};
 
+pub(super) type KeyChoices = BTreeMap<String,Vec<Target>>;
+
+// An omitted tab keeps the ordinary "key all" behaviour. An explicit empty
+// list saves only the already keyed edits, leaving the entire pose pending.
+fn validate_choices(d:&Document,chosen:&[Target])->Result<bool>{
+    let selected:BTreeSet<_>=chosen.iter().cloned().collect();
+    ensure!(d.has_drafts() && selected.len()==chosen.len() && selected.is_subset(&d.pending_targets()),
+        if d.english_ui{"The edits changed. Review the selection again."}
+        else{"未登録の変更を確認し直してください。"});
+    Ok(selected.len()<d.draft_count())
+}
+
+#[test]
+fn pending_save_choices_keep_unselected_keys_open_and_reject_invalid_rows(){
+    let mut d=Document::new(crate::test_scene::scene(),None);
+    d.draft.manual=true;
+    d.seek(15);
+    let arm=Target::Bone(0,"右腕".into());
+    d.choose(arm.clone());
+    d.modify_value(3,20.);
+    let mouth=Target::Face(0,"あ".into());
+    d.choose(mouth.clone());
+    d.stage_face(0.75);
+    assert!(validate_choices(&d,&[]).unwrap());
+    assert!(validate_choices(&d,std::slice::from_ref(&arm)).unwrap());
+    assert!(validate_choices(&d,&[mouth.clone(),mouth.clone()]).is_err());
+    assert!(validate_choices(&d,&[Target::Face(1,"あ".into())]).is_err());
+    assert!(!validate_choices(&d,&[arm,mouth]).unwrap());
+    assert_eq!(d.draft_count(),2);
+}
+
 #[derive(Clone,Copy,PartialEq,Eq)]
 pub(super) enum Goal{Save(usize,bool),All,Close(u64),Quit}
 impl Goal{
@@ -41,6 +72,13 @@ pub(super) struct AfterWrite{
     ids:Vec<u64>,
 }
 impl Editor{
+    pub(super) fn save_review_document(&self,token:&str,id:&str)->Result<&Document>{
+        let plan=self.decision.as_ref().context("保存の確認画面は閉じられました")?;
+        let key=id.parse::<u64>()?;
+        ensure!(plan.serial==token && plan.valid(&self.tabs) && plan.changes.get(&key).is_some_and(Stamp::draft),
+            "作品の状態が変わりました。編集内容を確認してください");
+        self.tabs.iter().find(|d|d.mcp_id==key).context("対象の作品が変わりました")
+    }
     pub(super) fn dialog_state(&self)->Value{
         let Some(plan)=self.decision.as_ref()else{return Value::Null};
         let rows=self.tabs.iter().enumerate().filter_map(|(i,d)|{
@@ -81,24 +119,31 @@ impl Editor{
             let _=self.window.set_focus();
             return Ok(())
         }
-        self.apply_plan(plan,&[])
+        self.apply_plan(plan,&[],KeyChoices::new())
     }
-    pub(super) fn decide(&mut self,token:String,except:Option<Vec<String>>)->Result<()>{
+    pub(super) fn decide(&mut self,token:String,except:Option<Vec<String>>,choices:KeyChoices)->Result<()>{
         let plan=self.decision.as_ref().context("保存の確認画面は閉じられました")?;
         ensure!(token==plan.serial,"保存先の作品を確認してください");
         let plan=self.decision.take().unwrap();
         if let Some(ignored)=except{
-            self.apply_plan(plan,&ignored)?;
+            self.apply_plan(plan,&ignored,choices)?;
         }
         Ok(())
     }
-    fn apply_plan(&mut self,mut plan:Plan,except:&[String])->Result<()>{
+    fn apply_plan(&mut self,mut plan:Plan,except:&[String],mut choices:KeyChoices)->Result<()>{
         ensure!(plan.valid(&self.tabs),"作品の状態が変わりました。編集内容を確認してください");
         ensure!(except.is_empty()||plan.goal.closing(),"保存対象が不正です");
         let mut ignored=BTreeMap::new();
         for id in except{
             let id=id.parse::<u64>()?;
             ignored.insert(id,plan.changes.remove(&id).context("対象の作品が変わりました")?);
+        }
+        // Never close any tabs if the user intends to keep editing a pose.
+        let mut keep_open=false;
+        for (id,chosen) in &choices{
+            let d=self.tabs.iter().find(|d|d.mcp_id.to_string()==*id && plan.changes.contains_key(&d.mcp_id))
+                .context("対象の作品が変わりました")?;
+            keep_open|=validate_choices(d,chosen)?;
         }
         // Validate all pending poses before starting the first write.
         for d in &self.tabs{
@@ -108,10 +153,10 @@ impl Editor{
         for i in 0..self.tabs.len(){
             let id=self.tabs[i].mcp_id;
             if !plan.changes.contains_key(&id){continue}
-            if !self.queue_save(i,matches!(plan.goal,Goal::Save(_,true)))?{return Ok(())}
+            if !self.queue_save(i,matches!(plan.goal,Goal::Save(_,true)),choices.remove(&id.to_string()))?{return Ok(())}
             waiting.insert(id);
         }
-        if plan.goal.closing(){
+        if plan.goal.closing()&&!keep_open{
             self.after_write=Some(AfterWrite{goal:plan.goal,waiting,ignored,ids:plan.ids});
             self.try_close(None)?;
         }

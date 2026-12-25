@@ -17,6 +17,8 @@ pub(super) struct Settings {
     composite:Option<bool>,
     look:Option<crate::render::Look>,
     destination:Option<Destination>,
+    // Permission to omit only the drafts explicitly reviewed for this job.
+    pending_review:Option<(String,u32,usize)>,
 }
 #[derive(Deserialize)]
 struct Destination {
@@ -309,7 +311,9 @@ impl Editor{
     pub(super) fn export_scene(&mut self,settings:Settings,preview:bool,index:Option<u32>,target:Option<usize>)->Result<()>{
         ensure!(self.exporting.is_none(),"書き出し中です");
         let d=self.d();
-        ensure!(!d.has_drafts(),"書き出す前に、未登録の編集をキーに登録するか取り消してください");
+        ensure!(!d.has_drafts() || settings.pending_review.as_ref().is_some_and(|(version,frame,count)|
+            version==&d.version.to_string() && *frame==d.frame && *count==d.draft_count()),
+            "書き出す前に、未登録の編集をキーに登録するか取り消してください");
         let j=settings.build(d)?;
         ensure!(!preview||!j.script_only(),"JSXのみの書き出しに画像プレビューはありません");
         let script_only=j.script_only();

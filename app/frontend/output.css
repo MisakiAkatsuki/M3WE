@@ -83,6 +83,7 @@
 .render-body .mattes{font-size:12px}
 .render-meta,.render-issue{color:var(--soft);font-size:12px;line-height:18px;word-break:break-word}
 .render-issue{color:var(--hot)}
+.render-pending{min-height:26px;padding-inline:8px;margin-inline-end:8px}
 .render-buttons button{height:29px;min-width:82px;padding-inline:16px;color:var(--text);font-size:13px}
 .render-buttons button.workflow-primary{min-width:148px}
 .render-progress,.render-finished{padding-top:22px;display:flex;flex-direction:column;gap:12px}
