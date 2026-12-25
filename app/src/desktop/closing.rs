@@ -45,7 +45,7 @@ impl Editor{
         let Some(plan)=self.decision.as_ref()else{return Value::Null};
         let rows=self.tabs.iter().enumerate().filter_map(|(i,d)|{
             let key=plan.changes.get(&d.mcp_id)?;
-            Some(json!({"id":d.mcp_id.to_string(),"name":d.name,"position":i+1,
+            Some(json!({"id":d.mcp_id.to_string(),"name":d.ui_title(),"position":i+1,
                 "unsaved":d.has_unsaved_changes(),"pending":key.pending,"frame":d.draft.frame,
                 "needsPath":d.path.is_none()||matches!(plan.goal,Goal::Save(_,true))}))
         }).collect::<Vec<_>>();

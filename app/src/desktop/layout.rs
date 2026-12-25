@@ -144,7 +144,7 @@ impl Editor {
         let title=if p==Panel::Scene && self.d().is_sequence(){
             if english{"Project"}else{"プロジェクト"}
         }else{p.title(english,self.expression,self.library.open)};
-        format!("{}  —  {}  —  M3WE",title,self.d().name)
+        format!("{}  —  {}  —  M3WE",title,self.d().ui_title())
     }
     fn position_panel(w:&WebviewWindow,p:Panel,layout:&Layout){
         if let Some(&(x,y,width,height))=layout.bounds.get(&p)

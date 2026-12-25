@@ -158,7 +158,7 @@ impl Editor {
             _ if !available=>Some(if en{"The model limit has been reached."}else{"モデル数の上限に達しています"}),
             _=>None
         };
-        Some(json!({"id":p.batch.ticket,"token":p.token,"index":p.index,"project":dest.map(|d|&d.name),
+        Some(json!({"id":p.batch.ticket,"token":p.token,"index":p.index,"project":dest.map(|d|d.ui_title()),
             "solo":solo,"blocked":blocked,"ready":p.result.is_some(),
             "files":p.paths.iter().map(|path|path.file_name().unwrap_or_default().to_string_lossy()).collect::<Vec<_>>()}))
     }

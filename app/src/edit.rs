@@ -294,7 +294,18 @@ impl Graph {
         self.max - y / h * (self.max - self.min)
     }
 }
+const UNTITLED_PROJECT: &str = "新規プロジェクト";
+
 impl Document {
+    /// Display-only title. Keep the original name in the project and autosave metadata.
+    pub(crate) fn project_label(name: &str, has_source: bool, english: bool) -> &str {
+        if english && !has_source && name == UNTITLED_PROJECT { "New project" } else { name }
+    }
+
+    pub(crate) fn ui_title(&self) -> &str {
+        Self::project_label(&self.name, self.path.is_some() || self.imported_project.is_some(), self.english_ui)
+    }
+
     pub(crate) fn new_blank() -> Self {
         let mut doc = Self::new(scene::new_project(), None);
         doc.restore_work_camera(None);
@@ -320,7 +331,7 @@ impl Document {
         let name = source
             .as_deref()
             .and_then(Path::file_name)
-            .map_or("新規プロジェクト".into(), |n| {
+            .map_or(UNTITLED_PROJECT.into(), |n| {
                 n.to_string_lossy().to_string()
             });
         let imported_project = source
@@ -1850,6 +1861,19 @@ impl Keys {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn untitled_label_follows_ui_language_without_renaming_projects() {
+        let mut doc = Document::new_blank();
+        assert_eq!(doc.ui_title(), "新規プロジェクト");
+        doc.english_ui = true;
+        assert_eq!(doc.ui_title(), "New project");
+        assert_eq!(doc.name, "新規プロジェクト");
+        assert!(!doc.dirty());
+        assert_eq!(Document::project_label("新規プロジェクト", true, true), "新規プロジェクト");
+        assert_eq!(Document::project_label("新規プロジェクト.m3we", true, true), "新規プロジェクト.m3we");
+        assert_eq!(Document::project_label("夏の散歩", false, true), "夏の散歩");
+    }
 
     #[test]
     fn initial_model_target_uses_the_skeleton_not_a_bone_name() {
