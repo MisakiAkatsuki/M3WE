@@ -93,6 +93,8 @@ impl Editor{
         if matches!(action,Cmd::PmmCopy){
             // Refuse ineligible documents before showing either file picker.
             crate::pmm_out::check_copy(d)?;
+        }else if matches!(action,Cmd::Pmm){
+            crate::pmm_out::check_scene(d)?;
         }
         if kind=="vmd" && d.scene.actors.get(d.actor).is_some_and(|a| a.accessory.iter().any(|k|k.parent.is_some())) {
             let title=if en{"Accessory motion"}else{"アクセサリのモーション"};
@@ -132,7 +134,7 @@ impl Editor{
         let camera=if matches!(action,Cmd::CameraVmd|Cmd::SaveSelection){CameraSnapshot::new(d,matches!(action,Cmd::SaveSelection))?}else{None};
         let data=if camera.is_some(){None}
             else if prepared.is_some(){prepared}
-            else if let Some(p)=source{Some(FileOutput::copy_of(d,p))}
+            else if let Some(p)=source{Some(FileOutput::copy_of(d,p)?)}
             else{Some(FileOutput::snapshot(d,&action)?)};
         let owner=d.mcp_id;
         let name=d.name.clone();

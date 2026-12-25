@@ -56,9 +56,6 @@ impl Actor {
     }
 }
 
-/// Capture only what the PMM writers consume. Never clone
-/// mesh buffers, morph deltas, the undo stack, or a running physics solver.
-/// Validation against the source assets happens on the worker.
 fn bake_pmm_layers(doc: &mut Document) -> Result<()> {
     for actor in &mut doc.scene.actors {
         if !actor.motion.overlays.is_empty() {
@@ -72,8 +69,13 @@ fn bake_pmm_layers(doc: &mut Document) -> Result<()> {
     Ok(())
 }
 
-fn pmm_snapshot(doc: &Document) -> Box<Document> {
+/// Capture only what the PMM writers consume. Never clone
+/// mesh buffers, morph deltas, the undo stack, or a running physics solver.
+/// Validation against the source assets happens on the worker.
+fn pmm_snapshot(doc: &Document) -> Result<Box<Document>> {
+    crate::pmm_out::check_scene(doc)?;
     let mut out = Box::new(Document::new(crate::scene::blank(), None));
+    out.english_ui = doc.english_ui;
     let scene = &doc.scene;
     out.scene.width = scene.width;
     out.scene.height = scene.height;
@@ -99,12 +101,13 @@ fn pmm_snapshot(doc: &Document) -> Box<Document> {
     out.pmm_view = doc.pmm_view.clone();
     out.physics = doc.physics.clone();
     out.output = doc.output.clone();
-    out
+    Ok(out)
 }
 
 impl FileOutput {
-    pub(crate) fn copy_of(doc:&Document,path:PathBuf)->Self{
-        Self::PmmCopy(pmm_snapshot(doc),path)
+    pub(crate) fn copy_of(doc:&Document,path:PathBuf)->Result<Self>{
+        crate::pmm_out::check_copy(doc)?;
+        Ok(Self::PmmCopy(pmm_snapshot(doc)?,path))
     }
     pub(crate) fn snapshot(doc: &Document, action: &Cmd) -> Result<Self> {
         Ok(match action {
@@ -126,7 +129,7 @@ impl FileOutput {
             }
             Cmd::SaveSelection => Self::Vmd(transfer::selection_motion(doc)?),
             Cmd::CameraVmd => Self::Vmd(doc.camera_export_motion()?),
-            Cmd::Pmm => Self::Pmm(pmm_snapshot(doc)),
+            Cmd::Pmm => Self::Pmm(pmm_snapshot(doc)?),
             _ => anyhow::bail!("書き出し形式を選択してください"),
         })
     }
@@ -193,15 +196,55 @@ mod tests {
     }
 
     #[test]
+    fn pmm_checks_original_rig_before_snapshot_for_both_writers() -> anyhow::Result<()> {
+        use super::FileOutput;
+        let mut d = Document::new(crate::test_scene::scene(), None);
+        let check = |doc: &Document, expected: &str| {
+            for result in [
+                FileOutput::snapshot(doc, &Cmd::Pmm),
+                FileOutput::copy_of(doc, "source.pmm".into()),
+            ] {
+                let error = result.err().expect("unsupported PMM setting").to_string();
+                assert!(error.contains(expected) && error.contains(".m3we"), "{error}");
+            }
+        };
+        d.english_ui = false;
+        d.scene.rig.cameras.push(Vec::new());
+        check(&d, "複数のカメラ");
+        d.scene.rig.cameras.pop();
+        d.scene.rig.lights.push(Default::default());
+        check(&d, "追加のライト");
+        d.scene.rig.lights.pop();
+        d.scene.rig.targets.insert(0,
+            crate::target_camera::TargetCamera::from_view(scene::Camera::default()));
+        check(&d, "ターゲットカメラ");
+        d.scene.rig.targets.clear();
+        d.english_ui = true;
+        d.scene.rig.motion.insert(0, serde_json::from_value(serde_json::json!({
+            "enabled":true, "amount":0, "orbit":12, "shake":0, "speed":1,
+            "seed":5, "origin":0, "reference":[0, 0, 0]
+        }))?);
+        check(&d, "camera rigs");
+        d.scene.rig.motion.clear();
+        d.scene.rig.gaze.insert(0, serde_json::from_value(serde_json::json!({
+            "enabled":true, "eyes":100, "head":30, "neck":15
+        }))?);
+        check(&d, "gaze tracking");
+        d.scene.rig.gaze.clear();
+        assert!(FileOutput::snapshot(&d, &Cmd::Pmm).is_ok());
+        Ok(())
+    }
+
+    #[test]
     fn pmm_snapshot_uses_current_view_instead_of_original_startup_mode() {
         let mut doc = Document::new(crate::test_scene::scene(), None);
         doc.pmm_view.camera = Some(false);
         doc.target = crate::track::Target::Camera;
         doc.orbit = None;
-        let camera = super::pmm_snapshot(&doc);
+        let camera = super::pmm_snapshot(&doc).unwrap();
         doc.pmm_view.camera = Some(true);
         doc.orbit = Some(crate::scene::Camera::default());
-        let work = super::pmm_snapshot(&doc);
+        let work = super::pmm_snapshot(&doc).unwrap();
         assert!(camera.starts_in_camera_view());
         assert!(!work.starts_in_camera_view());
         assert_eq!(doc.pmm_view.camera, Some(true));
@@ -214,7 +257,7 @@ mod tests {
         let doc = Document::new(scene, None);
         let ids = crate::project::scene_guids(&doc.scene)?;
         assert_ne!(ids[0], ids[1]);
-        let copy = super::pmm_snapshot(&doc);
+        let copy = super::pmm_snapshot(&doc)?;
         assert_eq!(crate::project::scene_guids(&copy.scene)?, ids);
         Ok(())
     }
