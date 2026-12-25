@@ -190,36 +190,50 @@ void *m3we_writer_open(const char *path, uint32_t width, uint32_t height, uint32
     }
 }
 
-static bool ready(AVAssetWriterInput *input, M3WEWriter *w) {
-    NSTimeInterval stop = NSProcessInfo.processInfo.systemUptime + 30;
-    while (!input.readyForMoreMediaData) {
-        if (w.file.status != AVAssetWriterStatusWriting || NSProcessInfo.processInfo.systemUptime >= stop) return false;
-        [NSThread sleepForTimeInterval:0.002];
-    }
-    return true;
-}
-
-static bool appendPCM(M3WEWriter *w, const void *pcm, size_t length) {
-    if (!w.sound || length % (w.channels * 2) || !ready(w.sound, w)) return false;
-    CMBlockBufferRef block = NULL;
-    if (CMBlockBufferCreateWithMemoryBlock(NULL, NULL, length, NULL, NULL, 0, length, 0, &block)) return false;
-    size_t count = length / (w.channels * 2);
-    CMSampleBufferRef sound = NULL;
-    OSStatus status = CMBlockBufferReplaceDataBytes(pcm, block, 0, length);
-    if (!status) status = CMAudioSampleBufferCreateReadyWithPacketDescriptions(
-        NULL, block, w.audioDescription, count, CMTimeMake(w.samples, w.hz), NULL, &sound);
-    CFRelease(block);
-    if (status || !sound) return false;
-    bool ok = [w.sound appendSampleBuffer:sound];
-    CFRelease(sound);
-    w.samples += count;
-    return ok;
-}
-
-bool m3we_writer_push(void *ptr, uint32_t frame, const uint8_t *pixels, const void *pcm, size_t length) {
+// An input can remain blocked until the other track advances, even with
+// matching timestamps. Feed the earlier track when both inputs are ready.
+uint32_t m3we_writer_ready(void *ptr, bool video, bool audio, bool audioFirst) {
     @autoreleasepool {
         M3WEWriter *w = (__bridge M3WEWriter *)ptr;
-        if (frame != w.nextFrame || !ready(w.video, w)) return false;
+        NSTimeInterval stop = NSProcessInfo.processInfo.systemUptime + 30;
+        while (w.file.status == AVAssetWriterStatusWriting) {
+            bool sound = audio && w.sound.readyForMoreMediaData;
+            if (sound && audioFirst) return 2;
+            if (video && w.video.readyForMoreMediaData) return 1;
+            if (sound) return 2;
+            if (NSProcessInfo.processInfo.systemUptime >= stop) break;
+            [NSThread sleepForTimeInterval:0.002];
+        }
+        return 0;
+    }
+}
+
+bool m3we_writer_audio(void *ptr, const void *pcm, size_t length, bool last) {
+    @autoreleasepool {
+        M3WEWriter *w = (__bridge M3WEWriter *)ptr;
+        if (!w.sound || !length || length % (w.channels * 2)) return false;
+        CMBlockBufferRef block = NULL;
+        if (CMBlockBufferCreateWithMemoryBlock(NULL, NULL, length, NULL, NULL, 0, length, 0, &block)) return false;
+        size_t count = length / (w.channels * 2);
+        CMSampleBufferRef sound = NULL;
+        OSStatus status = CMBlockBufferReplaceDataBytes(pcm, block, 0, length);
+        if (!status) status = CMAudioSampleBufferCreateReadyWithPacketDescriptions(
+            NULL, block, w.audioDescription, count, CMTimeMake(w.samples, w.hz), NULL, &sound);
+        CFRelease(block);
+        if (status || !sound) return false;
+        bool ok = [w.sound appendSampleBuffer:sound];
+        CFRelease(sound);
+        if (!ok) return false;
+        w.samples += count;
+        if (last) [w.sound markAsFinished];
+        return true;
+    }
+}
+
+bool m3we_writer_video(void *ptr, uint32_t frame, const uint8_t *pixels, bool last) {
+    @autoreleasepool {
+        M3WEWriter *w = (__bridge M3WEWriter *)ptr;
+        if (frame != w.nextFrame) return false;
         CVPixelBufferPoolRef pool = w.buffers.pixelBufferPool;
         CVPixelBufferRef image = NULL;
         if (!pool || CVPixelBufferPoolCreatePixelBuffer(NULL, pool, &image)) return false;
@@ -236,8 +250,10 @@ bool m3we_writer_push(void *ptr, uint32_t frame, const uint8_t *pixels, const vo
         CVPixelBufferUnlockBaseAddress(image, 0);
         bool ok = dst && stride >= bytes && [w.buffers appendPixelBuffer:image withPresentationTime:CMTimeMake(frame, w.fps)];
         CVPixelBufferRelease(image);
+        if (!ok) return false;
         ++w.nextFrame;
-        return ok && (!length || appendPCM(w, pcm, length));
+        if (last) [w.video markAsFinished];
+        return true;
     }
 }
 
@@ -246,8 +262,6 @@ bool m3we_writer_finish(void *ptr) {
         M3WEWriter *w = (__bridge M3WEWriter *)ptr;
         if (!w.nextFrame || w.file.status != AVAssetWriterStatusWriting) return false;
         [w.file endSessionAtSourceTime:CMTimeMake(w.nextFrame, w.fps)];
-        [w.video markAsFinished];
-        [w.sound markAsFinished];
         dispatch_semaphore_t done = dispatch_semaphore_create(0);
         [w.file finishWritingWithCompletionHandler:^{dispatch_semaphore_signal(done);}];
         if (dispatch_semaphore_wait(done, dispatch_time(DISPATCH_TIME_NOW, 120 * NSEC_PER_SEC))) return false;
