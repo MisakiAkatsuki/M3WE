@@ -1,0 +1,49 @@
+/* The neutral viewport above the audio track is a scroll control.
+   The blue strip inside the ruler is reserved for the playback range. */
+.time-zoom{display:flex;gap:2px;align-items:center;flex:none}
+.time-zoom input[type=range]{width:clamp(80px,6.5vw,124px);margin:0;padding:0;border:0;appearance:none;
+  background:transparent;cursor:ew-resize;touch-action:none}
+.time-zoom input::-webkit-slider-runnable-track{height:4px;background:var(--faint);border-radius:2px}
+.time-zoom input::-webkit-slider-thumb{appearance:none;width:12px;height:12px;margin-top:-4px;border-radius:50%;
+  background:var(--text);box-shadow:0 0 0 1px var(--panel)}
+.time-zoom input:is(:hover,:focus-visible,:active):enabled::-webkit-slider-thumb{background:var(--accent)}
+.time-zoom input:disabled{cursor:default;opacity:.55}
+.time-factor{width:6ch;text-align:center;font-size:var(--small);color:var(--soft);white-space:nowrap}
+.time-overview{display:grid;grid-template-columns:var(--overview-label,min(232px,21vw)) minmax(0,1fr);
+  align-items:stretch;height:22px;background:var(--layer);border-top:1px solid var(--edge);font-size:var(--small);color:var(--soft)}
+.time-extent{border-right:1px solid var(--edge);display:flex;align-items:center;justify-content:space-between;
+  padding-inline:10px;gap:6px;white-space:nowrap;container:extent / inline-size}
+.time-extent span:last-child{color:var(--text);margin-left:auto}
+@container extent (width<156px){.time-extent span:first-child{display:none}}
+@container extent (width<110px){.time-extent span:last-child{margin:0 auto;overflow:hidden;text-overflow:ellipsis}}
+.time-rail{position:relative;margin-inline:19px;touch-action:none;user-select:none}
+.time-rail::before,.time-view::before{content:"";position:absolute;inset:5px 0;border-radius:3px}
+.time-rail::before{background:var(--field);border:1px solid var(--line)}
+.time-rail[data-movable=true]{cursor:pointer}
+.time-view{position:absolute;inset-block:0;container:view-window / inline-size}
+.time-view::before{background:color-mix(in srgb,var(--soft) 52%,var(--layer))}
+.time-view [data-part]{position:absolute;top:0;bottom:0;border-radius:3px}
+.time-view [data-part=move]{inset-inline:5px}
+.time-rail[data-movable=true] [data-part=move]{cursor:grab}
+.time-rail[data-drag=move],.time-rail[data-drag=move] [data-part]{cursor:grabbing}
+.time-rail[data-drag=move] .time-view::before,.time-rail[data-movable=true] .time-view:has([data-part=move]:hover)::before{
+  background:color-mix(in srgb,var(--soft) 78%,var(--layer))}
+.time-view [data-part=start],.time-view [data-part=end]{width:16px;cursor:ew-resize}
+.time-view [data-part=start]{left:-11px}
+.time-view [data-part=end]{right:-11px}
+.time-view [data-part]:not([data-part=move])::after{content:"";position:absolute;inset:4px 3px;border-radius:2px;
+  background:linear-gradient(to right,var(--panel) 1px,transparent 1px 3px,var(--panel) 3px) center/4px 8px no-repeat var(--soft)}
+.time-rail[data-drag=start] [data-part=start]::after,.time-rail[data-drag=end] [data-part=end]::after,
+.time-view [data-part]:not([data-part=move]):is(:hover,:focus-visible)::after{background-color:var(--text)}
+.time-view [aria-disabled=true]{cursor:default}
+.time-locator{position:absolute;top:2px;bottom:2px;width:2px;margin-left:-1px;background:var(--hot);pointer-events:none;
+  box-shadow:0 0 0 1px var(--layer)}
+/* Keep all three targets reachable even when only a few frames of a long scene fit. */
+@container view-window (width<24px){
+  .time-view [data-part=move]{inset-inline:calc(50% - 7px)}
+  .time-view [data-part=start]{left:calc(50% - 20px);width:13px}
+  .time-view [data-part=end]{right:calc(50% - 20px);width:13px}
+}
+@container timeline-tools (width<860px){.time-zoom input[type=range]{width:72px}}
+@container timeline-tools (width<520px){.time-zoom input[type=range]{width:56px}.time-factor{display:none}}
+@container timeline-tools (width<418px){.timeline-actions .timeline-navigation{flex-wrap:wrap;height:auto;row-gap:2px}}
