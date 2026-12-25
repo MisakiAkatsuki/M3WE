@@ -72,6 +72,20 @@ void (async()=>{
     get('.scope-switch button:first-child').click()
     await wait('scene at 455F',()=>scope(false))
 
+    step='fit the compositing timeline without slider focus'
+    const playback=(await state()).range
+    get('.comp-toggle button:last-child').click()
+    const slider=await wait(step,()=>get('.comp-layers .time-zoom input'))
+    expect(slider.valueAsNumber>0,'Expected a zoomed layer sheet')
+    // Releasing a pointer drag returns keyboard input to the document.
+    document.activeElement?.blur()
+    key(document.body,'Home',{shiftKey:true})
+    await wait(step,()=>slider.valueAsNumber===0)
+    const fitted=await state()
+    expect(fitted.tick.at===455&&JSON.stringify(fitted.range)===JSON.stringify(playback),'Fit changed the frame or range')
+    get('.comp-toggle button:first-child').click()
+    await wait('back to keys',()=>get('.timeline .record-options'))
+
     step='set three keys and undo'
     const before=await state()
     expect(!atFrame(before).length,'Unexpected keys in blank project')

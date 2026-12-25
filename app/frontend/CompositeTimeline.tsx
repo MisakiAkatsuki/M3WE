@@ -3,7 +3,7 @@ import {useEffect,useRef,useState} from 'react'
 import {EdgeGrip} from './Dock'
 import {Btn,CommandStrip,Icon,Popup,divider,useBounds} from './widgets'
 import type {MenuItem} from './widgets'
-import {clock,playhead,t} from './store'
+import {clock,navigation,playhead,t} from './store'
 import {ALL,MISSING,bound,colors,markers,modes,moveKey,moveGroup,trim} from './compositeModel'
 import type {Layer} from './compositeModel'
 import {maxLayers} from './compositeModel'
@@ -127,6 +127,10 @@ export function Layers({desk:d}:{desk:Desk}){
   const last=start+span-1
   const timeView={start,end:last,last:s.end,minSpan:minimumFrames-1,
     windowTo:(from:number,to:number)=>setWin(windowAt((from+to)/2,to-from+1,s.end))}
+  // The detached timeline keeps its own view. Only fit the active layer sheet.
+  useEffect(()=>navigation.listen(()=>{
+    if(navigation.get()?.action==='compositeAll')timeView.windowTo(0,s.end)
+  }),[s.end])
   const pct=(frame:number)=>(100*(frame-start)/span)+'%'
   const zoom=(factor:number,ratio=.5)=>{
     const width=bound(Math.round((span-1)*factor)+1,Math.min(minimumFrames,s.end+1),s.end+1)

@@ -46,7 +46,7 @@ export function TimeZoom({start,end,last,minSpan,windowTo,zoom,shortcuts=false}:
       }}/>
     <Btn icon="plus" tip={t('時間軸を拡大','Zoom in')+(shortcuts?'  ＋':'')} disabled={max} onClick={()=>zoom(.7)}/>
     <span className="time-factor" title={tip}>{label}</span>
-    <Btn icon="fit" tip={t('タイムライン全体を表示','Show full timeline')+(shortcuts?'  Shift+Home':'')} onClick={()=>windowTo(0,last)}/>
+    <Btn icon="fit" tip={t('タイムライン全体を表示  Shift＋Home','Show full timeline  Shift+Home')} onClick={()=>windowTo(0,last)}/>
   </div>
 }
 
