@@ -1990,8 +1990,9 @@ mod tests {
         assert!(!d.scene.shadows.iter().any(|k| k.frame == 31));
         assert!(!d.physics.gravity.iter().any(|k| k.frame == 31));
         assert_eq!(d.scene.actors[0].accessory.len(), 1);
+        assert_eq!(d.timeline.group_count(), 0);
+        assert!(d.sel.is_empty());
         d.history(true);
-        d.select_frames(31, 31, false);
         assert_eq!(d.timeline.group_count(), 5);
         d.remap_group(|f| f.checked_add(4))?;
         assert!(d.scene.camera.iter().any(|k| k.frame == 35));
@@ -2551,6 +2552,10 @@ impl Document {
             self.frame <= 1_000_000,
             "記録できるフレーム範囲を超えています"
         );
+        // Track keys and control events share a single selection in the sheet.
+        // Capture both sides before recording can change the visible rows.
+        let prior_id = self.changed;
+        let selection = Some(self.sheet_pick());
         let mut undo = self.snapshot();
         let mut prior = Events::new();
         let mut after = Events::new();
@@ -2634,6 +2639,7 @@ impl Document {
         self.timeline.controls.pick = pick;
         self.extend(frame);
         self.commit(undo);
+        self.remember_retimed_pick(prior_id, selection);
         if !after.is_empty() {
             let changes = &mut self.timeline.changes.events;
             changes.insert(self.changed, (prior, after));
