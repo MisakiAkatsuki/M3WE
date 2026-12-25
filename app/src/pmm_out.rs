@@ -1022,6 +1022,37 @@ pub(crate) fn encoding_notice(d: &Document) -> Option<String> {
     })
 }
 
+/// Check the live scene before an export snapshot drops the extra tracks.
+/// The PMM writer can store only one camera and one directional light.
+pub(crate) fn check_scene(d: &Document) -> Result<()> {
+    let en = d.english_ui;
+    ensure!(!d.is_sequence(), "{}", if en {
+        "Open the scene you want to export. PMM cannot store a sequence."
+    } else {
+        "PMMにシーケンスは保存できません。書き出すシーンを開いてください。"
+    });
+    let rig = &d.scene.rig;
+    if rig.standard() {
+        return Ok(());
+    }
+    let mut reasons = Vec::new();
+    let mut add = |present: bool, ja, english| {
+        if present { reasons.push(if en { english } else { ja }); }
+    };
+    add(rig.cameras.len() != 1, "複数のカメラ", "multiple cameras");
+    add(!rig.cuts.is_empty(), "カメラの切り替え", "camera cuts");
+    add(!rig.targets.is_empty(), "ターゲットカメラ", "target cameras");
+    add(!rig.motion.is_empty(), "カメラリグ", "camera rigs");
+    add(rig.lights.len() != 1, "追加のライト", "additional lights");
+    add(rig.lights.first().is_some_and(|light| light.off), "ライトの非表示", "a disabled light");
+    add(!rig.gaze.is_empty(), "視線の追従", "gaze tracking");
+    anyhow::bail!("{}", if en {
+        format!("PMM cannot store {}. Save this project as .m3we to keep these settings.", reasons.join(", "))
+    } else {
+        format!("{}はPMMに書き出せません。設定を残すには、作品を.m3weで保存してください。", reasons.join("、"))
+    })
+}
+
 /// Summarize omissions on the UI thread before making a lightweight export
 /// snapshot. Keep credits, notes, filenames and marker text out of the dialog.
 pub(crate) fn omissions(d: &Document) -> Vec<String> {
@@ -1039,7 +1070,13 @@ pub(crate) fn omissions(d: &Document) -> Vec<String> {
         d.scene.actors.iter().map(|a| a.accessory.windows(2).filter(|p| crate::track::accessory_needs_boundary(p)).count()).sum());
     count("モデル別クレジット", "Model credits", d.credits.values().filter(|s| !s.trim().is_empty()).count());
     count("修正レイヤー（元のキーのみ保存）", "Correction layers (base keys only)",
-        d.scene.actors.iter().map(|a| a.motion.corrections.len()).sum());
+        d.scene.actors.iter().filter(|a| a.motion.overlays.is_empty()).map(|a| a.motion.corrections.len()).sum());
+    count("修正レイヤーの編集情報（キーに変換）", "Editable correction layers (converted to keys)",
+        d.scene.actors.iter().filter(|a| !a.motion.overlays.is_empty()).map(|a| a.motion.corrections.len()).sum());
+    let layers = &d.output.compositing.layers;
+    let titles = layers.iter().filter(|layer| layer.text.is_some()).count();
+    count("テキストレイヤー", "Text layers", titles);
+    count("調整レイヤー（コンポジット）", "Adjustment layers (compositing)", layers.len() - titles);
     count("公開クレジット", "Public credits", usize::from(!d.credit_sheet[0].trim().is_empty()));
     count("非公開メモ", "Private notes", usize::from(!d.credit_sheet[1].trim().is_empty()));
     count("モーションのファイル名", "Motion filenames", d.credit_sheet[2].lines().filter(|s| !s.trim().is_empty()).count());
@@ -1064,6 +1101,9 @@ pub(crate) fn omissions(d: &Document) -> Vec<String> {
     let mut flag = |ja: &str, english: &str, set: bool| {
         if set { items.push(if en { english } else { ja }.to_owned()); }
     };
+    flag("他のシーンとシーケンス（現在のシーンのみ保存）",
+        "Other scenes and the sequence (only the current scene is saved)",
+        d.book.as_ref().is_some_and(|b| b.meta.names.len() > 1 || !b.meta.edit.cuts.is_empty()));
     let defaults = crate::physics::Options::default();
     flag("物理のシード値", "Physics seed", d.physics.seed != defaults.seed);
     flag("物理の計算頻度", "Physics frequency", d.physics.hz != defaults.hz);
@@ -1395,7 +1435,7 @@ fn encode_with_layout(
 }
 
 pub fn write(d: &Document, path: &Path) -> Result<()> {
-    ensure!(d.scene.rig.standard(), "カメラやライトの追加設定、視線の追従を残すには .m3we で保存してください");
+    check_scene(d)?;
     ensure!(
         path.extension()
             .is_some_and(|s| s.eq_ignore_ascii_case("pmm")),
@@ -1425,6 +1465,29 @@ mod tests {
         assert!((pmm[1].pos.x - 49.).abs() < 1e-5);
         assert_eq!(pmm[2], live[1]);
         assert_eq!(crate::track::accessory_export_keys(&pmm).len(), 3);
+    }
+
+    #[test]
+    fn pmm_warns_about_text_and_effects_without_including_content() -> Result<()> {
+        let mut d = Document::new(crate::scene::blank(), None);
+        let layer = serde_json::json!({
+            "id":1, "name":"private", "enabled":true, "start":0, "end":4, "target":-1,
+            "mode":"normal", "opacity":{"value":100}, "effects":[]
+        });
+        let mut title = layer.clone();
+        title["id"] = 2.into();
+        title["text"] = serde_json::json!({
+            "body":"private", "font":"Arial", "bold":false, "size":20, "spacing":0,
+            "leading":0, "align":"center", "fill":[255,255,255], "outline":[0,0,0],
+            "stroke":0, "shadow":0, "x":{"value":0}, "y":{"value":0},
+            "rotation":{"value":0}, "scale":{"value":100}
+        });
+        d.output.compositing = serde_json::from_value(serde_json::json!({"layers":[title,layer]}))?;
+        d.english_ui = false;
+        assert_eq!(omissions(&d), ["テキストレイヤー 1 件", "調整レイヤー（コンポジット） 1 件"]);
+        d.english_ui = true;
+        assert_eq!(omissions(&d), ["Text layers (1)", "Adjustment layers (compositing) (1)"]);
+        Ok(())
     }
 
     #[test]

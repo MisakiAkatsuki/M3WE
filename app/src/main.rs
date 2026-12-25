@@ -360,6 +360,7 @@ fn cli(args: &[String]) -> Result<()> {
             ensure!(args.len() == 3, "--pmm SCENE NEW.pmm");
         }
         let doc = edit::Document::open(file)?;
+        pmm_out::check_scene(&doc)?;
         let omitted = pmm_out::omissions(&doc);
         if let Some(note) = pmm_out::encoding_notice(&doc) {
             eprintln!("{note}");
@@ -368,9 +369,9 @@ fn cli(args: &[String]) -> Result<()> {
             eprintln!("PMM に含まれない項目　{}。これらは .m3we で保存してください。", omitted.join("、"));
         }
         return if copy {
-            pmm_out::write_copy(&doc, Path::new(&args[2]), Path::new(&args[3]))
+            app::file_queue::FileOutput::copy_of(&doc, Path::new(&args[2]).to_owned())?.write(Path::new(&args[3]))
         } else {
-            pmm_out::write(&doc, Path::new(&args[2]))
+            app::file_queue::FileOutput::snapshot(&doc, &app::Cmd::Pmm)?.write(Path::new(&args[2]))
         };
     }
     ensure!(matches!(args[0].as_str(), "--inspect" | "--export" | "--preview" | "--dialogue"
