@@ -16,6 +16,8 @@ pub(crate) const MAX_ACTORS: usize = 510;
 const VERSION: u32 = 2;
 #[path = "project_repair.rs"]
 pub(crate) mod repair;
+#[path = "project_collect.rs"]
+pub(crate) mod collect;
 const SIGNATURE: &[u8; 8] = b"M3WE\r\n\x1a\n";
 const HEADER: usize = 16;
 
@@ -963,6 +965,7 @@ impl SaveSnapshot {
         }
         let job = &doc.settings.job;
         let has_sources = !doc.actors.is_empty()
+            || doc.settings.editor_view.as_ref().is_some_and(|v|v.background.layer.is_some())
             || job.shared_toon.is_some()
             || job.audio.is_some()
             || job.plate.is_some()

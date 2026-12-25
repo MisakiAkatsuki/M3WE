@@ -23,6 +23,7 @@ pub(super) enum Action {
     Access{grant:String,#[serde(default)] confirmed:bool},
     SaveDecision{token:String,except:Option<Vec<String>>},
     Recovery{command:String,id:Option<String>},
+    CollectAssets{command:super::collect::Command,#[serde(default)] include:bool},
     State, RetryPreview, SaveAsset{kind:String,review:Option<crate::ui::assign::model_export::Selection>},
     Quality{change:super::quality::Change},
     Screen{item:super::screen::Toggle,at:Option<[f32;2]>},
@@ -321,6 +322,7 @@ impl Editor{
             if !stopped || !matches!(action,Seek{..}){self.sync_audio();}
         }
         match action{
+            CollectAssets{command,include}=>return self.collect_assets(command,include),
             State=>{
                 self.connected=true;
                 startup::mark("state");

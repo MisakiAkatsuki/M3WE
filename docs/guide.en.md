@@ -298,6 +298,14 @@ In After Effects, run the exported JSX from **File → Scripts**. For a package 
 2. Select an autosave or a manual save and click **Open copy**. The recovered copy opens in a separate tab so you can compare it with the original.
 3. Check the motion and assets, then use **Save as…** to keep the recovered version under a new name. Autosaves are for recovery. Use **Save** regularly as you work.
 
+### Move a project and its assets to another computer
+
+1. Choose **File → Collect project files…**. This includes models, accessories, textures, audio, backgrounds and tracing references from every scene, even those outside the sequence.
+2. Click **Choose folder…** to select the destination. To include pending changes, check **Key pending changes in the copy only**. The original project and its assets stay unchanged.
+3. Click **Collect**. M3WE creates a folder named after the project and adds a number if that name is taken. Use **Open copy** to check the result. Move the entire folder with the new `.m3we` file inside.
+
+Motion is stored in the project. Each model keeps its relative texture paths. Reconnect any missing textures before collecting files.
+
 ### Reconnect assets after a move
 
 If M3WE can’t find assets when it opens a project, choose the common parent folder at their new location. Check the suggested matches, reconnect the assets and save the project again. For missing textures or files with identical names, see [Reconnect moved assets](interchange.en.md).

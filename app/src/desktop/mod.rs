@@ -24,6 +24,7 @@ mod time;
 mod clock;
 mod library;
 mod assets;
+mod collect;
 mod relocation;
 mod pmd;
 mod keyframes;
@@ -247,6 +248,7 @@ struct Editor {
     review_source:Option<(u64,u32)>,
     composite:composite::Session,
     library:library::Library,
+    collection:collect::Session,
     face_lens:u8,
     last_png:Option<PathBuf>,
     exporting:Option<output::Active>,
@@ -318,6 +320,7 @@ impl Editor {
             composite:Default::default(),
              expression:false,expression_return:None,review_source:None,face_lens:0,shot:None,capturing:0,
              library:Default::default(),
+             collection:Default::default(),
              exporting:None,rendered:None,render_dirs:Default::default(),last_render:None,
              tabs:vec![Document::new_blank()],index:0,starter:true,play:None,rect:Rect::default(),
              memory:Default::default(),display:None,display_detached:false,gpu:None,owner:None,messages:vec![],toon:None,clipboard:None,serial:0,selection_source:None,connected:false,last_frame:0.,last_title:String::new()}

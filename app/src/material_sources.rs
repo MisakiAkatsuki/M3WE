@@ -10,7 +10,7 @@ pub(crate) struct Missing {
     files: [Option<Arc<str>>;3],
     mode: u8,
 }
-fn relative(s:&str)->Option<String>{
+pub(crate) fn relative(s:&str)->Option<String>{
     let value=s.trim().replace('\\',"/");
     if value.is_empty() || value.len()>2048 || value.contains([':', '\0']) { return None; }
     let mut out=PathBuf::new();

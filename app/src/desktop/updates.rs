@@ -234,7 +234,7 @@ impl Editor {
         let mut s=slot.lock().map_err(|_|"busy")?;
         let release=s.current.as_ref().ok_or("changed")?;
         let bytes=s.verified.as_deref().ok_or("changed")?;
-        if self.decision.is_some() || self.after_write.is_some() || self.pending_writes()
+        if self.decision.is_some() || self.after_write.is_some() || self.pending_writes() || self.collection.busy()
             || !self.loading.is_empty() || !self.calculating.is_empty() || self.models.open()
             || self.change.reading.is_some() || self.change.pending.is_some() || self.dialog.is_some()
             || self.play.is_some() || self.residency.play.is_some() || self.start_preparation.is_some()

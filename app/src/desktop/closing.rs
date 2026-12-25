@@ -57,6 +57,7 @@ impl Editor{
         ensure!(self.decision.is_none()&&self.after_write.is_none(),
             if en{"Finish saving the current project first."}else{"先に作品の保存を完了してください。"});
         if goal==Goal::Quit{
+            ensure!(!self.collection.busy(),if en{"Finish or stop copying project files before quitting."}else{"終了するには、素材の複製が終わるまで待つか、複製を中止してください。"});
             if self.bench.is_some(){return self.finish_quit()}
             ensure!(!self.pmd.dirty(),if en{"Save a copy of the PMD file or discard your changes in the PMD editor before quitting."}else{"終了する前に、PMD の複製を保存するか、PMD の編集画面で変更を破棄してください。"});
             ensure!(!self.pending_writes(),if en{"Wait for the save or export to finish before quitting."}else{"保存または書き出しが終わるまで、M3WE を終了できません。"});
