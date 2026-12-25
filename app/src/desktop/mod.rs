@@ -135,8 +135,9 @@ fn run_engine(paths:Vec<PathBuf>, theme:usize, windowed:bool, toon:Option<PathBu
         .manage(updates::Service::new(diagnostic))
         .invoke_handler(tauri::generate_handler![perform,remember,native_menu::sync_menu,access::editing,updates::update_control])
         .setup(move |app|{
-            #[cfg(windows)]
-            app.handle().plugin(tauri_plugin_updater::Builder::new().build())?;
+            if updates::SUPPORTED {
+                app.handle().plugin(tauri_plugin_updater::Builder::new().build())?;
+            }
             let window=app.get_webview_window("main").context("ウィンドウを初期化できません")?;
             if !windowed {prefs.restore(&window)?;}
             let size=window.inner_size()?;
