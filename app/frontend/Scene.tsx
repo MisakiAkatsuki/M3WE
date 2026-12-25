@@ -13,7 +13,7 @@ import {GazeControl} from './Gaze'
 import {Parent} from './Attachment'
 import {EasePanel,easeOpen} from './Curves'
 import {BoneControls,editValue,pose} from './Handles'
-import {ObjectPanel,Models,objectPanel,addAssetItems} from './Objects'
+import {ObjectPanel,Models,objectPanel,addAssetItems,importMotion} from './Objects'
 import {Physics,Compass,physicsSection} from './Physics'
 import {RecordButton} from './SceneTracks'
 export function Scene({s}:{s:Workspace}){
@@ -95,7 +95,7 @@ export function Scene({s}:{s:Workspace}){
   return <section className="tree panel">
     <header className="heading"><Grip panel="scene"/>{t('シーン','Scene')}<span className="spring"/>
       <Menu className="scene-create" icon="plus" tip={t('シーンに追加','Add to scene')} items={[
-        ...addAssetItems(),{label:t('モーションを読み込む…','Import motion…'),icon:'clip',shortcut:'Ctrl+I',run:()=>send('pickMotion')},
+        ...addAssetItems(),importMotion(),
         '',...createItems(s)
       ]}>{t('追加','Add')}</Menu>
       <Btn tip={t('ファイルを開く  Ctrl＋O','Open file  Ctrl+O')} icon="open" onClick={()=>send('open')}/>

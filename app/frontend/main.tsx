@@ -35,7 +35,7 @@ import {Scene,Inspector} from './Scene'
 import {ProjectNav,ProjectPanel,SequenceInspector,sceneActions,cutActions} from './Sequence'
 import {cameraItems,lightItems} from './Rig'
 import {sound} from './AudioTrack'
-import {modelMenu,assignMotion,addAssetItems} from './Objects'
+import {modelMenu,assignMotion,addAssetItems,importMotion} from './Objects'
 import {ModelAdd} from './ModelAdd'
 import {physicsSection,sections} from './Physics'
 import {Timeline} from './Timeline'
@@ -79,7 +79,7 @@ function statusMenus(s:Workspace,change:(m:Mode)=>void,timelineLarge:boolean,mod
     t('言語','Language'),
     ...(['system','japanese','english'] as const).map((lang,i)=>({label:[t('OSの言語','System language'),'日本語','English'][i],checked:s.prefs.language===lang,run:()=>set(s.prefs.theme,lang)}))
   ]
-  const renderCommand:Entry={label:t('動画をレンダリング…','Render movie…'),keywords:'動画 レンダリング 書き出し MP4 MOV AVI ProRes render export movie video',icon:'movie',shortcut:'Ctrl+M',run:()=>openOutput('movie')}
+  const renderCommand:Entry={label:t('レンダリング…','Render…'),keywords:'動画 レンダリング 書き出し MP4 MOV AVI ProRes render export movie video',icon:'movie',shortcut:'Ctrl+M',run:()=>openOutput('movie')}
   const modes=['Always','Playback','Trace','Off']
   const editing=mode==='list'||mode==='graph'
   const event=s.events.active
@@ -90,7 +90,7 @@ function statusMenus(s:Workspace,change:(m:Mode)=>void,timelineLarge:boolean,mod
       (('Bone'in r.target&&r.target.Bone[0]===s.actor)||('Face'in r.target&&r.target.Face[0]===s.actor)))||
     s.events.rows.some(r=>r.selected.length&&typeof r.target==='object'&&r.target.Switch===s.actor))
   const assets=sceneOnly(addAssetItems())
-  const motion:Entry={label:t('モーションを読み込む（VMD）…','Import motion (VMD)…'),keywords:'モーション カメラ 読み込み motion camera import',shortcut:'Ctrl+I',disabled:assembling,run:()=>send('pickMotion')}
+  const motion:Entry=importMotion(assembling)
   const pose:Entry={label:t('ポーズを読み込む（VPD）…','Import pose (VPD)…'),keywords:'ポーズ 読み込み pose import',disabled:assembling,run:()=>send('pickMotion',{kind:'pose'})}
   const score:Entry={label:t('口パクを読み込む（VSQ）…','Import lip sync (VSQ)…'),keywords:'VOCALOID 歌詞 口パク 読み込み lyrics import lip sync',disabled:assembling,run:()=>send('pickMotion',{kind:'score'})}
   const audio:Entry={label:s.audio.name&&!s.audio.assembled?t('音声を差し替え…','Replace audio…'):t('音声を読み込む…','Open audio…'),
