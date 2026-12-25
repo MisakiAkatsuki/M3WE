@@ -194,7 +194,8 @@ function statusMenus(s:Workspace,change:(m:Mode)=>void,timelineLarge:boolean,mod
       {label:t('モーションを別のモデルへ…','Transfer motion…'),disabled:!transferReady,run:()=>transfer('actor')},
     ])],
     [t('表情','Expressions'),sceneOnly([
-      {label:t('口パクを編集','Edit lip sync'),keywords:'口パク リップシンク セリフ 表情編集 lip sync lipsync dialogue',run:()=>change('expression')},
+      {label:t('口パクを編集','Edit lip sync'),alternateLabel:t('Edit lip sync','口パクを編集'),
+        keywords:'リップシンク セリフ 表情編集 lipsync dialogue',run:()=>change('expression')},
       {label:t('モーフを調整','Edit morphs'),keywords:'モーフ 表情 morph expression',disabled:!!s.dialogue||!s.actors[s.actor]?.morphs,run:showMorphs},
       {label:t('表情キーの一括編集…','Batch edit morph keys…'),disabled:!!s.dialogue||!!s.actors[s.actor]?.accessory||!s.actors[s.actor]?.morphs,run:()=>pane.set('batch')},
       ...adjustItems(s,['face']),
@@ -283,7 +284,8 @@ function CommandSearch({entries,close}:{entries:Entry[],close:()=>void}){
   // Prefer direct commands over matches inherited from the menu heading.
   // Preserve menu order for ties, in particular Import before Export.
   const items=parts.length?entries.flatMap(entry=>{
-    const name=normalize(entry.label)
+    // The same action in the other UI language outranks related keywords.
+    const name=normalize(entry.label+' '+(entry.alternateLabel??''))
     const terms=normalize([entry.keywords,entry.shortcut&&shortcutSearch(entry.shortcut)].join(' '))
     const group=normalize(entry.group??'')
     let rank=0

@@ -93,7 +93,9 @@ void (async()=>{
     const search=await findCommands()
     for(const [text,pattern] of [
       ['VMD',/モーションを読み込む|Import motion/],['.vpd',/ポーズを読み込む|Import pose/],
-      ['ＷＡＶ',/音声を読み込む|Open audio/],['口パク',/口パク|lip sync/i],['自動キー',/自動キー|Auto key/],
+      ['ＷＡＶ',/音声を読み込む|Open audio/],['口パク',/口パクを編集|Edit lip sync/i],['自動キー',/自動キー|Auto key/],
+      ['lip sync',/口パクを編集|Edit lip sync/i],['口パク　読込',/歌唱データ|Import vocal track/],
+      ['lip sync import',/歌唱データ|Import vocal track/],['歌唱データ',/歌唱データ|Import vocal track/],
       ['キー設定',/ショートカット|shortcuts/i],['モーション　読込',/モーションを読み込む|Import motion/],
       ['import motion',/モーションを読み込む|Import motion/],
       ['.VSQX',/歌唱データ|Import vocal track/],
