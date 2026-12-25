@@ -331,7 +331,7 @@ impl Editor {
         self.refresh_audio();
     }
     fn update_title(&mut self){
-        let title=format!("{}{}  —  M3WE",self.d().name,if self.d().dirty(){" *"}else{""});
+        let title=format!("{}{}  —  M3WE",self.d().ui_title(),if self.d().dirty(){" *"}else{""});
         if self.last_title!=title {let _=self.window.set_title(&title);self.last_title=title;}
         self.panel_titles();
         self.monitor_title();

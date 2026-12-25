@@ -41,7 +41,7 @@ impl Editor{
         let (path,existing)=if !copy && let Some(path)=&d.path {
             (path.clone(),true)
         }else{
-            let stem=Path::new(&d.name).file_stem().unwrap_or_default().to_string_lossy();
+            let stem=Path::new(d.ui_title()).file_stem().unwrap_or_default().to_string_lossy();
             let Some(mut path)=self.picker(d,"project").add_filter("M3WE",&["m3we"])
                 .set_file_name(format!("{stem}.m3we")).save_file() else{return Ok(false)};
             if path.extension().is_none(){path.set_extension("m3we");}

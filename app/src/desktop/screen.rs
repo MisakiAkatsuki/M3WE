@@ -77,7 +77,7 @@ impl Monitor {
         Ok(())
     }
     fn name(d:&Document)->String{
-        format!("{}  —  {}  —  M3WE",if d.english_ui{"Camera output"}else{"出力カメラ"},d.name)
+        format!("{}  —  {}  —  M3WE",if d.english_ui{"Camera output"}else{"出力カメラ"},d.ui_title())
     }
 }
 

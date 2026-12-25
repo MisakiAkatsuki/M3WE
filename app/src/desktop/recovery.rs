@@ -210,12 +210,12 @@ impl History {
         Ok(())
     }
 
-    pub fn state(&self) -> Value {
+    pub fn state(&self, english: bool) -> Value {
         let Some((startup, items)) = &self.panel else {
             return Value::Null;
         };
         let rows:Vec<_>=items.iter().map(|e|json!({
-            "id":e.id,"name":e.name,"source":e.source,"time":e.time,"frame":e.frame,"auto":e.auto,"recover":e.recover
+            "id":e.id,"name":Document::project_label(&e.name, e.source.is_some(), english),"source":e.source,"time":e.time,"frame":e.frame,"auto":e.auto,"recover":e.recover
         })).collect();
         json!({"startup":startup,"rows":rows})
     }
@@ -304,7 +304,7 @@ impl Editor {
                     .find(|e| Some(&e.id) == id.as_ref())
                     .context("開く履歴を選択してください")?;
                 let path = archive::copy_path(&root()?, &item.id)?;
-                let name = Path::new(&item.name)
+                let name = Path::new(Document::project_label(&item.name, item.source.is_some(), self.prefs.english()))
                     .file_stem()
                     .unwrap_or_default()
                     .to_string_lossy();

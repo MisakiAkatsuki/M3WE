@@ -123,7 +123,7 @@ impl Editor {
         })).collect();
         let tabs:Vec<_>=self.tabs.iter().map(|t|{
             let parked=t.book.iter().flat_map(|b|b.parked.values()).map(|d|d.mcp_id.to_string()).collect::<Vec<_>>();
-            json!({"id":t.mcp_id.to_string(),"name":t.name,"dirty":t.dirty(),"parked":parked})
+            json!({"id":t.mcp_id.to_string(),"name":t.ui_title(),"dirty":t.dirty(),"parked":parked})
         }).collect();
         let titles:Vec<_>=(0..d.target.labels().len()).map(|axis|d.display_axis(&d.target,axis)).collect();
         let rows=basis.is_none().then(||lanes(d));
@@ -163,7 +163,7 @@ impl Editor {
                 [v+a.model.vertices.len(),t+a.model.indices.len()/3,b+if a.accessory.is_empty(){a.model.bones.len()}else{0}]),
             "diagnosticMode":self.bench.as_ref().and_then(bench::Session::diagnostic_mode),
             "decision":self.dialog_state(),
-            "recovery":self.recovery.state(),
+            "recovery":self.recovery.state(d.english_ui),
             "flags":flags, "info":info, "quality":self.quality_state(),"preview":self.preview_state(), "actors":actors, "actor":d.actor, "lens":lens,
             "savedPng":self.last_png.is_some(),"busy": self.jobs(), "revision":d.changed.to_string(),"audio":self.audio_snapshot(),
             "replacement":self.change_review(),
