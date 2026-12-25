@@ -120,12 +120,6 @@ main.fallback~.render-panel{top:66px}
   main.render-open[data-render-left=true]::after{left:0;right:auto}
   main.render-open[data-render-left=true]~.notice{right:12px}
 }
-@container dock (width<1660px){
-  main.render-open .tl-tools .curve span{display:none}
-  main.render-open .tl-tools .curve{padding-inline:3px}
-  main.render-open .tl-group{gap:3px}
-  main.render-open .tl-group+.tl-group::before,main.render-open .timeline-range::before{margin:0 2px}
-}
 @media(max-width:1480px){
   .render-panel{font-size:12px;--label:84px}
   .render-body{padding-inline:12px}

@@ -730,6 +730,7 @@ export function Timeline({s,mode,change}:{s:Workspace,mode:Mode,change:(m:Mode)=
       aria-selected={mode===id} onClick={()=>change(id)}>
       <Icon name={icon} size={16}/><span>{label}</span></button>)}</nav></div>}
     <div className="tl-main" role="tabpanel" aria-label={modes.find(m=>m[0]===mode)?.[1]} id="tracks" data-audio={!!s.audio.name} data-clips={clips}>
+      <div className="timeline-actions">
       <CommandStrip key={mode} className="tl-tools" grip={s.project.active===0&&<Grip panel="timeline"/>}>
         {s.project.active!==0&&standalone&&<><SceneEnd key={s.tab} s={s}/>{divider}</>}
         {expression?<DialogueToolbar s={s} fit={windowTo} reveal={reveal}/>:clips?<MediaTools change={change} scroll={revealMedia}/>:
@@ -776,22 +777,24 @@ export function Timeline({s,mode,change}:{s:Workspace,mode:Mode,change:(m:Mode)=
         </>}
         </div>
         </>}
-        <span className="spring"/>
+      </CommandStrip>
+      <div className="strip timeline-navigation">
         <div className="tl-group timeline-range" role="group" aria-label={t('マーカーと再生範囲','Markers and playback range')}>
-        <MarkerMenu s={s}/>
-        <Menu tip={t('再生範囲を変更・保存','Change or store range')} items={rangeItems(s)}>{t('再生範囲','Range')}</Menu>
-        <div className="range">
-          <NumberBox label={t('再生開始','In')} v={range[0]} min={0} max={range[1]} onSet={start=>send('range',{start,end:s.range[1]})}/>
-          <span>–</span>
-          <NumberBox label={t('再生終了','Out')} v={range[1]} min={range[0]} max={s.end} onSet={end=>send('range',{start:s.range[0],end})}/>
-        </div>
+          <MarkerMenu s={s}/>
+          <Menu tip={t('再生範囲を変更・保存','Change or store range')} items={rangeItems(s)}>{t('再生範囲','Range')}</Menu>
+          <div className="range">
+            <NumberBox label={t('再生開始','In')} v={range[0]} min={0} max={range[1]} onSet={start=>send('range',{start,end:s.range[1]})}/>
+            <span>–</span>
+            <NumberBox label={t('再生終了','Out')} v={range[1]} min={range[0]} max={s.end} onSet={end=>send('range',{start:s.range[0],end})}/>
+          </div>
         </div>
         <div className="tl-group" role="group" aria-label={t('時間軸の表示','Timeline zoom')}>
-        <Btn tip={t('時間軸を縮小  −','Zoom out  −')} icon="minus" onClick={()=>zoomAround(clock.get().at,1.4)}/>
-        <Btn tip={t('時間軸を拡大  ＋','Zoom in  +')} icon="plus" onClick={()=>zoomAround(clock.get().at,.7)}/>
+          <Btn tip={t('時間軸を縮小  −','Zoom out  −')} icon="minus" onClick={()=>zoomAround(clock.get().at,1.4)}/>
+          <Btn tip={t('時間軸を拡大  ＋','Zoom in  +')} icon="plus" onClick={()=>zoomAround(clock.get().at,.7)}/>
           <Btn tip={t('タイムライン全体を表示  Shift+Home','Show full timeline  Shift+Home')} icon="fit" onClick={()=>windowTo(0,s.end)}/>
         </div>
-      </CommandStrip>
+      </div>
+      </div>
       <div className="tl-reference">
         {usage&&<SourceContext s={s} usage={usage} w={w} x={x} wheel={wheel} reveal={reveal}/>}
         <AudioTrack s={s} start={a} end={b} margin={margin} wheel={wheel}/>
