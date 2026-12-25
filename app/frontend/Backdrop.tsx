@@ -94,17 +94,17 @@ export function WorkBackdrop({s}:{s:Workspace}){
   const patch=(p:Args)=>change('placeReference',p)
   const use=(mode:Mode)=>mode==='reference'&&!l?change('openReference'):setMode(mode)
   return <Panel title={workTitle()} width={360}>
-    <Switch label={workTitle()} value={b.mode} change={use} options={[
+    <Switch label={workTitle()} className="work-background-mode" value={b.mode} change={use} options={[
       ['output',same()],['solid',solid()],['reference',t('画像・動画','Image or video')]
     ]}/>
     {s.camera&&<Btn tip={t('操作ビューに切り替える','Switch to work view')} onClick={()=>send('camera',{output:false})}>{t('操作ビューに切り替え','Switch to work view')}</Btn>}
     {b.loading&&<p role="status">{t('読み込み中…','Loading…')}</p>}
-    {!s.camera&&<p>{t('この画面に画像や動画を1つドロップすると、トレース素材として使えます。','Drop one image or video in this window to use it for tracing.')}</p>}
+    {!s.camera&&b.mode!=='solid'&&<p>{t('トレース用の画像や動画をここにドロップできます。','Drop an image or video here to trace it.')}</p>}
     {b.mode==='output'?<>
       <p>{t('出力カメラと同じ背景を表示します。','The work view uses the output camera’s background.')}</p>
       <div className="strip"><Btn tip={outputSettings()} onClick={()=>pane.set('backdrop')}>{outputSettings()}</Btn></div>
     </>:<>
-      <p>{t('この背景は操作ビュー専用です。画像コピーや書き出しには含まれません。','Only shown in the work view. Copied frames and exports keep the output background.')}</p>
+      <p>{t('画像コピーや書き出しには含まれません。','Excluded from copied frames and exports.')}</p>
       {b.mode==='reference'&&l&&<section>
         <div className="strip">
           <strong className="text" title={l.name}>{l.name}</strong><span className="spring"/>

@@ -480,8 +480,16 @@ function Editor({s}:{s:Workspace}){
   const fallback=usePlatformMenu(menus,s.english,find||!!dialog||!!s.decision||!!s.recovery||!!s.modelAdd||!!s.replacement||!!s.pmd,()=>search(false))
   useEffect(()=>{
     function key(e:KeyboardEvent){
-      if(composing(e)||e.defaultPrevented||find||editingText(e.target)||document.querySelector('.popup,[role=dialog]'))return
+      if(composing(e)||e.defaultPrevented||find||document.querySelector('.popup'))return
       const key=chord(e)
+      // A tracing reference stays open while stepping through a shot. Keep
+      // modal dialogs and other tools isolated from playback and editing.
+      const dialogs=document.querySelectorAll('[role=dialog]')
+      const tracing=tool==='work-background'&&dialogs.length===1&&dialogs[0].matches('aside.tool-panel')
+      if(editingText(e.target)&&!(tracing&&e.target instanceof HTMLInputElement&&dialogs[0].contains(e.target)&&
+        (e.target.type==='checkbox'||e.target.type==='color')&&(key==='Ctrl+S'||key==='Ctrl+Shift+S')))return
+      if(dialogs.length&&(!tracing||
+        !['Space','ArrowLeft','ArrowRight','Home','End','Ctrl+S','Ctrl+Shift+S','Ctrl+Z','Ctrl+Y','Ctrl+Shift+Z'].includes(key)))return
       if(s.compositeOpen&&!['Space','ArrowLeft','ArrowRight','Home','End','Shift+Home','Shift+N','Ctrl+S','Ctrl+Shift+S','Ctrl+N','Ctrl+O','Ctrl+Z','Ctrl+Y','Ctrl+Shift+Z','Ctrl+P','Ctrl+Shift+P','F1','F2','Ctrl+W','Ctrl+Tab','Ctrl+M','F12','Escape'].includes(key))return
       if(key==='Escape'){
         if(tool?.startsWith('output-')){e.preventDefault();pane.set(null)}
