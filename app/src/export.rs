@@ -908,7 +908,7 @@ pub(crate) fn write_observed(
     } else {
         None
     };
-    let mp4 = if job.format == Format::Mp4 {
+    let mut mp4 = if job.format == Format::Mp4 {
         Some(media_mp4::Mp4::new(path, &job, pcm.as_ref())?)
     } else {
         None
@@ -1018,16 +1018,22 @@ pub(crate) fn write_observed(
                 writer.push(pixels, masks)?;
                 continue;
             }
+            // AVAssetWriter requests audio and video independently. Other
+            // encoders take one PCM packet together with each rendered frame.
+            #[cfg(target_os = "macos")]
+            let sound = pcm.as_mut();
+            #[cfg(windows)]
+            let packet = pcm.as_mut().map(|a| a.read(n)).transpose()?;
+            #[cfg(windows)]
+            let sound = packet.as_deref();
             if let Some(writer) = &mut prores {
                 let mut pixels = pixels;
                 if job.format == Format::Prores4444 && job.transparent {
                     straight_alpha(&mut pixels);
                 }
-                let audio = pcm.as_mut().map(|a| a.read(n)).transpose()?;
-                writer.push(n, &pixels, audio.as_deref())?;
-            } else if let Some(writer) = &mp4 {
-                let audio = pcm.as_mut().map(|a| a.read(n)).transpose()?;
-                writer.push(n, &pixels, audio.as_deref())?;
+                writer.push(n, &pixels, sound)?;
+            } else if let Some(writer) = &mut mp4 {
+                writer.push(n, &pixels, sound)?;
             } else {
                 let dest = if folder {
                     path.join(format!("{number:0digits$}.{}", job.format.ext()))
