@@ -20,6 +20,7 @@ pub(crate) struct Player {
     // upload, including when the next cut references the same source.
     slots:Vec<Slot>,
     transparent:bool,
+    registered_only:bool,
     last:Option<(Weak<Reel>,f32,u32,u32,RgbaImage)>,
     stamp:i64,
 }
@@ -114,7 +115,12 @@ impl Player {
             r.post.output_height=output_height as f32;
         }
         let time=span.source_time(frame);
-        let pose=slot.simulation.pose(s,time,job.version,&job.physics,false,true);
+        let pose=if self.registered_only {
+            let paused=crate::physics::Options{mode:crate::physics::Mode::Off,..Default::default()};
+            slot.simulation.pose(s,time,job.version,&paused,false,false)
+        } else {
+            slot.simulation.pose(s,time,job.version,&job.physics,false,true)
+        };
         let camera=scene::view_with_pose(s,time,&pose);
         slot.surface.prepare_shot(s,&pose,time);
         slot.surface.render(&pose,&camera,None,true,time)
@@ -205,9 +211,16 @@ impl Pass{
     }
 }
 pub(crate) fn capture(scene:&crate::motion::Scene,job:&Job,frame:f32,size:(u32,u32))->Result<Vec<u8>>{
+    capture_frame(scene,job,frame,size,false)
+}
+pub(crate) fn thumbnail(scene:&crate::motion::Scene,job:&Job,frame:f32,size:(u32,u32))->Result<Vec<u8>>{
+    capture_frame(scene,job,frame,size,true)
+}
+fn capture_frame(scene:&crate::motion::Scene,job:&Job,frame:f32,size:(u32,u32),registered_only:bool)->Result<Vec<u8>>{
     let mut output=job.clone();
     (output.width,output.height)=size;
     output.scale=1;
     let mut surface=Surface::new(scene,&output)?;
+    if let Some(pass)=&mut surface.assembly {pass.player.registered_only=registered_only;}
     surface.render(&[],&scene::view_with_pose(scene,frame,&[]),None,true,frame)
 }

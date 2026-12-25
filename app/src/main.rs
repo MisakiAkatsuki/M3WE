@@ -577,22 +577,7 @@ fn cli(args: &[String]) -> Result<()> {
         if thumbnail {
             let mut doc = edit::Document::from_open(file, s, settings)?;
             let mut save = doc.save_snapshot()?;
-            let mut job = doc.output.clone();
-            (job.width,job.height) = project::thumbnail::fit(job.size(&doc.scene),640);
-            job.format = export::Format::Png;
-            job.scale = 1;
-            job.start = doc.frame;
-            job.end = doc.frame;
-            job.ae = false;
-            job.sequence = false;
-            job.transparent = false;
-            job.audio = None;
-            job.mattes.clear();
-            job.maps.passes.clear();
-            job.shadow_mattes = Default::default();
-            let mut image = export::preview_layer(&doc.scene,&job,&mut doc.cache,0,
-                None,None,None,|_|true)?.pixels;
-            for p in image.pixels_mut() { p.0.swap(0,2); }
+            let image = project::thumbnail::render(&doc.scene, doc.output.clone(), &mut doc.cache, doc.frame)?;
             save.set_thumbnail(image);
             return save.write_to(dest,project::SaveTarget::New);
         }

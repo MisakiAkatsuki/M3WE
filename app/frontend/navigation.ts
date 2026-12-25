@@ -106,6 +106,8 @@ export function keysFor(s:Workspace,menus:Entry[],extra:Entry[]){
 
 export function chord(e:KeyboardEvent){
   let k=e.key.length===1?e.key.toUpperCase():e.key
+  // Option can turn the S in Save All into a layout-specific symbol (e.g. ß).
+  if(isMac&&e.metaKey&&e.altKey&&e.code==='KeyS'&&!/^[a-z]$/i.test(e.key))k='S'
   if(k===' ')k='Space'
   if(k==='}'||k==='む')k=']'
   if(k==='+')k='='
