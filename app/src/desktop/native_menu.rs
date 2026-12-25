@@ -79,6 +79,9 @@ impl Installed {
         }
         let mut items=vec![];
         for (g,group) in groups.iter().enumerate(){
+            // A sequence omits scene-only groups. Keep the original indices for
+            // command dispatch and Windows access keys across scope changes.
+            if group.rows.is_empty(){continue}
             let top=Submenu::new(window,&group.title,true)?;
             let mut child=None;
             for (i,row) in group.rows.iter().enumerate(){

@@ -14,14 +14,14 @@ export const addMarker=(s:Workspace,frame=frameNow())=>{
   if(s.markers[frame])openTime('markers')
   else void timeOp('marker',{frame,name:t('マーカー ','Marker ')+frame})
 }
-export function rangeItems(s:Workspace):MenuItem[]{
+export function rangeItems(s:Workspace,bookmarks=true):MenuItem[]{
   return [
     {label:t('開始を現在位置に','Set in at playhead'),shortcut:'B',run:()=>timeOp('edge',{start:true})},
     {label:t('終了を現在位置に','Set out at playhead'),shortcut:'N',run:()=>timeOp('edge',{start:false})},
-    {label:t('選択キーを再生範囲に設定','Set playback range to selected keys'),disabled:!s.time.span||!!s.dialogue,run:()=>timeOp('selectionRange')},
+    ...(s.project.active?[{label:t('選択キーを再生範囲に設定','Set playback range to selected keys'),disabled:!s.time.span||!!s.dialogue,run:()=>timeOp('selectionRange')}]:[]),
     {label:t('全体を再生範囲に設定','Set playback range to full duration'),run:()=>send('range',{start:0,end:s.end})},
     '',{label:t('再生範囲を管理…','Manage playback ranges…'),icon:'list',run:()=>openTime('bookmarks')},
-    ...s.time.marks.map((m,index)=>({label:m.name+'　'+m.start+' – '+m.end+' F',run:()=>timeOp('recall',{index,repeat:false})}))]
+    ...(bookmarks?s.time.marks:[]).map((m,index)=>({label:m.name+'　'+m.start+' – '+m.end+' F',run:()=>timeOp('recall',{index,repeat:false})}))]
 }
 export function keyCommands(s:Workspace){
   const empty=!s.time.span||!!s.dialogue

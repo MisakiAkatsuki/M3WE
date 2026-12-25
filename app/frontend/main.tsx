@@ -70,8 +70,7 @@ function Notice(){
 function statusMenus(s:Workspace,change:(m:Mode)=>void,timelineLarge:boolean,mode:Mode):[string,MenuItem[]][]{
   const assembling=s.project.active===0
   // Preserve the native menu order and access keys when switching workspaces.
-  const sceneOnly=(items:MenuItem[]):MenuItem[]=>assembling?
-    items.map(i=>typeof i==='string'?i:{...i,disabled:true}):items
+  const sceneOnly=(items:MenuItem[]):MenuItem[]=>assembling?[]:items
   const preview=audition.get()
   const set=(theme:number,language=s.prefs.language)=>send('appearance',{theme,language})
   const model=[
@@ -112,11 +111,12 @@ function statusMenus(s:Workspace,change:(m:Mode)=>void,timelineLarge:boolean,mod
       {label:t('名前を付けて保存…','Save as…'),shortcut:'Ctrl+Shift+S',run:()=>send('save',{copy:true})},
       {label:t('すべて保存','Save all'),shortcut:'Ctrl+Alt+S',run:()=>send('saveAll')},
       {label:t('保存履歴と復旧…','Save history and recovery…'),run:()=>send('recovery',{command:'history'},null)},
-      '',...assets,motion,pose,audio,score,
+      '',...assets,...sceneOnly([motion,pose]),audio,...sceneOnly([score,
       {label:s.motion?.from!=null?t('転送内容の確認…','Review transfer…'):t('読み込み内容の確認…','Review import…'),disabled:!s.motion,run:()=>pane.set('motion')},
       '',t('作品の情報','Project information'),
-      {label:t('使用素材の一覧…','Scene assets…'),disabled:assembling,run:()=>pane.set('notes-inventory')},
-      {label:t('クレジットを編集…','Edit credits…'),disabled:assembling,run:()=>pane.set('notes-public')},
+      {label:t('使用素材の一覧…','Scene assets…'),run:()=>pane.set('notes-inventory')},
+      {label:t('クレジットを編集…','Edit credits…'),run:()=>pane.set('notes-public')},
+      ]),
       '',
       {label:t('ファイル選択時に作品のフォルダーを優先','Start in project folder'),checked:s.prefs.projectFolders,run:()=>send('projectFolders')},
       '',{label:t('タブを閉じる','Close tab'),shortcut:'Ctrl+W',run:()=>send('close',{id:s.tab})},
@@ -145,14 +145,12 @@ function statusMenus(s:Workspace,change:(m:Mode)=>void,timelineLarge:boolean,mod
       {label:t('操作ビュー','Work view'),checked:!s.camera,disabled:s.compositeOpen||!!s.dialogue,run:()=>send('camera',{output:false})},
       {label:t('出力カメラ','Output camera'),checked:s.camera,disabled:s.compositeOpen||!!s.dialogue,run:()=>send('camera',{output:true})},
       {label:t('モデル全体を表示','Frame model'),shortcut:s.prefs.mmdKeys?'Shift+F':'F',disabled:s.compositeOpen||!!s.dialogue,run:()=>send('fit')},
+      {label:t('床グリッド','Ground grid'),checked:s.grid,run:()=>send('grid')},
       ]),
-      {label:t('床グリッド','Ground grid'),checked:s.grid,disabled:assembling,run:()=>send('grid')},
       {label:t('プレビューに情報を表示','Preview information'),checked:s.displayStats,run:()=>send('screen',{item:'show'})},
-      t('出力カメラの表示','Output camera display'),
-      ...sceneOnly([
+      ...sceneOnly([t('出力カメラの表示','Output camera display'),
       {label:t('出力カメラの小窓','Camera monitor'),checked:s.prefs.monitor,run:()=>send('monitor')},
-      ]),
-      ...monitorItems(s),
+      ...monitorItems(s)]),
       t('画像比較','Frame comparison'),...compareItems(s),
       '',...sceneOnly([{label:t('キー一覧','Keys'),run:()=>change('list')},
       {label:t('グラフ','Graph'),run:()=>change('graph')},
@@ -166,18 +164,20 @@ function statusMenus(s:Workspace,change:(m:Mode)=>void,timelineLarge:boolean,mod
       t('配色','Appearance'),...model
     ]],
     [t('シーン','Scene'),[
+      ...sceneOnly([
       ...assets,
-      t('カメラを追加','Add camera'),...sceneOnly(cameraItems()),
-      t('ライトを追加','Add light'),...sceneOnly(lightItems(s)),
-      t('背景','Background'),...sceneOnly([
+      t('カメラを追加','Add camera'),...cameraItems(),
+      t('ライトを追加','Add light'),...lightItems(s),
+      t('背景','Background'),
       {label:t('背景画像・動画を開く…','Open background…'),run:()=>send('background',{command:{kind:'open',still:false}})},
       {label:t('画像を追加…','Add overlay image…'),run:()=>send('background',{command:{kind:'open',still:true}})},
       {label:t('背景を表示','Show background'),checked:s.backdrop.active,run:()=>send('background',{command:{kind:'toggle'}})},
-      {label:t('背景設定…','Background options…'),run:()=>pane.set('backdrop')}
-      ]),
-      '',...sceneActions(s),
-      '',...sceneOnly(modelMenu(s)),
+      {label:t('背景設定…','Background options…'),run:()=>pane.set('backdrop')},
+      '']),
+      ...sceneActions(s),
+      ...sceneOnly(['',...modelMenu(s),
       {label:t('モデルとボーンを英語名で表示','Show English model and bone names'),checked:s.prefs.englishNames,run:()=>send('englishNames')},
+      ])
     ]],
     [t('モーション','Motion'),sceneOnly([
       motion,pose,assignMotion(s),'',
@@ -201,24 +201,26 @@ function statusMenus(s:Workspace,change:(m:Mode)=>void,timelineLarge:boolean,mod
       '',score
     ])],
     [t('タイムライン','Timeline'),[
-      {label:t('キー登録','Set key'),icon:'key',shortcut:'Enter',disabled:assembling,run:()=>send('recordRow')},
+      ...sceneOnly([
+      {label:t('キー登録','Set key'),icon:'key',shortcut:'Enter',run:()=>send('recordRow')},
       {label:t('自動キー','Auto key'),keywords:'自動キー 自動登録 自動記録 auto key autokey',shortcut:s.prefs.mmdKeys?']':undefined,
-        checked:!s.flags.manual,disabled:assembling||!editing,run:()=>send('autoKey')},
+        checked:!s.flags.manual,disabled:!editing,run:()=>send('autoKey')},
       {label:t('未登録の編集をすべて登録','Record all pending edits'),shortcut:'Ctrl+Enter',disabled:!s.flags.pending||!!s.dialogue,run:()=>send('recordAll')},
-      '',{label:s.project.active===0?t('前の区間へ','Previous cut'):t('前のキーへ','Previous key'),icon:'prev',shortcut:s.prefs.mmdKeys?undefined:'J',run:()=>send('jump',{forward:false})},
-      {label:s.project.active===0?t('次の区間へ','Next cut'):t('次のキーへ','Next key'),icon:'next',shortcut:s.prefs.mmdKeys?undefined:'K',run:()=>send('jump',{forward:true})},
+      '']),
+      {label:s.project.active===0?t('前の区間へ','Previous cut'):t('前のキーへ','Previous key'),icon:'prev',shortcut:s.prefs.mmdKeys?'Ctrl+ArrowLeft':'J',run:()=>send('jump',{forward:false})},
+      {label:s.project.active===0?t('次の区間へ','Next cut'):t('次のキーへ','Next key'),icon:'next',shortcut:s.prefs.mmdKeys?'Ctrl+ArrowRight':'K',run:()=>send('jump',{forward:true})},
       ...sceneOnly([key.select,key.duplicate,key.columns,t('キーの移動と伸縮','Move and stretch keys'),
         key.timing,key.earlier,key.later,key.reverse,key.fit]),
       '',t('表示範囲','Time view'),
       {label:t('タイムライン全体を表示','Show full timeline'),shortcut:'Shift+Home',
         run:()=>navigate(s.compositeOpen&&detached!=='timeline'?'compositeAll':'all')},
       {label:t('再生範囲を表示','Frame playback range'),shortcut:'Shift+End',run:()=>navigate('range')},
-      {label:t('選択キーを表示','Frame selected keys'),shortcut:'Shift+S',disabled:!s.time.span||(mode!=='graph'&&mode!=='list'),run:()=>navigate('selection')},
+      ...sceneOnly([{label:t('選択キーを表示','Frame selected keys'),shortcut:'Shift+S',disabled:!s.time.span||(mode!=='graph'&&mode!=='list'),run:()=>navigate('selection')}]),
       {label:t('現在位置を中央に表示','Center on playhead'),icon:'focus',run:()=>navigate('center')},
       ...(!assembling&&s.events.rows.length?[t('種類別にキーを表示','Show keys by type')]:[]),
       ...s.events.rows.filter(()=>!assembling).map(r=>({label:r.name+t('のキーを表示',' keys'),run:()=>{change('list');void send('choose',{target:r.target})}})),
       '',
-      {label:t('現在位置を最終フレームに設定','Set last frame at playhead'),disabled:assembling,shortcut:'Shift+N',run:()=>endAtCursor(s)},
+      ...sceneOnly([{label:t('現在位置を最終フレームに設定','Set last frame at playhead'),shortcut:'Shift+N',run:()=>endAtCursor(s)}]),
       {label:t('フレーム番号をコピー','Copy frame number'),icon:'copy',run:()=>textCopy(String(Math.floor(clock.get().at)))},
       '',
       {label:t('マーカーを追加・編集','Add or edit marker'),shortcut:'M',icon:'marker',run:()=>addMarker(s)},
@@ -227,9 +229,11 @@ function statusMenus(s:Workspace,change:(m:Mode)=>void,timelineLarge:boolean,mod
     [t('再生','Playback'),[
       {label:t('再生・停止','Play / stop'),icon:'play',shortcut:'Space',run:()=>send('play')},
       {label:t('ループ','Loop'),checked:s.looped,run:()=>send('loop')},
+      ...sceneOnly([
       play.selection,t('補間区間の再生','Preview curves'),play.interval,play.curves,
       {label:t('再生中の区間を表示','Frame preview range'),disabled:!preview,run:()=>preview&&navigate('audition',preview)},
-      '',...rangeItems(s).slice(0,6),
+      ]),
+      '',...rangeItems(s,false),
       {label:t('再生範囲の先頭へ','Range start'),icon:'first',shortcut:'Home',run:()=>send('seek',{frame:s.range[0]})},
       {label:t('再生範囲の末尾へ','Range end'),icon:'last',shortcut:'End',run:()=>send('seek',{frame:s.range[1]})},
       '',play.cursor,play.follow,
@@ -256,9 +260,9 @@ function statusMenus(s:Workspace,change:(m:Mode)=>void,timelineLarge:boolean,mod
       t('PNGの保存先と履歴','PNG location and history'),
       {label:t('クイック保存先…','Quick save folder…'),run:()=>send('capture',{method:'folder'})},
       {label:t('最後に保存したPNGを表示','Show last PNG in folder'),disabled:!s.savedPng,run:()=>send('capture',{method:'reveal'})},
-      '',
-      {label:t('After Effects用に書き出し…','Export for After Effects…'),disabled:s.project.active===0,run:()=>openOutput('ae')},
-      ...sceneOnly(fileEntries(s))
+      ...sceneOnly(['',
+      {label:t('After Effects用に書き出し…','Export for After Effects…'),run:()=>openOutput('ae')},
+      ...fileEntries(s)])
     ]],
     [t('ヘルプ','Help'),[
       {label:t('M3WEの使い方','M3WE help'),shortcut:'F1',run:()=>pane.set('help-guide')},
@@ -519,7 +523,7 @@ function Editor({s}:{s:Workspace}){
   const rendering=!!tool?.startsWith('output-')
   return <main data-render-left={renderLeft} className={[fallback?'fallback':'',rendering?'render-open':''].join(' ')}>
     {fallback&&<div className="strip menus">
-      {menus.map(([name,items])=><Menu key={name} items={items} tip={name} arrow={false}>{name}</Menu>)}
+      {menus.filter(([,items])=>items.length).map(([name,items])=><Menu key={name} items={items} tip={name} arrow={false}>{name}</Menu>)}
     </div>}
     <header className="strip tabs">
       <ProjectTabs s={s}/>

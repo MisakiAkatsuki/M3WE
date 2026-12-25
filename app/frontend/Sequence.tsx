@@ -52,12 +52,15 @@ const renameLabel=()=>t('名前を変更…','Rename…')
 const importLabel=()=>t('ファイルからシーンを取り込む…','Import scene from file…')
 export function sceneActions(s:Workspace):MenuItem[]{
   const p=s.project
-  return [
+  const items:MenuItem[]=[
     {label:t('シーンを追加','New scene'),icon:'plus',run:()=>editProject(s,'add')},
     {label:importLabel(),icon:'open',run:()=>editProject(s,'import')},
     {label:p.active?t('シーケンスを開く','Open sequence'):t('シーンを開く','Open scene'),icon:p.active?'sequence':'scene',
       run:()=>openScope(s,p.active?0:sceneForEdit(s))},
   ]
+  if(!p.active)items.push({label:t('選択したシーンを末尾に追加','Append selected scene'),icon:'plus',
+    disabled:s.compositeOpen,run:()=>editProject(s,'insert',{scene:sceneForEdit(s)})})
+  return items
 }
 function Rename({s,id,close}:{s:Workspace,id:number,close:()=>void}){
   const el=useRef<HTMLDialogElement>(null)
@@ -309,7 +312,8 @@ export function cutActions(s:Workspace):MenuItem[]{
   const c=activeCut(s),disabled=!c||s.compositeOpen
   return [
     '',{label:t('シーンを編集','Edit scene'),icon:'scene',disabled,run:()=>c&&openSource(s,c)},
-    {label:t('区間を分割','Split scene cut'),icon:'split',disabled,run:()=>c&&editProject(s,'split',{id:c.id,at:Math.floor(playhead.get())})},
+    {label:t('区間を分割','Split scene cut'),icon:'split',disabled:disabled||!c||!canSplit(s.project,c,Math.floor(s.tick.at)),
+      run:()=>{const at=Math.floor(playhead.get());if(c&&canSplit(s.project,c,at))return editProject(s,'split',{id:c.id,at})}},
     {label:t('区間を複製（シーンを共有）','Duplicate cut with shared scene'),icon:'copy',disabled,run:()=>c&&editProject(s,'duplicate',{id:c.id})},
     {label:t('この区間を独立','Make cut unique'),hint:uniqueTip(),disabled:disabled||!c||!reused(s,c),run:()=>c&&editProject(s,'detach',{id:c.id})},
     {label:t('区間を削除','Remove scene cut'),icon:'delete',disabled,run:()=>c&&editProject(s,'delete',{id:c.id})}
