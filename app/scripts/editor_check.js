@@ -101,6 +101,22 @@ void (async()=>{
     await wait(step,()=>!get('.palette'))
     expect((await state()).tick.at===455,'Searching moved the playhead')
 
+    step='switch shortcuts'
+    key(document.body,'F2')
+    const switcher=await wait(step,()=>get('dialog:modal .strip .switch'))
+    const options=switcher.querySelectorAll('button')
+    expect(options.length===2&&options[1].textContent==='MMD','MMD key bindings unavailable')
+    for(const mmd of [!start.prefs.mmdKeys,start.prefs.mmdKeys]){
+      options[Number(mmd)].click()
+      await wait(step,async()=>{
+        const s=await state()
+        return s.prefs.mmdKeys===mmd&&s.flags.manual===start.flags.manual&&s.tick.at===455&&
+          get('.binding-summary')?.textContent.includes(mmd?'Z':'Space')
+      })
+    }
+    switcher.closest('dialog').dispatchEvent(new Event('cancel',{cancelable:true}))
+    await wait(step,()=>!get('.binding-summary'))
+
     step='browse and open sequence'
     const [scene,sequence]=all('.scope-switch button')
     scene.focus()

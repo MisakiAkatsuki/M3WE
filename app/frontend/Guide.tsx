@@ -44,7 +44,14 @@ function Shortcuts({s,binds}:{s:Workspace,binds:Map<string,Entry>}){
         change={v=>send('shortcuts',{mmd:v==='mmd'})}/>
       <span className="spring"/><span className="faint">{[...matches.values()].reduce((n,v)=>n+v.size,0)} {t('項目','items')}</span>
     </div>
-    {s.prefs.mmdKeys&&<p className="faint">{t('MMD操作では0 Fのキーを残します。上書きは可能です。','MMD mode protects keys at frame 0. Overwriting them is allowed.')}</p>}
+    <div className="binding-summary" aria-live="polite">
+      {s.prefs.mmdKeys?
+        t('P で再生・停止、Z で移動、X で回転。S で未登録のボーンを選択できます。','P plays or stops, Z moves, X rotates and S selects bones with pending edits.'):
+        t('Space で再生・停止、G で移動、R で回転。S でキーを登録できます。','Space plays or stops, G moves, R rotates and S sets a key.')}
+      <div className="faint">{s.prefs.mmdKeys?
+        t('J・K はフレーム列の削除です。0 F のキーは上書きのみ可能です。','J and K open Remove frames. Keys at frame 0 can be overwritten but not deleted.'):
+        t('J・K で前後のキーや区間に移動できます。','Use J and K to jump to the previous or next key or cut.')}</div>
+    </div>
     <SearchBox label={t('操作名・キーで絞り込み','Filter by command or key')} value={q} change={set} onEmptyEscape={()=>pane.set(null)}/>
     <div className="guide-keys" tabIndex={0}>
       {[...matches].map(([group,items])=><div key={group}><h4>{group}</h4>

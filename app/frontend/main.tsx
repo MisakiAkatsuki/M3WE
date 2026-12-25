@@ -96,6 +96,8 @@ function statusMenus(s:Workspace,change:(m:Mode)=>void,timelineLarge:boolean,mod
   const audio:Entry={label:s.audio.name&&!s.audio.assembled?t('音声を差し替え…','Replace audio…'):t('音声を読み込む…','Open audio…'),
     keywords:'WAV WAVE MP3 FLAC 音声 音楽 読み込み import audio sound',disabled:s.audio.loading,run:()=>sound('open')}
   const key=keyCommands(s),play=playItems(s)
+  const shortcuts:Entry={label:t('キー設定とショートカット…','Keyboard shortcuts…'),
+    keywords:'MMD キー設定 ショートカット キー割り当て key bindings shortcuts hotkeys',shortcut:'F2',run:()=>pane.set('help-shortcuts')}
   const showMorphs=async()=>{
     enlarged.set(null)
     if(s.display.index)await send('displayFrame',{index:0,actor:s.actor,select:false},s.tab)
@@ -135,7 +137,8 @@ function statusMenus(s:Workspace,change:(m:Mode)=>void,timelineLarge:boolean,mod
         run:()=>send('choose',{target:event??s.target,frames:row?row.frames:s.graph.map(k=>k.f)})},
       '',{label:t('ボーン・モーフを検索','Find bone or morph'),icon:'search',shortcut:'Ctrl+F',
         disabled:!s.actors.length||!!s.dialogue,run:()=>navigate('find')},
-      ] as MenuItem[]))
+      ] as MenuItem[])),
+      '',shortcuts
     ]],
     [t('表示','View'),[
       ...sceneOnly([
@@ -259,7 +262,7 @@ function statusMenus(s:Workspace,change:(m:Mode)=>void,timelineLarge:boolean,mod
     ]],
     [t('ヘルプ','Help'),[
       {label:t('M3WEの使い方','M3WE help'),shortcut:'F1',run:()=>pane.set('help-guide')},
-      {label:t('ショートカット一覧…','Keyboard shortcuts…'),keywords:'MMD キー設定 ショートカット キー割り当て key bindings shortcuts hotkeys',shortcut:'F2',run:()=>pane.set('help-shortcuts')},
+      shortcuts,
       '',
       ...(!detached&&navigator.userAgent.includes('Windows')?[{label:t('更新を確認…','Check for updates…'),run:openUpdates}]:[]),
       {label:t('M3WEについて','About M3WE'),run:()=>pane.set('help-about')}
@@ -472,7 +475,7 @@ function Editor({s}:{s:Workspace}){
     function key(e:KeyboardEvent){
       if(composing(e)||e.defaultPrevented||find||editingText(e.target)||document.querySelector('.popup,[role=dialog]'))return
       const key=chord(e)
-      if(s.compositeOpen&&!['Space','ArrowLeft','ArrowRight','Home','End','Shift+Home','Shift+N','Ctrl+S','Ctrl+Shift+S','Ctrl+N','Ctrl+O','Ctrl+Z','Ctrl+Y','Ctrl+Shift+Z','Ctrl+P','Ctrl+W','Ctrl+Tab','Ctrl+M','F12','Escape'].includes(key))return
+      if(s.compositeOpen&&!['Space','ArrowLeft','ArrowRight','Home','End','Shift+Home','Shift+N','Ctrl+S','Ctrl+Shift+S','Ctrl+N','Ctrl+O','Ctrl+Z','Ctrl+Y','Ctrl+Shift+Z','Ctrl+P','Ctrl+Shift+P','F1','F2','Ctrl+W','Ctrl+Tab','Ctrl+M','F12','Escape'].includes(key))return
       if(key==='Escape'){
         if(tool?.startsWith('output-')){e.preventDefault();pane.set(null)}
         else if(enlarged.get()){e.preventDefault();enlarged.set(null)}
