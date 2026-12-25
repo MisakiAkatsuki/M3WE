@@ -67,6 +67,14 @@ def check_contents(root, version, identifier):
     return sorted(expected)
 
 
+def sha256(filename):
+    digest = hashlib.sha256()
+    with filename.open('rb') as stream:
+        for block in iter(lambda: stream.read(1024 * 1024), b''):
+            digest.update(block)
+    return digest.hexdigest()
+
+
 def inspect_archive(filename, expected_hash):
     """Check the Mac build on the signing machine without unpacking or running it."""
     base = Path(__file__).resolve().parents[1]
@@ -75,8 +83,7 @@ def inspect_archive(filename, expected_hash):
     require(filename.name == f'M3WE_{label(version)}_aarch64.app.tar.gz'
             and not filename.is_symlink() and filename.is_file(), 'Unexpected update path')
     require(0 < filename.stat().st_size <= 512 * 1024**2, 'Update is empty or too large')
-    with filename.open('rb') as file:
-        actual = hashlib.file_digest(file, 'sha256').hexdigest()
+    actual = sha256(filename)
     require(actual == expected_hash.lower(), 'Mac build SHA-256 does not match')
     expected, executables = layout()
     roles = {exe.rsplit('/', 2)[0] + '/Info.plist': exe.rsplit('/', 1)[1]
@@ -143,7 +150,7 @@ def package(app, destination):
         except BaseException:
             filename.unlink()
             raise
-    print(hashlib.sha256(filename.read_bytes()).hexdigest() + '  ' + filename.name)
+    print(sha256(filename) + '  ' + filename.name)
 
 
 if __name__ == '__main__' and sys.argv[1:2] == ['--inspect']:
