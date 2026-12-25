@@ -2012,12 +2012,13 @@ impl Document {
                 self.show_clip_keys(target, frames);
                 self.seek(frame);
                 let count = self.sel.len();
+                let unit = if count == 1 { "key" } else { "keys" };
                 answer = if layered && self.english_ui {
-                    format!("{} · {count} clip keys selected. Edits keep the original motion.", self.title())
+                    format!("{} · {count} clip {unit} selected. Edits keep the original motion.", self.title())
                 } else if layered {
                     format!("{}　クリップの {count} キーを選択　元の動きは残ります", self.title())
                 } else if self.english_ui {
-                    format!("{} · {count} keys selected. Editing individual values converts the clip to keys.", self.title())
+                    format!("{} · {count} {unit} selected. Editing individual values converts the clip to keys.", self.title())
                 } else {
                     format!("{}　{count} キーを選択　値を個別に編集するとクリップ全体が通常のキーになります", self.title())
                 };

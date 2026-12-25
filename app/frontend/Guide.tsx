@@ -4,7 +4,7 @@ import {versionLabel} from './Updates'
 import {Dialog} from './Panel'
 import {SearchBox,Switch} from './widgets'
 import type {Entry} from './widgets'
-import {pane,send,t} from './store'
+import {pane,send,t,countLabel} from './store'
 import type {Workspace} from './store'
 import {platformLabel,shortcutName,shortcutSearch} from './platform'
 import './guide.css'
@@ -42,7 +42,7 @@ function Shortcuts({s,binds}:{s:Workspace,binds:Map<string,Entry>}){
       <span>{t('キー設定','Key bindings')}</span>
       <Switch label={t('キー設定','Key bindings')} value={s.prefs.mmdKeys?'mmd':'editor'} options={[[ 'editor','M3WE'],['mmd','MMD']]}
         change={v=>send('shortcuts',{mmd:v==='mmd'})}/>
-      <span className="spring"/><span className="faint">{[...matches.values()].reduce((n,v)=>n+v.size,0)} {t('項目','items')}</span>
+      <span className="spring"/><span className="faint">{countLabel([...matches.values()].reduce((n,v)=>n+v.size,0),'項目','item')}</span>
     </div>
     <div className="binding-summary" aria-live="polite">
       {s.prefs.mmdKeys?

@@ -1,7 +1,7 @@
 import {commandKey} from './platform'
 import {useEffect,useState} from 'react'
 import {invoke} from '@tauri-apps/api/core'
-import {error,pane,t,send,textCopy} from './store'
+import {error,pane,t,countLabel,send,textCopy} from './store'
 import type {Workspace} from './store'
 import {SearchBox,Btn,Switch} from './widgets'
 import {Dialog} from './Panel'
@@ -24,14 +24,14 @@ export function ReviewModel({s,plan:p}:{s:Workspace,plan:Review}){
     <section>
       <p>{t('引き継ぐキー','Matched keys')}　{p.assigned}</p>
       {!!p.tracks.length&&<>
-        <strong>{t('未割り当て','Unassigned')}　{p.pending} {t('キー','keys')} / IK {p.switches}</strong>
+        <strong>{t('未割り当て','Unassigned')}　{countLabel(p.pending,'キー','key')} / IK {p.switches}</strong>
         <div className="picker">{p.tracks.map(([type,n,count,a,b],i)=>
           <div className="strip" key={i}><span>{kind(type)}</span><span className="text" title={n}>{n}</span>
             <span className="spring"/><span>{a} – {b} F　{count}</span></div>)}</div>
         <p>{t('割り当て先が見つからなかったキーも作品に残ります。「モーション」→「モーションの割り当て」で、後から割り当て先を選べます。','Unmatched keys stay in the project. Choose Motion → Assign motion to assign them later.')}</p>
       </>}
       {!!p.available.length&&<><label className="strip"><input type="checkbox" checked={images} onChange={e=>setLinkToken(e.target.checked?p.token:null)}/>
-        {t('元のテクスチャを参照','Link matching textures from original')}　{p.available.length} {t('件','files')}</label>
+        {t('元のテクスチャを参照','Link matching textures from original')}　{countLabel(p.available.length,'件','file')}</label>
         <p className="faint">{t('作品には画像の保存場所を記録します。元の画像は移動したり削除したりせずに保管してください。','The project stores the image path. Keep the image file in its current location.')}</p></>}
       {!!remaining.length&&<p className="caution path">{t('見つからないテクスチャ','Missing textures')}　{remaining.length}<br/>{remaining.slice(0,4).join('、')}{remaining.length>4&&'…'}</p>}
       {p.released&&<p className="caution">{t('物理演算の固定が解除されます。','This clears the baked physics for the scene.')}</p>}

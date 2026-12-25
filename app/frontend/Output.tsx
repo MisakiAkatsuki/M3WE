@@ -1,6 +1,6 @@
 import {useEffect,useLayoutEffect,useRef,useState} from 'react'
 import {invoke} from '@tauri-apps/api/core'
-import {t,send,pane,delivery,renderImage,clamp,playhead} from './store'
+import {t,countLabel,send,pane,delivery,renderImage,clamp,playhead} from './store'
 import type {Workspace,Matte,ShadowOutput,RenderMap,OutputSummary} from './store'
 import {Btn,Icon,NumberBox,Menu,Switch} from './widgets'
 import {RenderRange,type Scope} from './RenderRange'
@@ -22,9 +22,9 @@ function RenderSummary({info,mode,count}:{info:OutputSummary,mode:string,count:n
     [t('保存先','Destination'),info.directory],
     [t('形式','Format'),info.format],
     [t('解像度','Resolution'),info.width+' × '+info.height+(mode==='still'?'':'　/　'+info.fps+' fps')],
-    [t('フレーム','Frames'),mode==='still'?info.start+' F':info.start+' – '+info.end+' F　/　'+count+t(' フレーム',' frames')],
+    [t('フレーム','Frames'),mode==='still'?info.start+' F':info.start+' – '+info.end+' F　/　'+countLabel(count,'フレーム','frame')],
   ]
-  if(info.passes)rows.push([t('マット・マップ','Mattes and maps'),info.passes+t(' 種類',' passes')])
+  if(info.passes)rows.push([t('マット・マップ','Mattes and maps'),countLabel(info.passes,'種類','pass','passes')])
   return <dl className="render-summary">{rows.map(([label,value])=>
     <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>
 }
@@ -430,7 +430,7 @@ export function Output({s,tool}:{s:Workspace,tool:string}){
         </section>
         {!sequence&&<button type="button" className="render-more" onClick={()=>detail(true)}>
           <Icon name="list"/>{t('マット・マップ','Mattes and maps')}<span className="spring"/>
-          <span className="text">{passCount?passCount+t(' 種類を出力',' passes'):t('追加出力なし','No extra passes')}</span><Icon name="right" size={14}/>
+          <span className="text">{passCount?countLabel(passCount,'種類を出力','pass','passes'):t('追加出力なし','No extra passes')}</span><Icon name="right" size={14}/>
         </button>}
       </>}
       <details className="render-advanced">

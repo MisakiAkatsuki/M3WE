@@ -523,6 +523,11 @@ impl Document {
             .context(if en { "Select an unlocked sound." } else { "固定されていない音を選択してください。" })?;
         let max = length.max();
         let Some(frames) = frames else {
+            if max == 1 {
+                let label = if en { "Only one frame is available for this sound." }
+                    else { "この音に割り当てられる長さは1フレームです。" };
+                return Ok((label.to_owned(), None));
+            }
             return Ok((if en { format!("Choose 1–{max} frames. The length of the line stays the same.") }
                 else { format!("1～{max} F で指定できます。セリフ全体の長さは変わりません。") }, None));
         };

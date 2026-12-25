@@ -1,4 +1,4 @@
-import {send,t,pane,clock} from './store'
+import {send,t,countLabel,pane,clock} from './store'
 import type {Workspace} from './store'
 import {Dialog} from './Panel'
 import {Btn,NumberBox,Switch} from './widgets'
@@ -27,7 +27,7 @@ export function Motion({s,m}:{s:Workspace,m:Staging}){
   return <Dialog title={title+(m.total>1?'　'+m.total+t(' 件',' items'):'')} width={385}>
     <div className="strip">{m.from!=null&&<span className="faint">{t('転送元','From')}　{m.from+1}</span>}
       <strong className="text" title={m.name}>{m.name}</strong></div>
-    <div className="strip"><span>{(m.selection??m.range)[0]} – {(m.selection??m.range)[1]} F</span><span className="spring"/>{m.count} {t('キー','keys')}</div>
+    <div className="strip"><span>{(m.selection??m.range)[0]} – {(m.selection??m.range)[1]} F</span><span className="spring"/>{countLabel(m.count,'キー','key')}</div>
     {m.duplicates>0&&<p>{t('ファイル内の重複','Duplicates in file')}　{m.duplicates}</p>}
     {m.extra>0&&<p>{t('ファイル末尾の追加データは読み込めません。','Extra data at the end of the file could not be read.')}　{m.extra} B</p>}
     {m.model&&<section>
@@ -52,7 +52,7 @@ export function Motion({s,m}:{s:Workspace,m:Staging}){
         <button onClick={()=>set(0)}>0 F</button><button onClick={()=>set(Math.floor(clock.get().at))}>{t('現在位置','Playhead')}</button>
         {m.selection&&<button onClick={()=>transfer('original')}>{t('元の位置','Original')}</button>}
       </div>}
-      {p?<><p>{p.first} – {p.last} F　{p.count} {t('キー','keys')}　{p.conflict}</p>
+      {p?<><p>{p.first} – {p.last} F　{countLabel(p.count,'キー','key')}　{p.conflict}</p>
         {p.keep&&<p>{t('未割り当てのキーと重なる箇所では、既存のキーを優先します。','Where unassigned keys overlap existing keys, the existing keys take priority.')}</p>}
         {p.hint&&<p>{p.unbound}　{p.hint}</p>}</>
       :<p>{m.busy?t('重複を確認中…','Checking overlaps…'):missing?(local?t('転送先のモデルを選んでください。','Select the receiving models.'):t('適用先を選んでください。','Select a target.')):t('適用先と読み込み方法を確認し、「再確認」を押してください。','Check the destination and import options, then click Check again.')}</p>}

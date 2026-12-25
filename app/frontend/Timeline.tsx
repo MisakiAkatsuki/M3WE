@@ -5,7 +5,7 @@ import {adjustItems} from './Adjust'
 import {Grip,detached,enlarged} from './Dock'
 import {SceneEnd} from './SceneEnd'
 import type {PointerEvent as PE} from 'react'
-import {doc,clock,playhead,anticipateFrame,isLight,send,t,burst,equal,timecode,clamp,navigation} from './store'
+import {doc,clock,playhead,anticipateFrame,isLight,send,t,countLabel,burst,equal,timecode,clamp,navigation} from './store'
 import type {Workspace,Track,SheetRow} from './store'
 import {EventName,EventTools,RecordTools} from './SceneTracks'
 import {Btn,CommandStrip,Menu,Icon,NumberBox,divider,Switch,useBounds} from './widgets'
@@ -836,9 +836,9 @@ export function Timeline({s,mode,change}:{s:Workspace,mode:Mode,change:(m:Mode)=
               <span>{motion.ghost.stretch.start} – {motion.ghost.stretch.end} F
                 {!!motion.ghost.stretch.by&&'　Δ '+motion.ghost.stretch.by.toFixed(3)}</span>
              :motion?.ghost?.delta!=null?
-             <span>{motion.keys.length} {t('キー','keys')}　{motion.ghost.f+motion.ghost.delta} F
+             <span>{countLabel(motion.keys.length,'キー','key')}　{motion.ghost.f+motion.ghost.delta} F
                {!!motion.ghost.offset&&'　Δ '+(motion.ghost.offset>0?'+':'')+motion.ghost.offset.toFixed(3)}</span>
-             :plotSelection.length>1?<span>{plotSelection.length} {t('キー','keys')}　{plotSelection[0]} – {plotSelection[plotSelection.length-1]} F</span>
+             :plotSelection.length>1?<span>{countLabel(plotSelection.length,'キー','key')}　{plotSelection[0]} – {plotSelection[plotSelection.length-1]} F</span>
              :<span>{plotSelection.length?(plotSelection[0]+' F　'+(selectedValue?.toFixed(3)??'—')):t('キー未選択','No keys selected')}</span>}
             {normalized&&<span>{t('正規化','Normalized')}</span>}
             {ref&&!ref.hidden&&<b className="text">{ref.sameUnit?t('比較','Reference'):t('単位が違うため非表示','Different units')}　{ref.title}</b>}
