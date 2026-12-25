@@ -1049,7 +1049,9 @@ struct PaintPart {
     source: Option<PathBuf>,
     sphere: Option<PathBuf>,
     toon: Option<PathBuf>,
-    use_ramp: bool,
+    shared_toon: u8,
+    neutral_toon: bool,
+    sphere_mode: f32,
     monitor: bool,
 }
 
@@ -1084,6 +1086,12 @@ struct ToonBinding {
     sphere_view: gpu::TextureView,
     screen: Option<ScreenBindings>,
     enabled: bool,
+    sphere_mode: Option<f32>,
+}
+
+fn sphere_mode(mat: &crate::model::Material, monitor: bool, loaded: bool) -> f32 {
+    if monitor { -1. } else if !loaded { 0. } else if mat.sphere_mode == 3 { 3. }
+    else if mat.sphere_add { 2. } else { 1. }
 }
 
 fn shared_path(dir: Option<&Path>, slot: u8) -> Option<PathBuf> {
@@ -1108,18 +1116,24 @@ fn texture_counts(images: &HashMap<PathBuf, Option<PaintImage>>) -> (usize, usiz
 
 impl MipmapRequest {
     pub(crate) fn prepare(self) -> MipmapUpdate {
-        let result = self.build();
+        let result = self.build(false);
         self.uploader.queue.submit([]);
         MipmapUpdate { base: self.base, result }
     }
 
-    fn build(&self) -> Result<ToonUpdate> {
+    pub(crate) fn reload(self) -> Result<ToonUpdate> {
+        let result = self.build(true);
+        self.uploader.queue.submit([]);
+        result
+    }
+
+    fn build(&self, retry_missing: bool) -> Result<ToonUpdate> {
         let mut next = (*self.base).clone();
-        next.settings.mipmaps = true;
+        next.settings.mipmaps = self.uploader.settings.mipmaps;
         next.remaining = TEXTURE_BUDGET;
         let mut last_submit = next.remaining;
-        // Keep cached misses, including virtual monitors. Never switch to a
-        // partially decoded set if a previously loaded file has disappeared.
+        // Reserve space for the working set before retrying missing images.
+        // A half-written replacement must never blank a working material.
         for (path, view) in &mut next.images {
             if view.is_none() {
                 continue;
@@ -1135,16 +1149,34 @@ impl MipmapRequest {
                 last_submit = next.remaining;
             }
         }
+        if retry_missing {
+            for (path, view) in &mut next.images {
+                if view.is_some() { continue; }
+                let before = next.remaining;
+                *view = self.uploader.load_paint(path, &mut next.remaining);
+                if let Some(cost) = next.shared_only.get_mut(path) {
+                    *cost = before - next.remaining;
+                }
+                if last_submit - next.remaining >= 32 << 20 {
+                    self.uploader.queue.submit([]);
+                    last_submit = next.remaining;
+                }
+            }
+        }
+        let loaded = |path: &PathBuf| next.images.get(path).is_some_and(Option::is_some);
         let image = |path: &Option<PathBuf>| {
             paint_view(path.as_ref().and_then(|p| next.images.get(p)?.as_ref()), &next.white)
         };
         let mut parts = Vec::with_capacity(self.parts.len());
         for p in &self.parts {
+            let toon = p.toon.as_ref().filter(|path| loaded(path)).cloned().or_else(|| {
+                shared_path(next.shared_toon.as_deref(), p.shared_toon).filter(loaded)
+            });
             let (material, screen) = self.uploader.bind_material(
                 &p.constants,
                 image(&p.source),
                 image(&p.sphere),
-                image(&p.toon),
+                image(&toon),
                 self.screen.as_ref().filter(|_| p.monitor),
             );
             parts.push(ToonBinding {
@@ -1152,10 +1184,11 @@ impl MipmapRequest {
                 part: p.part,
                 material,
                 paint: p.source.as_ref().and_then(|path| next.images.get(path)?.clone()),
-                ramp_view: image(&p.toon).clone(),
+                ramp_view: image(&toon).clone(),
                 sphere_view: image(&p.sphere).clone(),
                 screen,
-                enabled: p.use_ramp,
+                enabled: p.neutral_toon || toon.is_some(),
+                sphere_mode: Some(if p.monitor || p.sphere.as_ref().is_some_and(loaded) { p.sphere_mode } else { 0. }),
             });
         }
         Ok(ToonUpdate {
@@ -1215,6 +1248,7 @@ impl ToonRequest {
                 sphere_view: p.sphere,
                 screen,
                 enabled: toon.is_some(),
+                sphere_mode: None,
             });
         }
         self.uploader.queue.submit([]);
@@ -1332,6 +1366,49 @@ fn preview_quality_keeps_meshes_and_matches_a_fresh_renderer() -> Result<()> {
         assert_eq!(mesh.indices, indices);
     }
     println!("{} / {at} F / {} actors / {} textures / {samples} samples / screen={screen}", gpu.adapter_name, models.len(), textures.len());
+    Ok(())
+}
+
+#[test]
+#[ignore = "requires a preview GPU"]
+fn texture_reload_keeps_geometry_and_rejects_partial_updates() -> Result<()> {
+    let dir = std::env::temp_dir().join(format!("M3WE-reload-{}", crate::project::guid()?));
+    std::fs::create_dir(&dir)?;
+    let paint = dir.join("paint.png");
+    let extra = dir.join("sphere.png");
+    let solid = |alpha| image::RgbaImage::from_pixel(4, 4, image::Rgba([64, 32, 128, alpha]));
+    solid(255).save(&paint)?;
+    let mut m = Model::default();
+    m.vertices.resize(3, Default::default());
+    m.indices = vec![0,1,2];
+    m.materials.push(crate::model::Material {
+        count: 3, texture: Some(paint.clone()), sphere: Some(extra.clone()), sphere_add: true,
+        neutral_toon: true, ..Default::default()
+    });
+    let mut gpu = Renderer::for_preview(LiveQuality::default())?;
+    gpu.upload(&[&m])?;
+    let initial = gpu.meshes[0].vertex_buffer.clone();
+    let settings = gpu.upload_settings();
+    assert_eq!(gpu.texture_counts, (1, 1));
+    let stale = gpu.reload_request(&[&m]).unwrap().reload()?;
+    solid(128).save(&paint)?;
+    solid(255).save(&extra)?;
+    let fresh = gpu.reload_request(&[&m]).unwrap().reload()?;
+    assert!(gpu.accept_toon(fresh));
+    assert!(!gpu.accept_toon(stale));
+    assert_eq!(gpu.texture_counts, (2, 0));
+    assert_eq!(initial, gpu.meshes[0].vertex_buffer);
+    let part = &gpu.meshes[0].parts[0];
+    assert!(part.paint.as_ref().unwrap().has_alpha);
+    assert_eq!((part.original[1][3], part.original[8][0]), (2., 1.));
+    assert!(gpu.upload_settings() == settings);
+    let current = gpu.textures.clone().unwrap();
+    std::fs::write(&paint, b"incomplete")?;
+    assert!(gpu.reload_request(&[&m]).unwrap().reload().is_err());
+    assert!(Arc::ptr_eq(&current, gpu.textures.as_ref().unwrap()));
+    std::fs::remove_file(paint)?;
+    std::fs::remove_file(extra)?;
+    std::fs::remove_dir(dir)?;
     Ok(())
 }
 
@@ -2544,13 +2621,19 @@ impl Renderer {
     }
 
     pub(crate) fn mipmap_request(&self, models: &[&Model]) -> Option<MipmapRequest> {
+        if self.live_mipmaps { return None; }
+        let mut task = self.reload_request(models)?;
+        task.uploader.settings.mipmaps = true;
+        Some(task)
+    }
+
+    pub(crate) fn reload_request(&self, models: &[&Model]) -> Option<MipmapRequest> {
         let base = self.textures.as_ref()?;
-        if self.live_mipmaps || self.live_filter.is_none() || models.len() != self.meshes.len()
+        if self.live_filter.is_none() || models.len() != self.meshes.len()
             || base.shared_toon != self.shared_toon || base.settings != self.upload_settings()
         {
             return None;
         }
-        let loaded = |path: &PathBuf| base.images.get(path).is_some_and(Option::is_some);
         let mut parts = Vec::new();
         for (mesh, (gpu, model)) in self.meshes.iter().zip(models).enumerate() {
             if gpu.vertices.len() != model.vertices.len() {
@@ -2558,25 +2641,22 @@ impl Renderer {
             }
             for (part, current) in gpu.parts.iter().enumerate() {
                 let mat = model.materials.get(current.slot)?;
-                let toon = mat.toon.as_ref().filter(|p| loaded(p)).cloned().or_else(|| {
-                    shared_path(base.shared_toon.as_deref(), mat.shared_toon).filter(loaded)
-                });
                 parts.push(PaintPart {
                     mesh,
                     part,
                     constants: current.constants.clone(),
                     source: mat.texture.clone(),
                     sphere: mat.sphere.clone(),
-                    use_ramp: mat.neutral_toon || toon.is_some(),
-                    toon,
+                    neutral_toon: mat.neutral_toon,
+                    toon: mat.toon.clone(),
+                    shared_toon: mat.shared_toon,
+                    sphere_mode: sphere_mode(mat, current.screen.is_some(), true),
                     monitor: current.screen.is_some(),
                 });
             }
         }
-        let mut uploader = self.uploader();
-        uploader.settings.mipmaps = true;
         Some(MipmapRequest {
-            uploader,
+            uploader: self.uploader(),
             base: base.clone(),
             screen: self.screen.as_ref().map(Screens::views),
             parts,
@@ -3029,6 +3109,7 @@ impl Renderer {
             part.sphere_view = binding.sphere_view;
             part.screen = binding.screen;
             part.original[8][0] = if binding.enabled { 1. } else { 0. };
+            if let Some(mode) = binding.sphere_mode { part.original[1][3] = mode; }
             // Reapply the latest morph and surface controls on the next draw.
             mesh.material_override = true;
         }
@@ -3403,13 +3484,7 @@ impl Uploader {
                         let path = shared_path(shared_toon.as_deref(), mat.shared_toon)?;
                         cached(&path, true)
                     });
-                let mode = match (monitor, sphere.is_some(), mat.sphere_add) {
-                    (true, _, _) => -1.0,
-                    (_, false, _) => 0.0,
-                    (_, true, _) if mat.sphere_mode == 3 => 3.0,
-                    (_, true, false) => 1.0,
-                    (_, true, true) => 2.0,
-                };
+                let mode = sphere_mode(mat, monitor, sphere.is_some());
                 let data = material_data(
                     mat,
                     mode,
