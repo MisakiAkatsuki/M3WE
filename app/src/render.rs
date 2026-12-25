@@ -727,27 +727,6 @@ fn screen_gate_tracks_the_same_world_points_as_the_main_dxr_view() {
 
 type MaterialData = [[f32; 4]; 12];
 
-// A PMD material can explicitly opt out of toon shading (0xff). A missing
-// named texture can also resolve to shared_toon = 255, so consult the source
-// slot. The existing white binding gives a neutral ramp in both GPU passes.
-fn use_toon_ramp(model: &Model, slot: usize, loaded: bool) -> bool {
-    loaded || model.pmd_layout.as_ref().and_then(|p| p.slots.get(slot)) == Some(&u8::MAX)
-}
-
-#[test]
-fn pmd_no_toon_is_distinct_from_a_missing_texture() {
-    let mut model = Model::default();
-    assert!(!use_toon_ramp(&model, 0, false));
-    model.pmd_layout = Some(crate::model::PmdLayout {
-        slots: vec![0, u8::MAX, 9],
-        ..Default::default()
-    });
-    assert!(!use_toon_ramp(&model, 0, false));
-    assert!(use_toon_ramp(&model, 1, false));
-    assert!(!use_toon_ramp(&model, 2, false));
-    assert!(use_toon_ramp(&model, 2, true));
-}
-
 fn material_data(
     mat: &crate::model::Material,
     mode: f32,
@@ -1377,11 +1356,8 @@ fn toon_rebind_keeps_existing_scene() -> Result<()> {
         2
     ];
     probe.materials[0].shared_toon = index;
-    probe.materials[1].shared_toon = u8::MAX;
-    probe.pmd_layout = Some(crate::model::PmdLayout {
-        slots: vec![index, u8::MAX],
-        ..Default::default()
-    });
+    probe.materials[1].neutral_toon = true;
+    let probe = probe.preview_copy();
     let mut models = scene.actors.iter().map(|a| &a.model).collect::<Vec<_>>();
     models.push(&probe);
     let mut gpu = Renderer::for_preview(LiveQuality::default())?;
@@ -2591,7 +2567,7 @@ impl Renderer {
                     constants: current.constants.clone(),
                     source: mat.texture.clone(),
                     sphere: mat.sphere.clone(),
-                    use_ramp: use_toon_ramp(model, current.slot, toon.is_some()),
+                    use_ramp: mat.neutral_toon || toon.is_some(),
                     toon,
                     monitor: current.screen.is_some(),
                 });
@@ -3439,7 +3415,9 @@ impl Uploader {
                     mode,
                     if accessory { 1. } else { 0. },
                     (first_actor + index + 1) as f32,
-                    if use_toon_ramp(model, slot, toon.is_some()) { 1. } else { 0. },
+                    // A neutral ramp samples the white binding. Only unresolved
+                    // textures use the renderer's fallback shading.
+                    if mat.neutral_toon || toon.is_some() { 1. } else { 0. },
                 );
                 let constants = self
                     .device
