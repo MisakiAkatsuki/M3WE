@@ -2,7 +2,7 @@ import {useEffect,useState} from 'react'
 import {getVersion} from '@tauri-apps/api/app'
 import {invoke} from '@tauri-apps/api/core'
 import {listen} from '@tauri-apps/api/event'
-import {Panel} from './Panel'
+import {Dialog} from './Panel'
 import {UpdateTransfer} from './update-transfer'
 import {atom,pane,t} from './store'
 import './updates.css'
@@ -118,7 +118,7 @@ export function UpdatePanel(){
     view.set({step:'idle'})
     close()
   }
-  return <Panel title={t('M3WE の更新','M3WE updates')} center width={446}>
+  return <Dialog title={t('M3WE の更新','M3WE updates')} width={446}>
     <div className="update-info">
       <strong>M3WE　{versionLabel(version)}</strong>
       <label><input type="checkbox" checked={prefs.automatic} onChange={e=>remember({automatic:e.target.checked})}/>{t('起動時に更新を確認','Check on startup')}</label>
@@ -147,5 +147,5 @@ export function UpdatePanel(){
         <button className="primary" onClick={()=>void apply(release)}>{t('再起動して更新','Restart and update')}</button></>}
       {!release&&!busy(step)&&<button onClick={()=>void check()}>{t('更新を確認','Check for updates')}</button>}
     </div>
-  </Panel>
+  </Dialog>
 }

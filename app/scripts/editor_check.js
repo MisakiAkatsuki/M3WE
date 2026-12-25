@@ -58,6 +58,19 @@ void (async()=>{
     await wait('render focus return',()=>!get('#render-panel')&&document.activeElement===get('.render-launch'))
     expect((await state()).tick.at===455,'Render tabs moved the playhead')
 
+    step='fixed help dialog'
+    const opener=document.activeElement
+    key(opener,'F1')
+    const help=await wait(step,()=>get('dialog:modal [role=tab][aria-selected=true]')?.closest('dialog'))
+    const rect=help.getBoundingClientRect()
+    expect(Math.abs(rect.left+rect.right-innerWidth)<2&&Math.abs(rect.top+rect.bottom-innerHeight)<2,'Help is not centered')
+    expect(help.contains(document.activeElement),'Help did not take focus')
+    opener.focus()
+    expect(help.contains(document.activeElement),'Focus left the modal dialog')
+    help.dispatchEvent(new Event('cancel',{cancelable:true}))
+    await wait('help focus return',()=>!help.isConnected&&document.activeElement===opener)
+    expect((await state()).tick.at===455,'Opening help moved the playhead')
+
     step='browse and open sequence'
     const [scene,sequence]=all('.scope-switch button')
     scene.focus()

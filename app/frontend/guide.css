@@ -11,6 +11,9 @@
 .guide-copy>p{padding:8px}
 .about-info{display:grid;grid-template-columns:auto minmax(0,1fr);gap:6px 18px;line-height:1.65}
 .about-info dd{overflow-wrap:anywhere;user-select:text}
+.tool-content:has(>.about-info){scrollbar-gutter:auto}
+.about-actions{display:flex;justify-content:flex-end;padding-top:4px}
+.about-actions button{min-width:76px}
 @media(max-width:480px){.guide-copy dl>div{grid-template-columns:1fr;gap:2px}}
 .menus{overflow-x:auto;scrollbar-width:none}
 @media(max-width:610px){.tool-panel .tool-content>.switch{flex-wrap:wrap}}

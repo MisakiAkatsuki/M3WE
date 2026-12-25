@@ -6,7 +6,7 @@ import type {MenuItem} from './widgets'
 import {t,send,doc,pane,panelLabel,atom,panelSides} from './store'
 import type {Workspace,Args} from './store'
 
-import {Panel as WindowPanel} from './Panel'
+import {Dialog} from './Panel'
 import {arrange,edgeAt,geometry,resize,treeOf} from './arrange'
 import type {Box,Cut,Tree} from './arrange'
 
@@ -84,7 +84,7 @@ export function LayoutList({s}:{s:Workspace}){
     if(ok)close()
     else block(false)
   }
-  return <WindowPanel title={t('レイアウトの管理','Manage layouts')} width={410}>
+  return <Dialog title={t('レイアウトの管理','Manage layouts')} width={410}>
     <div className="strip">
       <strong>{t('保存した配置','Saved layouts')}</strong><span className="faint">{rows.length} / 20</span>
       <span className="spring"/>
@@ -118,7 +118,7 @@ export function LayoutList({s}:{s:Workspace}){
           {dirty?t('保存して適用','Save and apply'):t('適用','Apply')}</button>
       </div>
     </section>
-  </WindowPanel>
+  </Dialog>
 }
 
 export function LayoutMenu({s}:{s:Workspace}){

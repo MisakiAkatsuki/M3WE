@@ -1,7 +1,7 @@
 import {useEffect,useState} from 'react'
 import {invoke} from '@tauri-apps/api/core'
 import {Btn} from './widgets'
-import {Panel} from './Panel'
+import {Dialog} from './Panel'
 import {pane,send,t} from './store'
 import type {Workspace} from './store'
 
@@ -51,7 +51,7 @@ export function AccessPanel({s}:{s:Workspace}){
     }
     wait(false)
   }
-  return <Panel title={t('AI連携（MCP）','AI connection (MCP)')} width={382}>
+  return <Dialog title={t('AI連携（MCP）','AI connection (MCP)')} width={382}>
     <div className="strip">
       <b>{accessName(s.access)}</b><span className="spring"/>
       {s.access!=='off'&&<button disabled={busy} onClick={()=>change('off')}>{t('接続を停止','Stop access')}</button>}
@@ -74,5 +74,5 @@ export function AccessPanel({s}:{s:Workspace}){
         </Btn>
       </div>
     </section>
-  </Panel>
+  </Dialog>
 }

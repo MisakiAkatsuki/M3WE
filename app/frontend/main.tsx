@@ -4,6 +4,8 @@ import {PoseShelf} from './PoseShelf'
 import {initOutput,monitorItems} from './Projector'
 import {VmdExport} from './VmdExport'
 import {createRoot} from 'react-dom/client'
+import {createPortal} from 'react-dom'
+import {toolDialog} from './Panel'
 import {usePlatformMenu} from './platformMenu'
 import {Guide} from './Guide'
 import {UpdatePanel,UpdateStatus,openUpdates} from './Updates'
@@ -52,15 +54,16 @@ import './desk.css'
 import './dock.css'
 
 function Notice(){
-  const msg=alertMsg.use()
+  const msg=alertMsg.use(),dialog=toolDialog.use()
   useEffect(()=>{
     if(!msg||!msg.startsWith('PMM 0001'))return
     const id=setTimeout(()=>{if(alertMsg.get()===msg)alertMsg.set('')},3600)
     return ()=>clearTimeout(id)
   },[msg])
   if(!msg)return null
-  return <aside className="notice" role="alert"><div>{msg}</div>
+  const notice=<aside className="notice" role="alert"><div>{msg}</div>
     <Btn icon="close" tip={t('閉じる','Dismiss')} onClick={()=>alertMsg.set('')}/></aside>
+  return dialog?createPortal(notice,dialog):notice
 }
 function statusMenus(s:Workspace,change:(m:Mode)=>void,timelineLarge:boolean,mode:Mode):[string,MenuItem[]][]{
   const assembling=s.project.active===0
@@ -401,7 +404,8 @@ function Editor({s}:{s:Workspace}){
   const tool=pane.use()
   useAccess(s.access,!!tool||find)
   const guide=tool?.startsWith('help-')?<Guide page={tool.slice(5)} s={s} binds={binds}/>:null
-  const fallback=usePlatformMenu(menus,s.english,find||!!s.decision||!!s.recovery||!!s.modelAdd||!!s.replacement||!!s.pmd,()=>search(false))
+  const dialog=toolDialog.use()
+  const fallback=usePlatformMenu(menus,s.english,find||!!dialog||!!s.decision||!!s.recovery||!!s.modelAdd||!!s.replacement||!!s.pmd,()=>search(false))
   useEffect(()=>{
     function key(e:KeyboardEvent){
       if(composing(e)||e.defaultPrevented||find||editingText(e.target)||document.querySelector('.popup,[role=dialog]'))return
