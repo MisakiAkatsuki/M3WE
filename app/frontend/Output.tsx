@@ -1,14 +1,12 @@
-import {useEffect,useLayoutEffect,useRef,useState,useSyncExternalStore} from 'react'
+import {useEffect,useLayoutEffect,useRef,useState} from 'react'
 import {invoke} from '@tauri-apps/api/core'
-import {t,send,pane,delivery,renderImage,clamp,playhead,panelSides} from './store'
-import {EdgeGrip} from './Dock'
+import {t,send,pane,delivery,renderImage,clamp,playhead} from './store'
 import type {Workspace,Matte,ShadowOutput,RenderMap,OutputSummary} from './store'
 import {Btn,Icon,NumberBox,Menu,Switch} from './widgets'
 import {RenderRange,type Scope} from './RenderRange'
-import {PanelTabs} from './Panel'
+import {Dialog} from './Panel'
 import {LookSwitch} from './Quality'
 import {editProject} from './Sequence'
-import {composing,editingText} from './typing'
 import './output.css'
 
 type Mode='still'|'sequence'|'movie'|'ae'
@@ -86,9 +84,9 @@ export function Output({s,tool}:{s:Workspace,tool:string}){
   const scopeName=sequence?s.project.name:s.project.scenes.find(a=>a.id===s.project.active)?.name
   const o=s.output
   const project=s.tabs.find(tab=>tab.id===s.tab)?.name??'M3WE'
-  const still=mode==='still',movie=mode==='movie',ae=mode==='ae',busy=!!o.active
+  const still=mode==='still',movie=mode==='movie',ae=mode==='ae',busy=!!o.active&&!o.active.preview
   const [values,set]=useState(()=>({
-    width:o.width,height:o.height,fps:o.fps,scale:o.scale,mattes:o.mattes,shadowMattes:o.shadowMattes,maps:o.maps,
+    look:s.drawing.look as string,width:o.width,height:o.height,fps:o.fps,scale:o.scale,mattes:o.mattes,shadowMattes:o.shadowMattes,maps:o.maps,
     mipmaps:o.mipmaps,simulate:o.simulate,bitrate:o.bitrate,aviLimit:o.aviLimit,aeScene:o.aeScene,composite:true,
     audio:!!s.audio.name,background:s.backdrop.active,transparent:o.transparent,videoAlpha:true,aeAudio:false,aeAlpha:true,aeBackground:false,
     video:movies.includes(o.format)?o.format:'mp4',image:formats.includes(o.format)?o.format:'png'
@@ -102,21 +100,8 @@ export function Output({s,tool}:{s:Workspace,tool:string}){
   const [submitted,submit]=useState(false)
   const [previous,dismiss]=useState(o.result?.id)
   const done=o.result&&o.result.id!==previous?o.result:null
-  const panel=useRef<HTMLElement>(null)
   const scroll=useRef<HTMLDivElement>(null)
   const returnToMaps=useRef(false)
-  useLayoutEffect(()=>{
-    const root=panel.current!
-    const opener=document.activeElement
-    const selected=root.querySelector<HTMLElement>('[role=tab][aria-selected=true]')
-    ;(selected??root).focus({preventScroll:true})
-    return ()=>{
-      if(pane.get()!==null||(!root.contains(document.activeElement)&&document.activeElement!==document.body))return
-      if(opener instanceof HTMLElement&&opener!==document.body&&opener.isConnected)opener.focus({preventScroll:true})
-      if(root.contains(document.activeElement)||document.activeElement===document.body)
-        document.querySelector<HTMLElement>('.render-launch')?.focus({preventScroll:true})
-    }
-  },[])
   useLayoutEffect(()=>{
     const body=scroll.current
     if(!body)return
@@ -133,19 +118,18 @@ export function Output({s,tool}:{s:Workspace,tool:string}){
   const [transfer,transferSet]=useState(defaultTransfer)
   const aeSet=(changes:Partial<typeof transfer>)=>transferSet({...transfer,...changes})
   const picked=typeof s.target==='object'&&'Bone' in s.target?s.target.Bone:null
-  const [key,remember]=useState('')
   const [matte,select]=useState<number|ShadowTarget|{map:RenderMap}|null>(null)
   const [index,at]=useState<number|null>(null)
   const [split,slide]=useState(50)
   const rendered=renderImage.use()
   const jsx=ae&&transfer.scriptOnly
-  const cursor=useSyncExternalStore(playhead.listen,()=>still&&frame===null?Math.floor(playhead.get()):0)
+  const [cursor]=useState(()=>Math.floor(playhead.get()))
   const source=scope==='scene'?{start:0,end:s.end}:scope==='custom'&&custom?custom:{start:s.range[0],end:s.range[1]}
   const start=clamp(still?frame??cursor:source.start,0,s.end)
   const end=still?start:clamp(source.end,start,s.end)
   const format=movie?values.video:ae?'png':values.image
   const {width,height,scale,fps,mattes,shadowMattes:sh,maps}=values
-  const settings={...values,mode,format,start,end,
+  const settings={...values,mode,format,start,end,look:sequence?undefined:values.look,
     audio:(movie?values.audio:ae&&values.aeAudio)&&!!s.audio.name,
     transparent:ae?values.aeAlpha:format==='prores4444'?values.videoAlpha:values.transparent,
     background:(ae?values.aeBackground:values.background)&&s.backdrop.active&&!(format==='prores4444'&&values.videoAlpha)}
@@ -162,9 +146,8 @@ export function Output({s,tool}:{s:Workspace,tool:string}){
     update({maps:{...maps,passes:on?[...maps.passes,pass]:maps.passes.filter(m=>m!==pass)}})
   }
   const count=still?1:Math.ceil((end-start+1)*fps/30)
-  const where=clamp(index??Math.round((s.tick.at-start)*fps/30),0,Math.max(0,count-1))
-  const hash=JSON.stringify([settings,ae&&transfer,where,matte,s.revision])
-  const proof=(s.tab===rendered?.tab&&key===hash&&o.hasPreview)?rendered:null
+  const where=clamp(index??Math.round((cursor-start)*fps/30),0,Math.max(0,count-1))
+  const hash=JSON.stringify([settings,ae&&transfer,where,matte,s.revision,s.project.active])
   function modeSet(m:string){
     at(null);setFrame(null);detail(false)
     if(done)dismiss(done.id)
@@ -183,7 +166,7 @@ export function Output({s,tool}:{s:Workspace,tool:string}){
   function resetOutput(){
     select(null);at(null);setScope('playback');setFrame(null);setCustom(null);transferSet(defaultTransfer)
     rename(null);customize(false)
-    update({width:s.size[0],height:s.size[1],fps:30,scale:1,video:'mp4',image:'png',
+    update({look:s.drawing.look,width:s.size[0],height:s.size[1],fps:30,scale:1,video:'mp4',image:'png',
       audio:!!s.audio.name,aeAudio:false,aeAlpha:true,aeBackground:false,composite:true,
       mipmaps:false,simulate:false,bitrate:0,aviLimit:0,aeScene:true,transparent:false,videoAlpha:true,
       background:s.backdrop.active,mattes:[],maps:{passes:[],near:0,far:100},shadowMattes:{ground:false,splitGround:false,caster:null,models:'none',clean:false,stages:[]}})
@@ -236,14 +219,38 @@ export function Output({s,tool}:{s:Workspace,tool:string}){
   const ext=jsx?'jsx':nameFor(format)
   const reason=invalid||(s.flags.pending?t('未登録の編集を登録するか、取り消してください','Record or discard pending edits first.'):
     !o.directory?t('保存先を選択してください','Choose a destination folder.'):target?.error)
-  async function execute(preview:boolean){
-    if(submitted||busy||(!preview&&(reason||!target)))return
-    if(preview){renderImage.set(null);remember(hash)}
+  const [request,requested]=useState<{key:string,exact:boolean}>()
+  const sampling=!!o.active?.preview
+  const previewBlocked=invalid||(s.flags.pending?t('未登録の編集を登録するか、取り消してください','Record or discard pending edits first.'):'')
+  // Sample a single frame. Nothing in this path chooses a filename, writes
+  // a file or applies project settings. Keep the full job for exact comparisons.
+  const proxyRatio=Math.min(1,960/Math.max(width,height))
+  const useProxy=proxyRatio<1&&Math.min(width,height)*proxyRatio>=64
+  const previewJob=useProxy?{...job,width:Math.round(width*proxyRatio/2)*2,height:Math.round(height*proxyRatio/2)*2,scale:1}:job
+  async function execute(preview:boolean,exact=true){
+    if(submitted||o.active||done||(preview?previewBlocked||jsx:reason||!target))return
+    if(preview){
+      renderImage.set(null)
+      requested({key:hash,exact:exact||!useProxy})
+    }
     const shadow=preview&&!sampleMap&&typeof matte!=='number'?matte:null
     submit(true)
-    await send('render',{settings:{...job,shadow,map:preview?sampleMap:null},index:where,preview,
+    const render=preview&&!exact?previewJob:job
+    await send('render',{settings:{...render,shadow,map:preview?sampleMap:null},index:where,preview,
       target:typeof matte==='number'?matte:null},s.tab)
     submit(false)
+  }
+  const proof=rendered?.tab===s.tab&&request?.key===hash&&o.hasPreview?rendered:null
+  const changed=request?.key!==hash
+  useEffect(()=>{
+    if(!changed||previewBlocked||jsx||done||o.active||submitted)return
+    const timer=setTimeout(()=>void execute(true,false),280)
+    return ()=>clearTimeout(timer)
+  },[changed,hash,previewBlocked,jsx,done?.id,o.active?.id,submitted])
+  const loading=sampling||submitted||changed
+  function dismissDialog(){
+    if(sampling&&request)void send('cancelRender')
+    close()
   }
   const matteName=(mode:string)=>mode==='visible'?t('見える部分','Visible'):mode==='isolated'?t('単体','Isolated'):t('なし','None')
   const labels:[Mode,string][]=[['movie',t('動画','Movie')],['sequence',t('画像連番','Image sequence')],['still',t('静止画','Still')]]
@@ -256,24 +263,96 @@ export function Output({s,tool}:{s:Workspace,tool:string}){
   const action=jsx?t('書き出し開始','Export'):t('レンダリング開始','Start render')
   const meta=[jsx?'JSX':ae?t('JSX＋PNG連番','JSX + PNGs'):labelFor(format),width+' × '+height,
     !still&&fps+' fps',still?start+' F':start+' – '+end+' F'].filter(Boolean).join('　 /　')
-  const {renderLeft}=panelSides.use()
-  return <aside id="render-panel" ref={panel} tabIndex={-1} className="render-panel" aria-label={heading} data-left={renderLeft}
-    onKeyDown={e=>{
-      if(details&&e.key==='Escape'&&!busy&&!done&&!e.defaultPrevented&&!composing(e)&&!editingText(e.target)&&!document.querySelector('.popup,[role=dialog]')){
-        e.preventDefault();e.stopPropagation();backToSettings()
-      }
-    }}>
-    <div className="workflow-title"><EdgeGrip panel="render"/><Icon name="movie"/><strong>{heading}</strong>
-      <span className="text" title={project}>{project}</span><span className="spring"/>
-      <Btn tip={t('閉じる　Esc','Close  Esc')} icon="close" onClick={close}/></div>
+  const showSettings=!busy&&!done
+  const preview=<section className="render-proof" aria-label={t('プレビュー','Preview')}>
+    {jsx?<div className="transfer-summary">
+      <h3>{t('書き出すデータ','Export summary')}</h3>
+      <strong className="text">{scopeName}</strong>
+      <span>{width} × {height}　/　{fps} fps　/　{start} – {end} F</span>
+      <ul>
+        {transfer.camera&&<li>{t('出力カメラ','Output camera')}</li>}
+        {transfer.lights&&<li>{t('ライト','Lights')}　{s.rig.lights.length}</li>}
+        {transfer.models&&candidates.filter(a=>a.bones).map(a=><li key={a.index}>{t('モデルのヌル','Model null')}　{actorLabel(a.index)}</li>)}
+        {transfer.selected&&<li>{t('ボーンのヌル','Bone null')}　{transfer.selected[1]}</li>}
+      </ul>
+      <p className="faint">{t('JSXのみを選ぶと、映像ファイルは作成されません。','JSX only exports data without rendering any images.')}</p>
+    </div>:<>
+      <div className="strip render-sample">
+        <strong>{t('プレビュー','Preview')}</strong>
+        <Menu tip={t('プレビューの対象','Preview target')} items={[{label:layerName(null),checked:matte===null,run:()=>select(null)},
+            ...maps.passes.map(map=>({label:mapNames[map],checked:sampleMap===map,run:()=>select({map})})),
+            ...shadowTargets.map(v=>({label:layerName(v),checked:JSON.stringify(matte)===JSON.stringify(v),run:()=>select(v)})),
+            ...mattes.slice().sort(([a],[b])=>a-b).map(([i])=>({label:actorLabel(i),checked:matte===i,run:()=>select(i)}))]} className="matte-target">
+            <span className="text">{layerName(matte)}</span></Menu>
+        <span className="spring"/>
+        <Btn tip={t('出力と同じ画質で1枚レンダリング','Render one frame at output quality')}
+          disabled={!!previewBlocked||sampling||submitted} onClick={()=>execute(true)}>
+          {t('出力画質で確認','Full quality')}
+        </Btn>
+      </div>
+      <div className="proof-frame" aria-busy={!previewBlocked&&loading}>
+        {proof?<div className="proof-area" style={{aspectRatio:width+'/'+height,width:'min(100cqw, '+100*width/Math.max(1,height)+'cqh)'}}
+          onPointerDown={e=>{
+            if(!proof.reference)return
+            e.currentTarget.setPointerCapture(e.pointerId)
+            slide(clamp(100*(e.clientX-e.currentTarget.getBoundingClientRect().left)/e.currentTarget.clientWidth,0,100))
+          }}
+          onPointerMove={e=>{
+            if(proof.reference&&e.buttons===1)slide(clamp(100*(e.clientX-e.currentTarget.getBoundingClientRect().left)/e.currentTarget.clientWidth,0,100))
+          }}>
+          <img alt={t('出力前の画像','Output sample')} src={proof.img}/>
+          {proof.reference&&<><img alt={t('比較用の画像','Comparison')} src={proof.reference} style={{clipPath:'inset(0 '+(100-split)+'% 0 0)'}}/>
+            <span className="proof-divider" style={{left:split+'%'}}/></>}
+        </div>:<span role="status">{previewBlocked||
+          (loading?t('プレビューを準備中…','Preparing preview…'):t('プレビューを作成できませんでした。','Preview unavailable.'))}</span>}
+      </div>
+      {sampleMap==='position'&&<p className="faint">{t('表示用に各軸の −20 ～ 20 を色に変換しています。','Preview maps −20 to 20 on each axis to color.')}</p>}
+        {sampleMap==='uv'&&<p className="faint">{t('プレビューではUVを0～1で繰り返して表示します。','UV preview repeats over 0–1.')}</p>}
+      {!still&&<div className="strip proof-time">
+        <Btn icon="left" disabled={where===0} tip={t('前のコマ','Previous frame')} onClick={()=>at(where-1)}/>
+        <Btn icon="right" disabled={where>=count-1} tip={t('次のコマ','Next frame')} onClick={()=>at(where+1)}/>
+        <input type="range" min={1} max={Math.max(1,count)} value={where+1} onChange={e=>at(+e.target.value-1)}
+          aria-label={t('プレビューのコマ','Preview frame')}/>
+        <NumberBox label={t('出力画像の番号','Sample index')} min={1} max={Math.max(1,count)} v={where+1} onSet={n=>at(n-1)}/>
+        <span>/ {Math.max(0,count)}</span>
+      </div>}
+      <div className="strip proof-caption">
+        <span>{+(proof?.frame??(start+where*30/fps)).toFixed(2)} F</span>
+        {proof&&<span className="faint">{request?.exact?t('出力画質','Full quality'):t('縮小表示','Reduced quality')}</span>}
+        {proof?.delta!==undefined&&<span>{t('平均差','Mean difference')} {proof.delta.toFixed(2)}</span>}
+        <span className="spring"/>
+        {sampling?<Btn tip={t('プレビューの作成を中止','Stop preview')} onClick={()=>send('cancelRender')}>{t('中止','Stop')}</Btn>:
+          <Btn disabled={!proof||!request?.exact} tip={t('出力画質の画像と同じサイズの画像で比較','Compare another image of the same size at full quality')}
+            onClick={()=>send('compareRender')}>{t('比較…','Compare…')}</Btn>}
+      </div>
+    </>}
+  </section>
+  const actions=<div className="render-actions">
+      {!busy&&!done&&!details&&<div className={reason?'render-issue':'render-meta'} role="status" title={meta}>{reason||meta}</div>}
+      <div className="render-buttons">
+        {done?<><Btn icon="left" tip={t('設定に戻る','Back to settings')} onClick={()=>{detail(false);dismiss(done.id)}}>{t('設定に戻る','Back to settings')}</Btn>
+          <span className="spring"/>
+          <Btn className="workflow-primary" tip={t('編集に戻る　Esc','Back to editor  Esc')} onClick={dismissDialog}>{t('編集に戻る','Back to editor')}</Btn></>:
+        <><Btn tip={busy?t('閉じる　Esc','Close  Esc'):t('キャンセル　Esc','Cancel  Esc')} onClick={dismissDialog}>{busy?t('閉じる','Close'):t('キャンセル','Cancel')}</Btn>
+          <span className="spring"/>
+          {busy?<span>{t('閉じても処理は続きます','Processing continues in the background.')}</span>:
+            details?<Btn icon="left" className="workflow-primary" tip={t('設定に戻る　Esc','Back to settings  Esc')}
+              onClick={backToSettings}>{t('設定に戻る','Back to settings')}</Btn>:
+              <Btn className="workflow-primary" icon={jsx?'export':'play'} solid={!jsx} disabled={!!reason||!target||submitted||sampling}
+                tip={reason||action} onClick={()=>execute(false)}>{action}</Btn>}
+        </>}
+      </div>
+    </div>
+  return <Dialog id="render-panel" title={heading} className="render-panel" width={showSettings?1016:480}
+    tabs={showSettings?{className:'render-modes',prefix:'render',options:labels,value:mode,change:modeSet}:undefined}
+    preview={showSettings?preview:undefined} footer={actions} returnFocus=".render-launch" close={dismissDialog}
+    escape={()=>details&&showSettings?backToSettings():dismissDialog()}>
     {busy?<div className="render-body render-progress"><RenderStatus s={s} full/></div>:
     done?<div className="render-body render-finished" role="status">
       <h3><Icon name="check" size={19}/>{done.settings.format==='JSX'?t('書き出し完了','Export complete'):t('レンダリング完了','Render complete')}</h3>
       <strong>{done.name}　/　{labels.find(([k])=>k===done.mode)?.[1]}</strong>
       <RenderSummary info={done.settings} mode={done.mode} count={done.total}/>
-    </div>:<>
-      <PanelTabs className="render-modes" prefix="render" label={t('出力の種類','Output type')} options={labels} value={mode} change={modeSet}/>
-      <div className="render-body" id="render-options" role="tabpanel" aria-labelledby={'render-'+mode} ref={scroll}>
+    </div>:<div className="render-body" ref={scroll}>
       {!details?<><section className="render-group">
         <h3>{t('出力設定','Output settings')}</h3>
         <div className="render-row"><span>{t('出力対象','Source')}</span>
@@ -337,7 +416,7 @@ export function Output({s,tool}:{s:Workspace,tool:string}){
       {!jsx&&<>
         <section className="render-group render-image-options">
           <h3>{movie||ae?t('映像と音声','Video and audio'):t('画像','Image')}</h3>
-          {!sequence&&<LookSwitch s={s}/>}
+          {!sequence&&<LookSwitch s={s} value={values.look} onChange={look=>update({look})}/>}
           <div className="render-row"><span>{t('輪郭補正','Supersampling')}</span>
             <Switch options={['1','2','4'].map(n=>[n,n+'×'])} value={String(scale)} change={n=>update({scale:+n})}/>
           </div>
@@ -439,47 +518,6 @@ export function Output({s,tool}:{s:Workspace,tool:string}){
           <Btn tip={t('マットとマップの設定を作品に保存','Keep matte and map settings in this scene')}
             onClick={()=>send('mattes',{items:mattes,shadows:sh,maps})}>{t('出力設定を適用','Apply pass settings')}</Btn></div>}
       </section>}
-      <section className="render-proof">
-        {!jsx&&<><div className="strip">
-          <Menu tip={t('プレビューの対象','Preview target')} items={[{label:layerName(null),checked:matte===null,run:()=>select(null)},
-            ...maps.passes.map(map=>({label:mapNames[map],checked:sampleMap===map,run:()=>select({map})})),
-            ...shadowTargets.map(v=>({label:layerName(v),checked:JSON.stringify(matte)===JSON.stringify(v),run:()=>select(v)})),
-            ...mattes.slice().sort(([a],[b])=>a-b).map(([i])=>({label:actorLabel(i),checked:matte===i,run:()=>select(i)}))]} className="matte-target">
-            <span className="text">{layerName(matte)}</span></Menu>
-          {!still&&<><NumberBox label={t('出力画像の番号','Sample index')} min={1} max={Math.max(1,count)} v={where+1} onSet={n=>at(n-1)}/> / {Math.max(0,count)}</>}
-          <span className="spring"/>
-          <Btn tip={t('書き出し設定で1枚確認','Render a sample')} disabled={!!invalid||submitted||!!s.flags.pending} onClick={()=>execute(true)}>{t('プレビュー','Preview')}</Btn>
-        </div>
-        {sampleMap==='position'&&<p className="faint">{t('表示用に各軸の −20 ～ 20 を色に変換しています。','Preview maps −20 to 20 on each axis to color.')}</p>}
-        {sampleMap==='uv'&&<p className="faint">{t('プレビューではUVを0～1で繰り返して表示します。','UV preview repeats over 0–1.')}</p>}
-        {proof&&<>
-          <div className="proof-area" onPointerMove={e=>{if(proof.reference&&e.buttons===1)slide(100*(e.clientX-e.currentTarget.getBoundingClientRect().left)/e.currentTarget.clientWidth)}}>
-            <img onLoad={e=>e.currentTarget.closest('.render-proof')?.scrollIntoView({block:'nearest'})} alt={t('出力前の画像','Output sample')} src={proof.img}/>
-            {proof.reference&&<img alt={t('比較用の画像','Comparison')} src={proof.reference} style={{clipPath:'inset(0 '+(100-split)+'% 0 0)'}}/>}
-          </div>
-          <div className="strip"><span>{proof.frame.toFixed(2)} F</span>
-            {proof.delta!==undefined&&<span>{t('平均差','Mean difference')} {proof.delta.toFixed(2)}</span>}
-            <span className="spring"/><Btn tip={t('同じサイズの画像と比較','Compare with another image')} onClick={()=>send('compareRender')}>{t('比較…','Compare…')}</Btn></div>
-        </>}
-        </>}
-      </section>
-      </div>
-    </>}
-    <div className="render-actions">
-      {!busy&&!done&&!details&&<div className={reason?'render-issue':'render-meta'} role="status" title={meta}>{reason||meta}</div>}
-      <div className="render-buttons">
-        {done?<><Btn icon="left" tip={t('設定に戻る','Back to settings')} onClick={()=>{detail(false);dismiss(done.id)}}>{t('設定に戻る','Back to settings')}</Btn>
-          <span className="spring"/>
-          <Btn className="workflow-primary" tip={t('編集に戻る　Esc','Back to editor  Esc')} onClick={close}>{t('編集に戻る','Back to editor')}</Btn></>:
-        <><Btn tip={t('閉じる　Esc','Close  Esc')} onClick={close}>{t('閉じる','Close')}</Btn>
-          <span className="spring"/>
-          {busy?<span>{t('閉じても処理は続きます','Processing continues in the background.')}</span>:
-            details?<Btn icon="left" className="workflow-primary" tip={t('設定に戻る　Esc','Back to settings  Esc')}
-              onClick={backToSettings}>{t('設定に戻る','Back to settings')}</Btn>:
-              <Btn className="workflow-primary" icon={jsx?'export':'play'} solid={!jsx} disabled={!!reason||!target||submitted}
-                tip={reason||action} onClick={()=>execute(false)}>{action}</Btn>}
-        </>}
-      </div>
-    </div>
-  </aside>
+    </div>}
+  </Dialog>
 }

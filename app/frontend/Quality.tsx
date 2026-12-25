@@ -14,9 +14,9 @@ export const looks=()=>[
   {look:'mmd',label:t('MMD標準','MMD standard'),hint:t('モデルのトゥーンと輪郭線を生かします','Retain the model’s toon colors and outlines')},
   {look:'soft',label:t('ソフト','Soft'),hint:t('影の境目をぼかし、輪郭を淡くします','Soften shadow transitions and outlines')},
   {look:'realistic',label:t('リアル','Realistic'),hint:t('光の方向と面の向きに合わせて立体感を出します','Emphasize depth with directional shading and highlights')}]
-export function LookSwitch({s,stacked=false}:{s:Workspace,stacked?:boolean}){
+export function LookSwitch({s,stacked=false,value=s.drawing.look,onChange}:{s:Workspace,stacked?:boolean,value?:string,onChange?:(look:string)=>void}){
   const label=t('描画スタイル','Style')
-  const choices=<Switch options={looks().map(({look,label})=>[look,label])} value={s.drawing.look} change={look=>send('look',{look})}/>
+  const choices=<Switch options={looks().map(({look,label})=>[look,label])} value={value} change={onChange??(look=>send('look',{look}))}/>
   return stacked?<><b className="section-title">{t('描画スタイル','Rendering style')}</b>{choices}</>:
     <div className="strip"><span>{label}</span><span className="spring"/>{choices}</div>
 }

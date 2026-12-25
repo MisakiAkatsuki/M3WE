@@ -19,18 +19,8 @@
 .mattes>div:not(.matte-bulk)>.strip{flex-wrap:nowrap;min-height:27px}
 .mattes>div:not(.matte-bulk)>.strip .text{flex:1}
 .render-panel .matte-target{min-width:0;flex:0 1 auto;max-width:52%}
-:root{--render-width:clamp(390px,30vw,508px)}
-main.render-open :is(.desk-grid,.comp){margin-right:calc(var(--render-width) + 8px)}
-main.render-open .comp{grid-template-columns:minmax(0,1fr) 0 0}
-main.render-open .comp[data-left=true]{grid-template-columns:0 0 minmax(0,1fr)}
-main.render-open .comp :is(.comp-resize.width,.comp-inspector){visibility:hidden}
 .tabs button.render-launch{padding-inline:10px;gap:6px;color:var(--chosen-text);background:var(--chosen);font-weight:600}
-.tabs button.render-launch:hover:enabled,.render-open .tabs .render-launch{background:color-mix(in srgb,var(--chosen) 82%,var(--accent))}
-.render-panel{position:fixed;right:4px;top:36px;bottom:26px;width:var(--render-width);z-index:40;display:flex;flex-direction:column;background:var(--panel);color:var(--text);overflow:hidden;border:1px solid var(--line);border-radius:var(--surface-radius);box-shadow:0 3px 12px #0002;--label:100px;font-size:13px}
-main.fallback~.render-panel{top:66px}
-.render-panel .workflow-title{border-bottom:0;flex-shrink:0;padding-inline-start:0;gap:4px;height:32px}
-.render-panel .workflow-title strong{font-size:12px;margin-right:4px}
-.render-panel[data-left=true]{right:auto;left:4px}
+.tabs button.render-launch:hover:enabled,.tabs .render-launch[aria-expanded=true]{background:color-mix(in srgb,var(--chosen) 82%,var(--accent))}
 .render-row .render-scope{width:100%;min-width:0}
 .render-scope>.text{min-width:0;flex:1;text-align:start}
 .render-body{flex:1;min-height:0;padding:0 18px 14px;overflow:auto;overscroll-behavior:contain;overflow-anchor:none}
@@ -91,13 +81,6 @@ main.fallback~.render-panel{top:66px}
 .render-passes{display:grid;grid-template-columns:minmax(0,1fr);gap:12px;padding-top:12px}
 .render-passes>.strip>span{font-size:12px;color:var(--soft)}
 .render-body .mattes{font-size:12px}
-.render-proof{display:grid;grid-template-columns:minmax(0,1fr);gap:5px}
-.render-proof:has(>div){margin-top:8px;padding-top:12px;border-top:1px solid var(--line)}
-.render-proof .strip{font-size:12px}
-.render-proof .strip>button:last-child{color:var(--text)}
-.render-proof .number{width:62px}
-.render-body .proof-area{margin:8px 0}
-.render-actions{flex:none;padding:12px 16px;border-top:1px solid var(--line);display:grid;gap:10px;background:var(--base)}
 .render-meta,.render-issue{color:var(--soft);font-size:12px;line-height:18px;word-break:break-word}
 .render-issue{color:var(--hot)}
 .render-buttons button{height:29px;min-width:82px;padding-inline:16px;color:var(--text);font-size:13px}
@@ -110,18 +93,8 @@ main.fallback~.render-panel{top:66px}
 .render-summary>div{display:grid;grid-template-columns:var(--label) minmax(0,1fr);align-items:baseline;gap:8px;border-top:1px solid var(--line);padding:10px 0}
 .render-summary dt{color:var(--soft)}
 .render-summary dd{user-select:text;overflow-wrap:anywhere}
-@media(min-width:1101px){
-  /* WebView is transparent over the native viewport. Fill just the panel
-     gutter so the scene behind it cannot show through in either theme. */
-  main.render-open::after{content:"";position:fixed;top:32px;right:0;bottom:22px;width:calc(var(--render-width) + 8px);background:var(--desk);pointer-events:none}
-  main.render-open.fallback::after{top:62px}
-  main.render-open~.notice{right:calc(var(--render-width) + 16px)}
-  main.render-open[data-render-left=true] :is(.desk-grid,.comp){margin-right:0;margin-left:calc(var(--render-width) + 8px)}
-  main.render-open[data-render-left=true]::after{left:0;right:auto}
-  main.render-open[data-render-left=true]~.notice{right:12px}
-}
 @media(max-width:1480px){
-  .render-panel{font-size:12px;--label:84px}
+  dialog.tool-panel.render-panel{font-size:12px}
   .render-body{padding-inline:12px}
   .render-modes{padding-inline:8px;gap:2px}
   .render-modes button{padding-inline:4px}
@@ -131,7 +104,61 @@ main.fallback~.render-panel{top:66px}
   .render-row .switch button,.render-image-options .switch button{padding-inline:2px;font-size:11px}
   .render-body .mattes .strip{flex-wrap:wrap}
 }
-@media(max-width:1100px){
-  main.render-open :is(.desk-grid,.comp){margin-right:0}
-  .render-panel{max-width:calc(100vw - 8px);box-shadow:0 6px 32px #0005}
+/* The modal keeps the editing layout intact. The sample comes from the
+   output worker, so the modal itself stays opaque over the live view. */
+dialog.tool-panel.render-panel{--label:98px;background:var(--panel);box-shadow:0 10px 40px #0004}
+dialog.tool-panel.render-panel::backdrop{background:#060c145c}
+.render-panel .tool-layout{
+  grid-template-columns:minmax(0,1fr) clamp(414px,45%,464px);
+  height:min(562px,calc(100dvh - 154px))
+}
+.render-panel .tool-layout>.tool-content{padding:0;overflow:hidden;scrollbar-gutter:auto}
+.render-panel .tool-layout .render-body{flex:1 1 auto;min-width:0}
+.render-panel .tool-content:has(.render-progress,.render-finished){padding:0}
+.render-panel .tool-content :is(.render-progress,.render-finished){flex:0 1 auto;padding:18px}
+.render-panel .render-body section{border-top:0}
+.render-panel .render-body .render-group{display:grid;gap:9px;padding:14px 0}
+.render-panel .render-body .render-passes{display:grid;gap:12px;padding-top:14px}
+.render-panel .render-body .render-name{display:flex}
+.render-panel .render-body .render-checks label{display:inline-flex}
+.render-panel .render-proof{
+  display:flex;min-width:0;min-height:0;padding:14px;gap:10px;
+  border:0;background:var(--panel);overflow:auto
+}
+.render-proof>.strip{min-height:26px;flex:none;display:flex;align-items:center;gap:6px;flex-wrap:wrap;padding:0;background:transparent}
+.render-panel .render-proof .matte-target{max-width:min(54%,240px);min-width:64px}
+.render-proof .proof-frame{position:relative;flex:1;min-height:62px;display:grid;place-items:center;container-type:size}
+.proof-frame>[role=status]{max-width:32ch;line-height:1.6;text-align:center;color:var(--soft);white-space:normal}
+.proof-area{touch-action:none;background:repeating-conic-gradient(var(--base) 0 25%,var(--layer) 0 50%) 0 0/18px 18px}
+.proof-area img{width:100%;height:100%;max-height:none;object-fit:contain}
+.proof-divider{pointer-events:none;position:absolute;inset-block:0;width:1px;background:white;box-shadow:0 0 2px black}
+.render-proof .proof-time input[type=range]{flex:1;min-width:56px;margin-inline:4px}
+.render-proof .proof-time .number{width:60px}
+.proof-time span,.proof-caption span{font-variant-numeric:tabular-nums}
+.proof-caption{min-height:26px}
+.transfer-summary{display:flex;flex-direction:column;gap:12px;align-items:flex-start}
+.transfer-summary h3{font-size:14px}
+.transfer-summary strong{max-width:100%}
+.transfer-summary ul{padding:0;list-style:none;width:100%}
+.transfer-summary li{border-top:1px solid var(--line);padding:9px 0;overflow-wrap:anywhere}
+.render-actions{display:flex;align-items:center;width:100%;gap:12px;justify-content:space-between}
+.render-actions .render-buttons{flex:none}
+.render-buttons:only-child{width:100%}
+.render-buttons:not(:only-child) .spring{display:none}
+.render-panel .render-meta,.render-panel .render-issue{min-width:0;white-space:normal;overflow-wrap:anywhere;max-height:54px;overflow:auto}
+.render-panel .render-buttons button{height:var(--row);padding-inline:12px}
+.render-panel .render-buttons button.workflow-primary{min-width:126px}
+@media(max-width:940px){
+  dialog.tool-panel.render-panel{--label:84px}
+  .render-panel .tool-layout{grid-template-columns:minmax(0,1fr) clamp(356px,47%,414px)}
+  .render-panel .render-proof{padding:10px;gap:7px}
+  .render-panel .render-proof .matte-target{max-width:42%}
+  .render-proof .render-sample{gap:4px}
+  .render-panel .render-sample>button{padding-inline:5px}
+}
+@media(max-width:740px) and (min-height:401px){
+  .render-panel .tool-layout{grid-template-columns:minmax(0,1fr);grid-template-rows:clamp(166px,37dvh,300px) minmax(0,1fr)}
+  .render-panel .render-proof{border-bottom:1px solid var(--line);padding:5px 10px;gap:3px}
+  .render-actions{flex-wrap:wrap;gap:4px;justify-content:flex-end}
+  .render-panel .tool-actions{padding:6px 10px}
 }

@@ -5,7 +5,7 @@ import {Btn} from './widgets'
 import {atom,pane,t} from './store'
 import './panels.css'
 
-type Tabs={prefix:string,value:string,options:[string,string][],change:(key:string)=>void}
+type Tabs={className?:string,prefix:string,value:string,options:[string,string][],change:(key:string)=>void}
 
 export function PanelTabs({label,prefix,value,options,change,className=''}:Tabs&{label:string,className?:string}){
   return <div className={'panel-tabs '+className} role="tablist" aria-label={label} onKeyDown={e=>{
@@ -25,6 +25,7 @@ export function PanelTabs({label,prefix,value,options,change,className=''}:Tabs&
 
 type ToolProps={
   children:ReactNode,title:string,width?:number,close?:()=>void,tabs?:Tabs,footer?:ReactNode,preview?:ReactNode,id?:string
+  className?:string,returnFocus?:string,escape?:()=>void
 }
 const dismiss=()=>pane.set(null)
 
@@ -73,18 +74,28 @@ export function Dialog(props:ToolProps){
   useLayoutEffect(()=>{
     const view=el.current!
     const previous=document.activeElement
+    const fallback=props.returnFocus
     view.showModal()
     toolDialog.set(view)
     focusTool(view)
     return ()=>{
       view.close()
       if(toolDialog.get()===view)toolDialog.set(null)
-      if(previous instanceof HTMLElement&&previous.isConnected&&!document.querySelector('dialog[open]'))previous.focus({preventScroll:true})
+      if(document.querySelector('dialog[open]'))return
+      if(previous instanceof HTMLElement&&previous.isConnected&&previous!==document.body)previous.focus({preventScroll:true})
+      if(fallback&&document.activeElement===document.body)document.querySelector<HTMLElement>(fallback)?.focus({preventScroll:true})
     }
   },[])
-  return <dialog id={props.id} className={props.preview?'tool-panel with-preview':'tool-panel'} ref={el} role="dialog" aria-modal="true" aria-label={props.title}
+  return <dialog id={props.id} className={['tool-panel',props.preview?'with-preview':'',props.className].filter(Boolean).join(' ')} ref={el} role="dialog" aria-modal="true" aria-label={props.title}
     style={{width:props.width??328}} onCancel={e=>{e.preventDefault();(props.close??dismiss)()}}
-    onKeyDown={dialogKeys}>
+    onKeyDown={e=>{
+      dialogKeys(e)
+      if(props.escape&&e.key==='Escape'&&!e.defaultPrevented&&!composing(e)&&!document.querySelector('.popup')){
+        e.preventDefault()
+        e.stopPropagation()
+        props.escape()
+      }
+    }}>
     <ToolContent {...props}/>
   </dialog>
 }
