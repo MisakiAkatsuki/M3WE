@@ -20,6 +20,7 @@
 .force-stack{display:grid;grid-template-columns:minmax(0,1fr);padding:8px;gap:7px;border-bottom:1px solid var(--line)}
 .force-stack>label,.force-row,.force-row label,.force-inline,.force-inline label,.force-xyz label{display:flex;gap:5px;align-items:center;min-width:0}
 .force-stack>label{min-height:24px}
+.force-stack .solver-hint{color:var(--soft);font-size:var(--small);line-height:1.55}
 .force-stack>label>select,.force-stack>label>.number{width:50%;margin-left:auto;min-width:0}
 .force-stack select{background:var(--field);color:var(--text);border:1px solid var(--line);height:var(--row);border-radius:var(--radius)}
 .force-stack input[type=range]{flex:1;min-width:28px;width:0}

@@ -92,7 +92,9 @@ function statusMenus(s:Workspace,change:(m:Mode)=>void,timelineLarge:boolean,mod
       ...sceneOnly(addAssetItems()),
       {label:t('モーション・ポーズ・VSQ…','Motion, pose or VSQ…'),shortcut:'Ctrl+I',disabled:assembling,run:()=>send('pickMotion')},
       {label:s.motion?.from!=null?t('転送内容の確認…','Review transfer…'):t('読み込み内容の確認…','Review import…'),disabled:!s.motion,run:()=>pane.set('motion')},
-      {label:t('素材一覧とクレジット…','Assets and credits…'),disabled:assembling,run:()=>pane.set('notes-public')},
+      '',
+      {label:t('使用素材の一覧…','Scene assets…'),disabled:assembling,run:()=>pane.set('notes-inventory')},
+      {label:t('クレジットを編集…','Edit credits…'),disabled:assembling,run:()=>pane.set('notes-public')},
       '',
       {label:t('保存','Save'),icon:'save',shortcut:'Ctrl+S',run:()=>send('save')},
       {label:t('名前を付けて保存…','Save as…'),shortcut:'Ctrl+Shift+S',run:()=>send('save',{copy:true})},
@@ -208,9 +210,9 @@ function statusMenus(s:Workspace,change:(m:Mode)=>void,timelineLarge:boolean,mod
       ...previewRates.map(hz=>({label:previewLabel(hz),checked:hz===s.hz,run:()=>send('rate',{hz,speed:s.speed})}))
     ]],
     [t('ヘルプ','Help'),[
-      {label:t('基本操作','Getting started'),shortcut:'F1',run:()=>pane.set('help-guide')},
+      {label:t('M3WEの使い方','M3WE help'),shortcut:'F1',run:()=>pane.set('help-guide')},
       {label:t('ショートカット一覧…','Keyboard shortcuts…'),shortcut:'F2',run:()=>pane.set('help-shortcuts')},
-      '',{label:t('物理演算の仕組み','About physics'),run:()=>pane.set('help-solver')},
+      '',
       ...(!detached&&navigator.userAgent.includes('Windows')?[{label:t('更新を確認…','Check for updates…'),run:openUpdates}]:[]),
       {label:t('M3WEについて','About M3WE'),run:()=>pane.set('help-about')}
     ]]

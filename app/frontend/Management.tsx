@@ -101,7 +101,7 @@ function NoteField({s,slot,content,labels}:{s:Workspace,slot:number,content:stri
     const more=Array.from(new Set(labels)).filter(x=>!unique.has(x))
     if(more.length)write((value&&!value.endsWith('\n')?value+'\n':value)+more.join('\n'))
   }
-  const label=[t('公開用クレジット','Public credits'),t('作品の作業メモ','Project notes'),t('素材のメモ','Asset note')][slot]
+  const label=[t('クレジットの表記','Credit text'),t('シーンの作業メモ','Scene notes'),t('素材のメモ','Asset note')][slot]
   return <section>
     <div className="strip">
       <strong>{label}</strong>
@@ -109,15 +109,17 @@ function NoteField({s,slot,content,labels}:{s:Workspace,slot:number,content:stri
       {slot===0&&<Btn disabled={!labels.length} tip={t('素材名だけを末尾に追加','Append asset names only')} onClick={add}>{t('素材名を挿入','Insert names')}</Btn>}
       <Btn tip={t('内容をコピー','Copy text')} disabled={!value} icon="copy" onClick={()=>textCopy(value)}/>
     </div>
-    <textarea aria-label={label} placeholder={slot===0?t('公開する表記を入力するか、「素材名を挿入」を選んでください。反映後にTXTで書き出せます。','Type your public credits or insert the asset names. Choose Apply to enable TXT export.'):undefined} maxLength={32000} className="credit-body" value={value} onChange={e=>write(e.target.value)}
+    {slot===0&&<p>{t('動画の説明欄やエンドロールに載せる素材名と作者名を入力します。「素材名を挿入」で、このシーンの素材名をまとめて追加できます。','List the assets and creators for the video description or end credits. Insert names adds the asset names from this scene.')}</p>}
+    <textarea aria-label={label} placeholder={slot===0?t('例　モデル名（作者名）','Model name by Creator'):undefined} maxLength={32000} className="credit-body" value={value} onChange={e=>write(e.target.value)}
       onKeyDown={e=>{if(commandKey(e)&&e.key==='Enter'&&!e.nativeEvent.isComposing){e.preventDefault();void apply()}}}/>
     <div className="strip">
-      {slot===0?<Btn disabled={changed||!value.trim()} tip={t('公開用の内容だけをテキストに書き出す','Export only the public credit text')} onClick={()=>send('saveAsset',{kind:'credits'})}>{t('TXT書き出し…','Export TXT…')}</Btn>
-        :<span className="faint">{t('TXT出力の対象外','Excluded from TXT')}</span>}
+      {slot===0?<Btn disabled={changed||!value.trim()} tip={changed?t('先に「反映」を押してください','Apply your changes first'):t('クレジットだけをテキストファイルに保存','Save only the credits to a text file')} onClick={()=>send('saveAsset',{kind:'credits'})}>{t('テキストで保存…','Save as text…')}</Btn>
+        :<span className="faint">{t('クレジットには含まれません','Not included in credits')}</span>}
       <span className="spring"/>
       <button disabled={!changed} onClick={()=>write(content)}>{t('取り消す','Revert')}</button>
       <Btn tip={t('作品に反映  Ctrl＋Enter','Apply to project  Ctrl+Enter')} disabled={!changed||value.length>32000} className="prominent" onClick={apply}>{t('反映','Apply')}</Btn>
     </div>
+    {slot===0&&changed&&value.trim()&&<p>{t('テキストファイルに保存するには、先に「反映」を押してください。','Click Apply to enable Save as text.')}</p>}
   </section>
 }
 export function Notes({s,initial}:{s:Workspace,initial:string}){
@@ -132,10 +134,13 @@ export function Notes({s,initial}:{s:Workspace,initial:string}){
   const [q,search]=useState(''),[pos,asset]=useState(0)
   const info=data?.info
   const labels=data?.assets.map(row=>row[0])??[]
+  const query=q.normalize('NFKC').trim().toLowerCase()
+  const results=section==='inventory'?labels.map((name,i)=>({name,i})).filter(({name})=>name.normalize('NFKC').toLowerCase().includes(query)):[]
   const active=info&&(english&&info.en||info.name)
+  const objectLabel=s.actors[s.actor]?.accessory?t('アクセサリ','Accessory'):t('モデル','Model')
   const key=s.tab+'-'+s.actor
-  return <Panel title={t('素材情報とクレジット','Assets and credits')} width={422}>
-    <Switch value={section} options={[[ 'info',t('モデル','Model')],['inventory',t('素材一覧','Assets')],['public',t('クレジット','Credits')],['notes',t('作業メモ','Notes')]]}
+  return <Panel title={t('シーン情報','Scene information')} width={422}>
+    <Switch label={t('シーン情報','Scene information')} value={section} options={[[ 'info',objectLabel],['inventory',t('使用素材','Assets')],['public',t('クレジット','Credits')],['notes',t('作業メモ','Notes')]]}
       change={select}/>
     {data&&<>
       {section==='info'&&(!info?<p>{t('モデルを選択してください。','Select a model.')}</p>:<>
@@ -155,8 +160,12 @@ export function Notes({s,initial}:{s:Workspace,initial:string}){
       </>)}
       {section==='inventory'&&<>
         <SearchBox label={t('素材名で検索','Find asset')} value={q} change={v=>{search(v);asset(-1)}}/>
-        <div className="picker inventory">{data.assets.map(([title],i)=>title.toLowerCase().includes(q.toLowerCase())?
-          <Btn key={i} tip={title} active={i===pos} onClick={()=>asset(i)}><span className="faint">{i+1} ·</span><span className="text">{title}</span></Btn>:null)}</div>
+        <div className="picker inventory">
+          {results.map(({name,i})=><Btn key={i} tip={name} active={i===pos} onClick={()=>asset(i)}>
+            <span className="faint">{i+1} ·</span><span className="text">{name}</span></Btn>)}
+          {!results.length&&<p>{labels.length?t('一致する素材がありません。','No matching assets.'):
+            t('このシーンにはまだ素材がありません。','This scene has no assets yet.')}</p>}
+        </div>
         {data.assets[pos]&&<pre>{data.assets[pos][1]}</pre>}
       </>}
       {([['public',data.public],['notes',data.private],['info',info?.credit??'']] as const).map(([id,content],slot)=>

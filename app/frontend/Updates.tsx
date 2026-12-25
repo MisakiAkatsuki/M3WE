@@ -7,7 +7,7 @@ import {UpdateTransfer} from './update-transfer'
 import {atom,pane,t} from './store'
 import './updates.css'
 
-function versionLabel(v:string,compact=false){
+export function versionLabel(v:string,compact=false){
   const found=/^(\d\d)\.(\d{3,4})\.(\d+)$/.exec(v)
   if(!found)return v
   const day='20'+found[1]+found[2].padStart(4,'0')
