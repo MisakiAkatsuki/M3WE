@@ -25,6 +25,7 @@ const adjustments=['layers','bones','center','face','camera','distance','angle',
 export function adjustItems(s:Workspace,items:readonly typeof adjustments[number][]=adjustments):MenuItem[]{
   const labels=names(),model=!s.actors.length||!!s.actors[s.actor]?.accessory
   return items.map(k=>({
+    shortcut:k==='bones'&&s.prefs.mmdKeys?'R':undefined,
     label:labels[k]+'…',disabled:!!s.dialogue||(['layers','bones','center','face','cleanModel'].includes(k)&&model)
       ||(k==='clean'&&!s.time.span),run:()=>pane.set('adjust-'+k)
   }))
