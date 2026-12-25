@@ -139,7 +139,7 @@ impl Editor {
         let copy=if d.pmm_view.origin.is_none(){"missing"}else if !s.rig.standard(){"rig"}
             else if crate::pmm_out::structure_changed(d){"structure"}else{"ready"};
         let flags=json!({"pmmCopy":copy,"undo":d.history_available(false),"redo":d.history_available(true),"paste":self.clipboard.is_some(),
-            "manual":d.draft.manual,"pending":d.draft_count(),"register":d.pending_property_values().is_some()});
+            "manual":d.manual_key(),"morphReset":d.reviewing_face_reset(),"pending":d.draft_count(),"register":d.pending_property_values().is_some()});
         let info=self.gpu.as_ref().map(|r|json!({"gpu":r.adapter_name,"backend":format!("{:?}",r.backend)}));
         let lens=d.orbit.as_ref().map(|w|crate::camera_follow::work_projection_label(w,d.english_ui));
         let rig=&s.rig;

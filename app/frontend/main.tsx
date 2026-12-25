@@ -81,6 +81,8 @@ function statusMenus(s:Workspace,change:(m:Mode)=>void,timelineLarge:boolean,mod
   const renderCommand:Entry={label:t('レンダリング…','Render…'),keywords:'動画 レンダリング 書き出し MP4 MOV AVI ProRes render export movie video',icon:'movie',shortcut:'Ctrl+M',run:()=>openOutput('movie')}
   const modes=['Always','Playback','Trace','Off']
   const editing=mode==='list'||mode==='graph'
+  const morphsDisabled=!!s.dialogue||s.compositeOpen||!!s.actors[s.actor]?.accessory||!s.actors[s.actor]?.morphs
+  const allMorphs=(change:'record'|'reset'|'restore')=>send('allMorphs',{actor:s.actor,change},s.tab)
   const event=s.events.active
   const row=event!=null?s.events.rows.find(r=>equal(r.target,event)):undefined
   const transferReady=!s.motion&&!s.dialogue&&!!s.actors[s.actor]&&!s.actors[s.actor].accessory&&s.actors.some(a=>a.index!==s.actor&&!a.accessory)
@@ -198,7 +200,12 @@ function statusMenus(s:Workspace,change:(m:Mode)=>void,timelineLarge:boolean,mod
       {label:t('口パクを編集','Edit lip sync'),alternateLabel:t('Edit lip sync','口パクを編集'),
         keywords:'リップシンク セリフ 表情編集 lipsync dialogue',run:()=>change('expression')},
       {label:t('モーフを調整','Edit morphs'),keywords:'モーフ 表情 morph expression',disabled:!!s.dialogue||!s.actors[s.actor]?.morphs,run:showMorphs},
-      {label:t('表情キーの一括編集…','Batch edit morph keys…'),disabled:!!s.dialogue||!!s.actors[s.actor]?.accessory||!s.actors[s.actor]?.morphs,run:()=>pane.set('batch')},
+      '',
+      {label:t('全表情を登録','Key all morphs'),keywords:'全モーフ 全表情登録 record all expressions',shortcut:s.prefs.mmdKeys?'H':undefined,disabled:morphsDisabled,run:()=>allMorphs('record')},
+      {label:t('全表情をリセット','Reset all morphs'),keywords:'全モーフ 初期化 reset expressions',disabled:morphsDisabled,run:()=>allMorphs('reset')},
+      {label:t('表情のリセットを取り消す','Undo morph reset'),disabled:morphsDisabled||!s.flags.morphReset,run:()=>allMorphs('restore')},
+      '',
+      {label:t('表情キーの一括編集…','Batch edit morph keys…'),disabled:morphsDisabled,run:()=>pane.set('batch')},
       ...adjustItems(s,['face']),
       '',score
     ])],

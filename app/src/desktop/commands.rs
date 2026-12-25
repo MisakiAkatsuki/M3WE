@@ -11,6 +11,10 @@ pub(super) enum MotionPicker {
 }
 
 #[derive(Deserialize)]
+#[serde(rename_all="camelCase")]
+pub(super) enum MorphAction { Reset, Restore, Record }
+
+#[derive(Deserialize)]
 #[serde(tag="op", rename_all="camelCase")]
 pub(super) enum Action {
     Inspector{id:String,request:super::dialog::Request},
@@ -26,6 +30,7 @@ pub(super) enum Action {
     Time{command:super::time::Event,revision:Option<String>},
     Adjust{request:crate::sheet::curves::adjustment::Adjust},
     Batch{request:crate::ui::batch::Request},
+    AllMorphs{actor:usize,change:MorphAction},
     Correction{actor:usize,version:String,kind:String,index:Option<usize>,value:Option<u8>},
     Library{command:super::library::Control}, FaceLight,
     Shelf{actor:usize,at:u32,version:String,current:Option<String>,command:super::library::Scratch},
@@ -349,6 +354,26 @@ impl Editor{
                 ensure!(!self.expression,"表情編集中はキー一覧に戻ってから操作してください");
                 request.run(self.dm())?;
             }
+            AllMorphs{actor,change}=>{
+                let en=self.d().english_ui;
+                ensure!(!self.expression&&!self.d().is_sequence()&&!self.composite.open(self.d()),
+                    if en{"Open a scene and leave the expression editor first."}else{"シーンのキー一覧に戻ってから操作してください"});
+                let d=self.dm();
+                ensure!(actor==d.actor&&d.scene.actors.get(actor).is_some_and(|a|a.accessory.is_empty()&&!a.model.morphs.is_empty()),
+                    if en{"Select a model with morphs."}else{"モーフがあるモデルを選択してください"});
+                match change{
+                    MorphAction::Reset=>{
+                        if d.preview_neutral()?==0{
+                            self.messages.push(if en{"All morphs are already at zero."}else{"すべての表情がすでに0です"}.into());
+                        }
+                    }
+                    MorphAction::Restore=>{
+                        ensure!(d.reviewing_face_reset(),if en{"No morph reset to undo."}else{"取り消せる表情のリセットがありません"});
+                        d.revert_faces();
+                    }
+                    MorphAction::Record=>{d.record_faces(None,true)?;}
+                }
+            }
             Adjust{request}=>{
                 ensure!(!self.expression,"表情編集を閉じてから操作してください");
                 request.open(self.dm())?;
@@ -595,7 +620,13 @@ impl Editor{
                 self.stop_preview()?;
                 return Ok(self.snapshot())
             }
-            AutoKey=>{let d=self.dm();d.draft.manual=!d.draft.manual;}
+            AutoKey=>{
+                let d=self.dm();
+                if d.reviewing_face_reset()&&matches!(d.target,Target::Face(..))&&let Some(hint)=d.face_key_mode_hint(){
+                    anyhow::bail!("{hint}");
+                }
+                d.draft.manual=!d.draft.manual;
+            }
             RecordAll=>{let d=self.dm();d.validate_recording_drafts()?;d.record_pose();}
             Discard=>self.dm().discard_pose(),
             Property{target,axis,value}=>{
