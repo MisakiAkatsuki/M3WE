@@ -17,6 +17,11 @@ export function Motion({s,m}:{s:Workspace,m:Staging}){
   const canUseCurrent=m.possible.includes(s.actor)
   const canUseAll=possible.some(a=>!a.accessory)
   const missing=m.model&&!m.targets.length
+  const replace=m.mode==='replace'
+  const modes:[string,string][]=[
+    ['merge',t('重複を上書き','Overwrite')],['keep',t('既存を優先','Keep existing')]
+  ]
+  if(!m.pose)modes.push(['replace',t('トラックを置換','Replace tracks')])
   const title=local?(m.selection?t('選択キーの転送','Transfer selected keys'):t('モーションの転送','Transfer motion')):
     m.pose?t('ポーズの読み込み','Import pose'):t('モーションの読み込み','Import motion')
   return <Dialog title={title+(m.total>1?'　'+m.total+t(' 件',' items'):'')} width={385}>
@@ -37,15 +42,16 @@ export function Motion({s,m}:{s:Workspace,m:Staging}){
       </div>
     </section>}
     <section>
-      <div className="strip">{t('開始','Start')}<NumberBox v={m.frame??0} min={0} label={t('開始フレーム','Start frame')} onSet={set}/> F <span className="spring"/>
+      <label>{t('同じトラックにあるキー','Existing keys on these tracks')}</label>
+      <Switch value={m.mode} change={mode=>transfer('mode',{mode})} options={modes}/>
+      {replace?<><p>{t('対象トラックの既存キーをすべて置き換えます。読み込む区間の前後にあるキーも削除されます。','All keys on the affected tracks will be replaced, including keys before and after the incoming range.')}</p>
+        {m.selection&&m.selection[0]!==0&&<Switch value={m.frame===0?'zero':'source'}
+          options={[[ 'zero',t('0 Fから','From 0 F')],['source',t('元の位置','Original')+' ('+m.selection[0]+' F)']]}
+          change={mode=>mode==='zero'?set(0):transfer('original')}/>}
+      </>:<div className="strip">{t('開始','Start')}<NumberBox v={m.frame??0} min={0} label={t('開始フレーム','Start frame')} onSet={set}/> F <span className="spring"/>
         <button onClick={()=>set(0)}>0 F</button><button onClick={()=>set(Math.floor(clock.get().at))}>{t('現在位置','Playhead')}</button>
         {m.selection&&<button onClick={()=>transfer('original')}>{t('元の位置','Original')}</button>}
-      </div>
-      <label>{t('同じトラックにあるキー','Existing keys on these tracks')}</label>
-      <Switch value={m.mode} change={mode=>transfer('mode',{mode})} options={[
-        ['merge',t('重複を上書き','Overwrite')],
-        ['keep',t('既存を優先','Keep existing')],
-        ['replace',t('区間を置換','Replace range')]]}/>
+      </div>}
       {p?<><p>{p.first} – {p.last} F　{p.count} {t('キー','keys')}　{p.conflict}</p>
         {p.keep&&<p>{t('未割り当てキーとの重複があるため、既存のキーを優先しています。','Existing keys are protected because unmatched keys overlap.')}</p>}
         {p.hint&&<p>{p.unbound}　{p.hint}</p>}</>
