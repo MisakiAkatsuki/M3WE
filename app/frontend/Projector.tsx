@@ -49,6 +49,6 @@ export function DisplayOptions({s}:{s:Workspace}){
     </div>
     <label><input type="checkbox" checked={s.prefs.overlay.saver} onChange={()=>send('screen',{item:'saver'})}/>
       {t('他のアプリを使用中は表示を15 fpsに制限','Limit background playback to 15 fps')}</label>
-    <p>{t('音声の速さは変わりません。物理演算・別窓での映像表示・書き出し中は制限しません。','Audio speed stays the same. No limit during live physics, separate video display or export.')}</p>
+    <p>{t('音声の再生速度は変わりません。物理演算中、別ウィンドウでのプレビュー中、書き出し中はフレームレートを制限しません。','Audio plays at the original speed. The limit does not apply during physics simulation, preview in a separate window, or export.')}</p>
   </section>
 }

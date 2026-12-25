@@ -59,7 +59,7 @@ export function ReturnToPlayhead({start,end,center}:{start:number,end:number,cen
     return at<start-.01?'left':at>end+.01?'right':null
   })
   if(!direction)return null
-  const tip=direction==='left'?t('現在位置は左側です。クリックで中央に表示','Playhead to the left · Center on playhead'):
-    t('現在位置は右側です。クリックで中央に表示','Playhead to the right · Center on playhead')
+  const tip=direction==='left'?t('現在のフレームは表示範囲の左にあります。クリックすると中央に表示できます。','The playhead is offscreen to the left. Click to center it.'):
+    t('現在のフレームは表示範囲の右にあります。クリックすると中央に表示できます。','The playhead is offscreen to the right. Click to center it.')
   return <Btn className={'locate-frame '+direction} icon={direction} size={14} tip={tip} onPointerDown={e=>e.stopPropagation()} onClick={()=>center(playhead.get())}/>
 }

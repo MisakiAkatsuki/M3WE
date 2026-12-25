@@ -219,7 +219,7 @@ export function ScrubField({label,v,min,max,onSet,unit='',className='',slider=fa
     show(null)
   }
   return <div className={'scrub-field '+className}>
-    <span title={t('左右にドラッグして調整。Shiftで微調整','Drag to adjust. Hold Shift for precision.')}
+    <span title={t('左右にドラッグして値を変えます。Shiftを押しながらドラッグすると微調整できます。','Drag horizontally to change the value. Hold Shift for finer control.')}
       onPointerDown={e=>{if(e.button!==0)return;e.preventDefault();e.currentTarget.setPointerCapture(e.pointerId);start.current={x:e.clientX,base:v}}}
       onPointerMove={e=>{if(start.current)show(slide(e))}}
       onPointerUp={e=>{if(!start.current)return;const value=slide(e);show(null);start.current=null;if(value!==v)onSet(value)}}

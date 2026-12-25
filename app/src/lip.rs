@@ -28,8 +28,8 @@ pub(crate) fn frame_span(start: u32, end: u32) -> String {
 }
 
 fn opening_error(en: bool) -> &'static str {
-    if en { "Enter a whole number from 0 to 100% for mouth opening" }
-    else { "口の開きは 0 ～ 100％ の整数で指定してください" }
+    if en { "Enter a whole number from 0 to 100 for the mouth opening percentage." }
+    else { "口の開きは 0～100% の範囲で整数を入力してください。" }
 }
 
 pub(crate) fn parse_opening(text: &str, en: bool) -> Result<u8> {
@@ -1481,7 +1481,7 @@ fn place_inner(
             if d.english_ui {
                 "Choose a vowel shape for at least one sound before placing the phrase."
             } else {
-                "配置するには、1音以上に「あ・い・う・え・お」のいずれかを指定してください"
+                "配置するには、少なくとも 1 音に「あ・い・う・え・お」のいずれかを割り当ててください。"
             }
         );
     }

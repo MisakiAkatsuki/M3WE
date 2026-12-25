@@ -28,14 +28,14 @@ export function ReviewModel({s,plan:p}:{s:Workspace,plan:Review}){
         <div className="picker">{p.tracks.map(([type,n,count,a,b],i)=>
           <div className="strip" key={i}><span>{kind(type)}</span><span className="text" title={n}>{n}</span>
             <span className="spring"/><span>{a} – {b} F　{count}</span></div>)}</div>
-        <p>{t('未割り当てのキーは作品に残ります。「モデル」メニューから移動先を選べます。','Unmatched keys stay in the project. Assign them later in the Model menu.')}</p>
+        <p>{t('割り当て先が見つからなかったキーも作品に残ります。「モーション」→「モーションの割り当て」で、後から割り当て先を選べます。','Unmatched keys stay in the project. Choose Motion → Assign motion to assign them later.')}</p>
       </>}
       {!!p.available.length&&<><label className="strip"><input type="checkbox" checked={images} onChange={e=>setLinkToken(e.target.checked?p.token:null)}/>
         {t('元のテクスチャを参照','Link matching textures from original')}　{p.available.length} {t('件','files')}</label>
-        <p className="faint">{t('参照先をこの作品に保存します。元の画像も引き続き必要です。','Links stay in this project. Keep the original image files available.')}</p></>}
+        <p className="faint">{t('作品には画像の保存場所を記録します。元の画像は移動したり削除したりせずに保管してください。','The project stores the image path. Keep the image file in its current location.')}</p></>}
       {!!remaining.length&&<p className="caution path">{t('見つからないテクスチャ','Missing textures')}　{remaining.length}<br/>{remaining.slice(0,4).join('、')}{remaining.length>4&&'…'}</p>}
-      {p.released&&<p className="caution">{t('固定した物理演算は解除されます。','The current simulation bake will be released.')}</p>}
-      <p>{t('差し替えると元に戻す履歴が消えます。素材ファイルは変更しません。','Replacing the asset clears the undo history. Source files stay intact.')}</p>
+      {p.released&&<p className="caution">{t('物理演算の固定が解除されます。','This clears the baked physics for the scene.')}</p>}
+      <p>{t('差し替えると、これまでの編集を取り消せなくなります。元の素材ファイルは残ります。','Replacing the asset clears the undo history. The original asset file stays on disk.')}</p>
     </section>
     <div className="strip"><span className="spring"/>
       <button onClick={()=>void decide(false)}>{t('キャンセル','Cancel')}</button>
@@ -69,7 +69,7 @@ export function Assign({s}:{s:Workspace}){
   return <Dialog title={t('モーションの割り当て','Assign motion')} width={480}>
     <strong className="text">{actor?.name}</strong>
     {!rows.length?<p>{t('未割り当てのトラックはありません。','All tracks have been assigned.')}</p>:<>
-      <p>{t('モデルにない名前のキーを、同じ種類の空きトラックに移します。','Move unmatched keys to an empty track of the same kind.')}</p>
+      <p>{t('モデルに対応する名前がないキーを、同じ種類の空きトラックに移せます。','Move keys with no matching name to an empty track of the same type.')}</p>
       <div className="assignment-cols">
         <section><span>{t('移動元','Source')} · {rows.length}</span>
           <SearchBox label={t('移動元を検索','Filter sources')} value={q} change={v=>{search(v);choose(-1);set('')}}/>
@@ -111,7 +111,7 @@ function NoteField({s,slot,content,labels}:{s:Workspace,slot:number,content:stri
     <textarea aria-label={label} placeholder={slot===0?t('例　モデル名（作者名）','Model name by Creator'):undefined} maxLength={32000} className="credit-body" value={value} onChange={e=>write(e.target.value)}
       onKeyDown={e=>{if(commandKey(e)&&e.key==='Enter'&&!e.nativeEvent.isComposing){e.preventDefault();void apply()}}}/>
     <div className="strip">
-      {slot===0?<Btn disabled={changed||!value.trim()} tip={changed?t('先に「反映」を押してください','Apply your changes first'):t('クレジットだけをテキストファイルに保存','Save only the credits to a text file')} onClick={()=>send('saveAsset',{kind:'credits'})}>{t('テキストで保存…','Save as text…')}</Btn>
+      {slot===0?<Btn disabled={changed||!value.trim()} tip={changed?t('先に「反映」を押してください。','Click Apply first.'):t('クレジットだけをテキストファイルに保存','Save only the credits to a text file')} onClick={()=>send('saveAsset',{kind:'credits'})}>{t('テキストで保存…','Save as text…')}</Btn>
         :<span className="faint">{t('クレジットには含まれません','Not included in credits')}</span>}
       <span className="spring"/>
       <button disabled={!changed} onClick={()=>write(content)}>{t('取り消す','Revert')}</button>

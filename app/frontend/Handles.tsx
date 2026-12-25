@@ -277,7 +277,7 @@ function BoneFields({s,close}:{s:Workspace,close:()=>void}){
       <strong className="text">{s.actors[s.actor]?.name}</strong><span className="spring"/>
       <span>{t('選択 ','Selected ')}{initial.names.length}{t('本','')}</span>
     </div>
-    <p>{t('入力した軸だけ、選択中のボーンに同じ値を設定します。','Only filled axes are set on all selected bones.')}</p>
+    <p>{t('値を入力した軸だけを変更します。選んだボーンにはすべて同じ値が適用されます。','Only axes with a value will change. All selected bones receive the same value.')}</p>
     {[0,3].map(base=><section key={base}>
       <div className="strip"><strong>{base?t('回転  °','Rotation  °'):t('移動','Position')}</strong><span className="spring"/>
         <Btn tip={base?t('回転の3軸を0°に','Reset all rotation axes'):t('移動の3軸を0に','Reset all position axes')}
@@ -295,8 +295,8 @@ function BoneFields({s,close}:{s:Workspace,close:()=>void}){
         </label>
       })}</div>
     </section>)}
-    {changed?<p className="danger">{t('選択や時刻が変わりました。数値入力を開き直してください。','Selection or time changed. Reopen the editor.')}</p>:
-      invalid?<p className="danger">{t('±1,000,000以内の数値で入力してください。','Enter values between −1,000,000 and 1,000,000.')}</p>:null}
+    {changed?<p className="danger">{t('選択範囲か現在のフレームが変わりました。数値入力を開き直してください。','The selection or frame changed. Reopen the numeric editor.')}</p>:
+      invalid?<p className="danger">{t('−1,000,000から1,000,000までの数値を入力してください。','Enter values between −1,000,000 and 1,000,000.')}</p>:null}
   </PreviewDialog>
 }
 
@@ -359,7 +359,7 @@ export function BoneControls({s}:{s:Workspace}){
     {h.drafts>0&&<div className="strip">
       <span>{t('未登録 ','Pending ')}{h.drafts}{t('本','')}</span><span className="spring"/>
       <Btn tip={t('このモデルのボーンだけ登録','Record pending bones on this model')} onClick={()=>pose('finish',{record:true})}>{t('登録','Key')}</Btn>
-      <Btn tip={t('このモデルの未登録のボーンを戻す','Revert unkeyed bones on this model')} onClick={()=>pose('finish',{record:false})}>{t('戻す','Revert')}</Btn>
+      <Btn tip={t('このモデルのボーンの未登録の変更を破棄','Discard pending bone edits for this model')} onClick={()=>pose('finish',{record:false})}>{t('戻す','Revert')}</Btn>
     </div>}
   </div>
 }

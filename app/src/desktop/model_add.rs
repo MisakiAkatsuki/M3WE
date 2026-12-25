@@ -153,9 +153,9 @@ impl Editor {
             && !self.expression && !self.composite.open(d));
         let en=self.prefs.english();
         let blocked=match dest{
-            None=>Some(if en{"The destination has been closed."}else{"追加先の作品は閉じられています"}),
-            Some(d) if d.has_drafts()=>Some(if en{"Record or discard pending changes first."}else{"未登録の編集を登録するか取り消してから追加してください"}),
-            _ if !available=>Some(if en{"The model limit has been reached."}else{"モデル数の上限に達しています"}),
+            None=>Some(if en{"The project has been closed. Open it again to add the model."}else{"追加先の作品が閉じています。作品を開き直してからモデルを追加してください。"}),
+            Some(d) if d.has_drafts()=>Some(if en{"Record or discard pending changes before adding the model."}else{"モデルを追加する前に、未登録の変更をキーに登録するか、破棄してください。"}),
+            _ if !available=>Some(if en{"This scene has reached its limit for models and accessories."}else{"このシーンのモデルとアクセサリの合計数が上限に達しました。"}),
             _=>None
         };
         Some(json!({"id":p.batch.ticket,"token":p.token,"index":p.index,"project":dest.map(|d|d.ui_title()),
@@ -169,7 +169,7 @@ impl Editor {
         let loaded=p.result.as_ref().context("読み込み中です")?;
         let card=match loaded{
             Ok(c)=>c,
-            Err(e)=>return Ok(json!({"error":format!("{e:#}"),"thumbs":p.thumbnails})),
+            Err(e)=>return Ok(json!({"error":feedback::display(format!("{e:#}"),self.prefs.english()),"thumbs":p.thumbnails})),
         };
         let m=&card.actor.model;
         let en=self.prefs.english();
@@ -177,7 +177,7 @@ impl Editor {
             &m.english_comment
         }else{&m.comment};
         Ok(json!({"name":m.label(en),"comment":comment.trim(),"notice":m.import_notice(en),
-            "image":card.image,"warning":card.warning,"thumbs":p.thumbnails,
+            "image":card.image,"warning":card.warning.clone().map(|text|feedback::display(text,en)),"thumbs":p.thumbnails,
             "bones":m.bones.len(),"morphs":m.morphs.len(),"vertices":m.vertices.len()}))
     }
 

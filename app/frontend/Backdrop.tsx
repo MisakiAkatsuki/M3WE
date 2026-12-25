@@ -118,7 +118,7 @@ export function WorkBackdrop({s,initial}:{s:Workspace,initial?:'solid'|'pick'}){
       <p>{t('トレース用の画像や動画をここにドロップできます。','Drop an image or video here to trace it.')}</p>
       <div className="strip"><OutputSettings/></div>
     </>:<>
-      <span className="faint">{t('画像コピーや書き出しには含まれません。','Excluded from copied frames and exports.')}</span>
+      <span className="faint">{t('トレース用の画像や動画は、クリップボードにコピーした画像や書き出した映像には映りません。','Tracing images and videos are hidden in copied frames and exports.')}</span>
       {b.mode==='reference'&&l&&<section>
         <div className="strip">
           <strong className="text" title={l.name}>{l.name}</strong><span className="spring"/>

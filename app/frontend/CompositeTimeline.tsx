@@ -81,7 +81,7 @@ function LayerCue({desk:d}:{desk:Desk}){
     label=t('レイヤーは非表示です','Layer hidden')
     action=<Btn tip={t('選択レイヤーを表示','Show selected layer')} onClick={()=>d.edit(l.id,x=>x.enabled=true)}>{t('表示','Show')}</Btn>
   }else if(l.start>d.s.end){
-    label=t('適用区間が作品の終了位置より後にあります','Layer starts after the end of the scene')
+    label=t('このレイヤーはシーンの最終フレームより後に始まります。','This layer starts after the last frame of the scene.')
   }else if(frame<l.start||frame>=l.end+1){
     const nearest=frame<l.start?l.start:l.end
     label=t('適用区間外','Outside layer range')

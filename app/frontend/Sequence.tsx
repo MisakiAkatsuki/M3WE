@@ -81,7 +81,7 @@ function Rename({s,id,close}:{s:Workspace,id:number,close:()=>void}){
   return createPortal(<dialog ref={el} className="project-rename" aria-label={label} onCancel={e=>{e.preventDefault();close()}}>
     <label>{label}<input spellCheck={false} ref={input} value={name} maxLength={80} onChange={e=>set(e.target.value)}
       onKeyDown={e=>{if(e.key==='Enter'&&!composing(e)){e.preventDefault();void confirm()}}}/></label>
-    {duplicate&&<p role="alert">{t('同じ名前のシーンがあります','This scene name is already in use.')}</p>}
+    {duplicate&&<p role="alert">{t('同じ名前のシーンがあります。別の名前を入力してください。','A scene with this name already exists. Enter another name.')}</p>}
     <div><button onClick={close}>{t('キャンセル','Cancel')}</button>
       <button className="prominent" onClick={confirm} disabled={duplicate||!name.trim()}>{t('変更','Rename')}</button></div>
   </dialog>,document.body)
@@ -185,7 +185,7 @@ export function ProjectPanel({s}:{s:Workspace}){
     <div className="project-list">
       <h3>{t('シーン','Scenes')} <span>({p.scenes.length})</span><span className="spring"/><span className="usage-header">{t('使用回数','Uses')}</span></h3>
       {p.scenes.map(a=><div key={a.id} className="project-row" data-selected={id===a.id}>
-        <button aria-current={id===a.id} title={a.name+t('　ダブルクリックで編集　トラックにドラッグで挿入',' · Double-click to edit or drag to the track')}
+        <button aria-current={id===a.id} title={a.name+t('　ダブルクリックするとシーンを編集できます。トラックにドラッグするとシーケンスに追加できます。','Double-click to edit this scene, or drag it to a track to add it to the sequence.')}
           onPointerDown={e=>{if(e.button===0){choose(a.id);startSceneDrag(e,s,a)}}}
           onClick={()=>choose(a.id)} onDoubleClick={()=>open(a.id)}>
           <Icon name="scene" size={15}/><span className="text">{a.name}</span>
@@ -199,7 +199,7 @@ export function ProjectPanel({s}:{s:Workspace}){
             {label:renameLabel(),icon:'rename',run:()=>rename(id)},
             {label:t('シーンを複製','Duplicate scene'),icon:'copy',run:()=>editProject(s,'add',{copy:id})},
             {label:t('シーンを削除','Delete scene'),icon:'delete',disabled:!!uses.length||p.scenes.length<2,
-             hint:uses.length?t('使用中の区間を先に削除してください','Remove its cuts first'):undefined,
+             hint:uses.length?t('このシーンを使っている区間を先に削除してください。','Remove the cuts that use this scene first.'):undefined,
              run:()=>editProject(s,'remove',{id})}
           ]}/>
         </div>
@@ -232,7 +232,7 @@ function transition(p:Project,c?:Piece){
   const outgoing=c===p.cuts[0]
   const join=outgoing?p.cuts[1]:c
   const max=join?dissolveLimit(p,join):0
-  const tip=!join?t('シーンを2つ以上並べてください','Add at least two cuts'):
+  const tip=!join?t('シーケンスにシーンを2つ以上並べてください。','Add at least two scenes to the sequence.'):
     outgoing?t('次の区間とのディゾルブ','Dissolve into next cut'):t('前の区間とのディゾルブ','Dissolve from previous cut')
   return {join,max,outgoing,tip}
 }
@@ -306,7 +306,7 @@ export function SourceShade({usage,x,w,top}:{top:number}&SourceScale){
   </div>
 }
 const reused=(s:Workspace,c:Piece)=>s.project.cuts.some(p=>p.id!==c.id&&p.scene===c.scene)
-const uniqueTip=()=>t('この区間用にシーンを複製し、ほかの区間と別々に編集','Copy the source scene for this cut so edits stay separate')
+const uniqueTip=()=>t('この区間のシーンを複製し、ほかの区間に影響を与えずに編集できるようにします。','Create a separate copy of the scene for this cut. Other cuts keep using the original.')
 
 export function cutActions(s:Workspace):MenuItem[]{
   const c=activeCut(s),disabled=!c||s.compositeOpen
@@ -336,7 +336,7 @@ export function SequenceTools({s}:{s:Workspace}){
         onClick={()=>join&&editProject(s,'dissolve',{id:join.id,frames:join.blend?0:Math.min(12,max)})}>
         {t('ディゾルブ','Dissolve')}{!!join?.blend&&' '+join.blend+' F'}</Btn>
       {divider}<Btn icon="copy" disabled={!c} tip={t('元のシーンを共有して区間を複製　Ctrl＋D','Duplicate cut with shared scene  Ctrl+D')} onClick={()=>c&&editProject(s,'duplicate',{id:c.id})}/>
-      <Btn icon="delete" disabled={!c} tip={t('区間を削除　Delete　元シーンは残ります','Remove cut and keep its source  Delete')} onClick={()=>c&&editProject(s,'delete',{id:c.id})}/>
+      <Btn icon="delete" disabled={!c} tip={t('区間だけを削除して元のシーンを残す　Delete','Delete the cut and keep its source scene  Delete')} onClick={()=>c&&editProject(s,'delete',{id:c.id})}/>
     </div>
 }
 export function SequenceHeading({s}:{s:Workspace}){
@@ -399,7 +399,7 @@ export function SequenceLane({x,dx,w}:{x:(f:number)=>number,dx:number,w:number})
     },()=>showEdge(null))
   }
   return <div className="assembly-row" ref={row}>
-    {!cuts.length&&<span className="project-note">{t('「プロジェクト」からシーンをドラッグするか、シーン名の横の ＋ で追加','Drag a scene from Project or click + next to its name')}</span>}
+    {!cuts.length&&<span className="project-note">{t('「プロジェクト」からシーンをドラッグするか、シーン名の横の「＋」を押して追加してください。','Drag a scene from Project or click the + next to its name to add it.')}</span>}
     {cuts.map((c,i)=>{
       const left=x(c.start),right=x(c.start+c.length),width=right-left
       if(right<=0||left>=w)return null
@@ -408,7 +408,7 @@ export function SequenceLane({x,dx,w}:{x:(f:number)=>number,dx:number,w:number})
       const label=item.name+'　'+timeSpan(c)
       return <div className="assembly-cut" key={c.id} data-cut={c.id} data-selected={!m.layer&&c.id===s.project.selected}
           style={{left,width:Math.max(2,width)}}>
-        <button className="assembly-main" title={label+t('　ドラッグで並べ替え　ダブルクリックでシーンを編集',' · Drag to reorder or double-click to edit scene')}
+        <button className="assembly-main" title={label+t('　ドラッグして区間を並べ替えます。ダブルクリックすると元のシーンを編集できます。','Drag to reorder cuts. Double-click a cut to edit its source scene.')}
           onPointerDown={e=>begin(e,c,'body')} onClick={e=>{if(!e.detail)choose(c,true)}} onDoubleClick={()=>openSource(s,c)}>
           <span style={{marginLeft:Math.max(mix,-left,0),maxWidth:Math.max(0,Math.min(width-nextMix,w-left)-Math.max(mix,-left,0)-14)}}>
             <strong className="text">{item.name}</strong>
@@ -496,7 +496,7 @@ export function SequenceInspector({s}:{s:Workspace}){
   const c=activeCut(s)
   return <section className="project-panel">
     <header className="heading"><Grip panel="properties"/>{t('シーン区間','Scene cut')}</header>
-    {c?<CutProperties key={c.id} s={s} c={c}/>:<p className="project-note">{t('トラックのシーンを選択してください','Select a scene on the track.')}</p>}
+    {c?<CutProperties key={c.id} s={s} c={c}/>:<p className="project-note">{t('トラック上のシーンを選んでください。','Select a scene on the track.')}</p>}
   </section>
 }
 function CutProperties({s,c}:{s:Workspace,c:Piece}){
@@ -522,7 +522,7 @@ function CutProperties({s,c}:{s:Workspace,c:Piece}){
           const label=scene.name+(freeze&&scene.id!==c.scene?t('　末尾を '+freeze+' F 保持','　Hold last frame for '+freeze+' F'):'')
           return {label,hint:label,checked:scene.id===c.scene,disabled:scene.id===c.scene,run:()=>editProject(s,'replace',{id,scene:scene.id})}
         })}>{t('差し替え','Replace')}</Menu>
-      <Btn tip={reused(s,c)?uniqueTip():t('このシーンを使っているのは、この区間だけです','This cut already has its own scene')}
+      <Btn tip={reused(s,c)?uniqueTip():t('このシーンはほかの区間では使われていません。','No other cut uses this scene.')}
         icon="copy" disabled={!reused(s,c)} onClick={()=>editProject(s,'detach',{id})}>{t('区間を独立','Make unique')}</Btn>
     </div>
     {held>0&&<p className="project-note cut-hold">{t('最後のフレームを '+held+' F 保持','Last frame held for '+held+' F')}</p>}

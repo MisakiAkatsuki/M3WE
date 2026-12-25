@@ -330,7 +330,7 @@ impl Editor {
                         let a=d.scene.actors.get(d.actor).filter(|a|a.accessory.is_empty()).context("モデルを選択してください")?;
                         let controls=mode=="controls";
                         let names:BTreeSet<_>=a.model.bones.iter().filter(|b|!controls||!b.auxiliary).map(|b|b.name.clone()).collect();
-                        ensure!(!names.is_empty(),if d.english_ui{"No bones are available for this selection."}else{"選択できるボーンがありません"});
+                        ensure!(!names.is_empty(),if d.english_ui{"No bones are available for this selection."}else{"選択できるボーンがありません。"});
                         h.controls=controls;
                         h.bones=true;
                         d.apply_rows(names);
@@ -360,8 +360,8 @@ impl Editor {
                 if let Some(g)=guard{
                     ensure!(d.version.to_string()==g.version&&d.actor==g.actor&&d.frame==g.frame
                         &&d.draft.manual==g.manual&&d.pose_selection()==g.names,
-                        if d.english_ui{"Reopen the bone editor for the current selection."}
-                        else{"編集対象が変わりました。ボーンの数値入力を開き直してください"});
+                        if d.english_ui{"The selection or frame changed. Reopen the bone values."}
+                        else{"選択範囲または現在のフレームが変わりました。ボーンの数値入力を開き直してください。"});
                 }
                 ensure!(values.iter().flatten().all(|v|v.is_finite()&&v.abs()<=1e6),"移動量と角度を確認してください");
                 let names=d.pose_selection().into_iter().collect::<BTreeSet<_>>();

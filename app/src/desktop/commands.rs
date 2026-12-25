@@ -307,7 +307,7 @@ impl Editor{
             |RecordRow|RecordEvent{..}|Key{..}|Property{..}|SaveAsset{..}|Paste|Object{..}
             |LightPreset{..}|Look{..}|Shadows{..}|ShadowKey{..}|Mattes{..}|Ground{..}
             |Library{..}|Shelf{..}|Force{..}|CameraRig{..}|TargetCamera{..}|Gaze{..}|Parent{..}|Handles{..}){
-            anyhow::bail!(if self.d().english_ui{"Open a source scene to edit this."}else{"「シーン」に切り替えてから操作してください"});
+            anyhow::bail!(if self.d().english_ui{"Open the source scene to use this command."}else{"シーケンスから元のシーンを開いてください。"});
         }
         if (self.d().is_sequence()||self.expression||self.composite.open(self.d())) && matches!(action,Wire{..}|Orbit{..}|Zoom{..}|Magnify{..}|Fit|View{..}|Perspective|Camera{..}|CameraValues{..}|BindView) {
             return Ok(Value::Null);
@@ -349,7 +349,7 @@ impl Editor{
             ReadNotes|ReadAssignment|ReadPending=>unreachable!(),
             ReviewPending{frame,version,targets,record}=>{
                 ensure!(!self.d().is_sequence()&&!self.expression&&!self.composite.open(self.d()),
-                    if self.d().english_ui{"Return to the scene first."}else{"シーンのキー一覧に戻ってから操作してください"});
+                    if self.d().english_ui{"Open the scene’s key list to review pending changes."}else{"未登録の変更を確認するには、シーンの「キー一覧」に戻ってください。"});
                 self.dm().review_pending(frame,&version,targets,record)?;
             }
             WriteNotes{actor,slot,value,previous}=>{
@@ -389,31 +389,31 @@ impl Editor{
             Bake{kind}=>self.calculate(kind)?,
             Force{version,command}=>self.dynamics(command,version)?,
             Handles{command}=>{
-                ensure!(!self.expression,"表情編集中はポーズを変更できません");
+                ensure!(!self.expression,if self.d().english_ui{"Leave the expression editor to change the pose."}else{"ポーズを変更するには「表情編集」を閉じてください。"});
                 if self.manipulate(command)?{return Ok(json!({"tick":self.tick()}));}
             }
             Batch{request}=>{
-                ensure!(!self.expression,"表情編集中はキー一覧に戻ってから操作してください");
+                ensure!(!self.expression,if self.d().english_ui{"Switch to the key list to edit multiple keys."}else{"キーをまとめて編集するには「キー一覧」に戻ってください。"});
                 request.run(self.dm())?;
             }
             AllMorphs{actor,change}=>{
                 let en=self.d().english_ui;
                 ensure!(!self.expression&&!self.d().is_sequence()&&!self.composite.open(self.d()),
-                    if en{"Open a scene and leave the expression editor first."}else{"シーンのキー一覧に戻ってから操作してください"});
+                    if en{"Open the scene’s key list to edit all morphs."}else{"表情をまとめて操作するには、シーンの「キー一覧」に戻ってください。"});
                 let d=self.dm();
                 ensure!(actor==d.actor&&d.scene.actors.get(actor).is_some_and(|a|a.accessory.is_empty()&&!a.model.morphs.is_empty()),
-                    if en{"Select a model with morphs."}else{"モーフがあるモデルを選択してください"});
+                    if en{"Select a model with morphs."}else{"モーフがあるモデルを選択してください。"});
                 let empty_reset=d.with_pending_undo(|d|match change{
                     MorphAction::Reset=>Ok(d.preview_neutral()?==0),
                     MorphAction::Restore=>{
-                        ensure!(d.reviewing_face_reset(),if en{"No morph reset to undo."}else{"取り消せる表情のリセットがありません"});
+                        ensure!(d.reviewing_face_reset(),if en{"There is no morph reset to undo."}else{"取り消せる表情のリセットはありません。"});
                         d.revert_faces();
                         Ok(false)
                     }
                     MorphAction::Record=>{d.record_faces(None,true)?;Ok(false)}
                 })?;
                 if empty_reset{
-                    self.messages.push(if en{"All morphs are already at zero."}else{"すべての表情がすでに0です"}.into());
+                    self.messages.push(if en{"All morphs are already at zero."}else{"すべてのモーフの強さはすでに 0 です。"}.into());
                 }
             }
             Adjust{request}=>{
@@ -521,7 +521,7 @@ impl Editor{
                 if let Some(paths)=self.picker(self.d(),"open")
                     .add_filter("M3WE / MMD / VOCALOID",&types)
                     .add_filter("VOCALOID",crate::vsq::EXTENSIONS)
-                    .add_filter("Media",&["wav","mp3","ogg","flac","m4a","aac","mp4","avi","mov","m4v","mkv","wmv","png","bmp","jpg","jpeg","tga","dds","tiff","tif"]).pick_files(){
+                    .add_filter(if self.prefs.english(){"Audio, video and images"}else{"音声・動画・画像"},&["wav","mp3","ogg","flac","m4a","aac","mp4","avi","mov","m4v","mkv","wmv","png","bmp","jpg","jpeg","tga","dds","tiff","tif"]).pick_files(){
                     if let Some(first)=paths.first(){self.picked("open",first);}
                     self.queue_files(paths)?;
                 }
@@ -752,7 +752,7 @@ impl Editor{
             CameraValues{camera,frame,revision,values,perspective}=>{
                 let d=self.dm();
                 ensure!(d.target==Target::Camera && d.scene.rig.camera==camera && d.frame==frame && d.changed.to_string()==revision,
-                    if d.english_ui{"Camera or frame changed. Reopen the editor."}else{"カメラかフレームが変わりました。数値入力を開き直してください"});
+                    if d.english_ui{"The selection, frame or project has changed. Reopen the camera values."}else{"選択中のカメラ、現在のフレーム、または作品の内容が変わりました。カメラの数値入力を開き直してください。"});
                 d.apply_camera_fields(values,perspective)?;
             }
             LightPreset{light,preset}=>{
@@ -790,7 +790,8 @@ impl Editor{
                 ensure!(frames.is_none_or(|n|n<=1_000_000) && source.is_none_or(|i|i<d.scene.rig.cameras.len()),
                     "カメラとディゾルブの長さを確認してください");
                 if let Some(to)=to{
-                    ensure!(to<=d.scene.end && (from==to||!d.scene.rig.cuts.contains_key(&to)),"別の切り替え位置と重なっています");
+                    ensure!(to<=d.scene.end,if d.english_ui{"Choose a camera switch within the scene."}else{"シーンの最終フレームまでの範囲で切り替え位置を指定してください。"});
+                    ensure!(from==to||!d.scene.rig.cuts.contains_key(&to),if d.english_ui{"There is already a camera switch here. Choose another frame."}else{"このフレームにはすでにカメラの切り替えがあります。別のフレームを指定してください。"});
                 }
                 d.edit_shot(Some((from,camera)),to.map(|n|(n,source.unwrap_or(camera))),frames);
             }

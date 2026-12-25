@@ -69,7 +69,7 @@ function CameraFields({s,frame,close}:{s:Workspace,frame:number,close:()=>void})
     <div className="strip">
       <Switch value={perspective?'view':'flat'} options={[['view',t('透視投影','Perspective')],['flat',t('平行投影','Orthographic')]]} change={id=>project(id==='view')}/>
       <span className="spring"/>
-      <Btn tip={t('構図を初期値に戻す。投影方法は維持','Reset framing and keep projection')}
+      <Btn tip={t('投影方法を変えずに構図を初期値に戻す','Reset the framing and keep the projection mode')}
         onClick={()=>edit(defaultValues)}>{t('初期値','Defaults')}</Btn>
     </div>
     {[0,3,6].map(from=><section key={from}>
@@ -95,7 +95,7 @@ function LightDirections({s}:{s:Workspace}){
   const run=(preset:string)=>send('lightPreset',{light:s.rig.light,preset},s.tab)
   if(s.rig.lights[s.rig.light].kind!=='Directional')
     return <Btn tip={t('このフレームのライトを初期化','Reset light at this frame')} onClick={()=>run('Reset')}>{t('初期化','Reset')}</Btn>
-  return <Menu tip={t('現在のフレームに方向を登録。色は維持','Key a direction and keep the current color')} items={[
+  return <Menu tip={t('色を変えずに現在のフレームにライトの方向を登録','Key the light direction at this frame without changing its color')} items={[
     ...[['UpperRight',t('右上から','Upper right')],['UpperLeft',t('左上から','Upper left')],['Top',t('真上から','Above')],
       ['Front',t('正面から','Front')],['Backlight',t('逆光','Backlight')]].map(([id,label])=>({label,run:()=>run(id)})),
     '',{label:t('方向と色を初期化','Reset direction and color'),run:()=>run('Reset')}
@@ -126,7 +126,7 @@ export function RigDetails({s,light,frame}:{s:Workspace,light:boolean,frame:numb
       <span className="spring"/>
       <Btn tip={t('構図を確認','Look through camera')} icon="camera" active={r.finder===i} onClick={()=>rig({Look:i})}/>
       <Menu tip={t('今の構図でカメラ追加','Add camera from view')} icon="plus" arrow={false} items={cameraItems()}/>
-      <Btn tip={i===0?t('最初のカメラは削除できません','Cannot remove first camera'):used?t('出力に使用中','Used by output'):t('カメラ削除','Remove camera')} disabled={!i||used} icon="delete" onClick={()=>rig('RemoveCamera')}/>
+      <Btn tip={i===0?t('最初のカメラは削除できません。','The first camera cannot be deleted.'):used?t('出力に使用中','Used by output'):t('カメラ削除','Remove camera')} disabled={!i||used} icon="delete" onClick={()=>rig('RemoveCamera')}/>
     </div>
     <div className="strip">
       <Btn tip={t('操作ビューの構図をキーに登録','Key the current work view')} disabled={s.camera} onClick={()=>send('bindView')}>{t('構図を登録','Key view')}</Btn>

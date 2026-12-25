@@ -45,7 +45,7 @@ export function PathsPanel({s}:{s:Workspace}){
         <span className="spring"/>
         <label><input type="checkbox" checked={numbers} onChange={e=>update({numbers:e.target.checked})}/>{t('フレーム番号','Frame labels')}</label>
       </div>
-      {!!radius&&<p>{t('設定後、操作ビューで点をクリックするとキーを選択できます。移動できるボーンはドラッグで調整できます。','After closing this dialog, click a point in the work view to select a key or drag a movable bone’s key.')}</p>}
+      {!!radius&&<p>{t('操作ビューで軌跡上の点をクリックすると、対応するキーを選択できます。移動できるボーンは、点をドラッグして位置を調整できます。','Click a point on the path to select its key. For movable bones, drag a point to adjust the position.')}</p>}
     </section>
     <section>
       <strong className="section-title">{t('前後の姿勢　表示間隔','Ghost poses · frame offset')}</strong>
@@ -58,7 +58,7 @@ export function PathsPanel({s}:{s:Workspace}){
         {feet.map(row=><Btn key={row.name} active={equal(row.target,s.target)} tip={row.name} onClick={()=>{enable(false);void send('choose',{target:row.target})}}>{row.name}</Btn>)}
         <span className="spring"/>
         {c.busy?<Btn tip={t('結果を破棄します','Discard the pending result')} onClick={()=>contact('cancel')}>{t('中止','Cancel')}</Btn>:
-        <Btn tip={t('最初のフレームからのずれを調べます','Measure drift from the first frame')} disabled={!c.ready} onClick={()=>contact('measure')}>{t('ずれを測定','Measure drift')}</Btn>}
+        <Btn tip={t('区間の先頭からの足のずれを調べます。','Measure foot drift from the first frame of the range.')} disabled={!c.ready} onClick={()=>contact('measure')}>{t('ずれを測定','Measure drift')}</Btn>}
       </div>
       <p>{c.error??(c.busy?t('足首の位置を計算中…','Checking ankle positions…'):!c.peak?
         t('足を固定したい区間に再生範囲を合わせ、左右どちらかの足IKを選びます。','Set the playback range to the contact interval and select a foot IK controller.'):
@@ -70,7 +70,7 @@ export function PathsPanel({s}:{s:Workspace}){
         <span>{t('補正後','After')}　{c.proposal[0].toFixed(4)}　+{c.proposal[1]} {t('キー','keys')}</span>
         <span className="spring"/><label><input type="checkbox" disabled={!c.ready} checked={correct} onChange={e=>enable(e.target.checked)}/>{t('足の滑りを補正','Correct drift')}</label>
       </div>}
-      {c.peak&&!c.proposal&&<p>{t('ずれを減らせる補正はありません。','No correction would reduce the drift.')}</p>}
+      {c.peak&&!c.proposal&&<p>{t('今の設定で足のずれを減らせる補正は見つかりませんでした。','No correction reduced foot drift with these settings.')}</p>}
     </section>
   </PreviewDialog>
 }

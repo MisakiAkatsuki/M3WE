@@ -105,7 +105,7 @@ export function ModelAdd({data,tab}:{data:Candidates,tab:string}){
     </div>
     <div className="model-add-actions">
       {data.blocked?<span className="danger" role="alert">{data.blocked}</span>:data.solo?
-        <label title={t('操作ビューだけに適用します。レンダリングには影響しません。','Work view only. Rendered output is unchanged.')}>
+        <label title={t('操作ビューだけでモデルを単独表示します。書き出す映像には影響しません。','This isolates the model in the work view. Exports are unchanged.')}>
           <input type="checkbox" checked={solo} onChange={e=>setSolo(e.target.checked)}/>{t('追加したモデルを単独で表示','Show the new model alone in the work view')}
         </label>:card&&!card.error&&<span className="text">{t('ボーン','Bones')}　{card.bones}　　 {t('モーフ','Morphs')}　{card.morphs}</span>}
       <span className="spring"/>

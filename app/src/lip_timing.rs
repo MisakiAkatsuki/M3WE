@@ -177,8 +177,8 @@ impl Region {
         let current = note.hi - note.lo;
         let max = current + 1_000_000u32.saturating_sub(self.end);
         ensure!((1..=max).contains(&frames), "{}", if en {
-            format!("Enter a pause of 1–{max} whole frames.")
-        } else { format!("間の長さは 1 ～ {max} F の整数で指定してください") });
+            format!("Enter a whole number of frames between 1 and {max} for the pause.")
+        } else { format!("間の長さは 1～{max} F の整数で指定してください。") });
         Ok(frames as i32 - current as i32)
     }
 
@@ -187,8 +187,8 @@ impl Region {
         let min = n.lo + 1;
         let max = n.hi + 1_000_000u32.saturating_sub(self.end);
         ensure!((min..=max).contains(&end), "{}", if en {
-            format!("Enter a whole frame from {min} to {max} for the end of the pause.")
-        } else { format!("間の終了は {min} ～ {max} F の整数で指定してください") });
+            format!("Enter an end frame between {min} and {max} for the pause.")
+        } else { format!("間の終了フレームは {min}～{max} の整数で指定してください。") });
         Ok(end - n.lo)
     }
 
@@ -290,7 +290,7 @@ impl Region {
         let plan = self.sound_length(index)
             .context("区間を変更するか、隣の音の固定を解除してください")?;
         let (start_shift, end_shift) = plan.shifts(frames).with_context(||
-            format!("隣の音に最低 1 F 必要です。この音は {} F まで伸ばせます", plan.max()))?;
+            format!("隣の音には最低 1 F 必要です。この音は {} F まで伸ばせます。", plan.max()))?;
         // Check everything before writing. Shift both sides by the same
         // amount to preserve silent gaps between imported score notes.
         if start_shift != 0 {
@@ -429,16 +429,16 @@ impl Spacing {
         let limit = if d.lyrics.wide { 1_000_000 } else { d.scene.end.max(d.last).min(1_000_000) };
         let fixed = d.start + self.fixed_frames;
         let en = d.english_ui;
-        ensure!(self.adjustable > 0, "{}", if en { "Unlock a sound to change its duration" }
-            else { "長さを変更したい音の固定を解除してください" });
+        ensure!(self.adjustable > 0, "{}", if en { "Unlock a sound to change its duration." }
+            else { "長さを変えたい音の固定を解除してください。" });
         let max = limit.saturating_sub(fixed) / self.adjustable;
         if max == 0 {
-            anyhow::bail!(if en { "Move the start earlier or shorten the reading" }
-                else { "開始を早めるか、読みを短くしてください" });
+            anyhow::bail!(if en { "The sounds do not fit. Move the start earlier or shorten the reading." }
+                else { "区間内にすべての音が収まりません。開始位置を早めるか、読みを短くしてください。" });
         }
         if frames == 0 || frames > max {
-            anyhow::bail!(if en { format!("Enter 1–{max} whole frames per sound") }
-                else { format!("1音の長さは 1 ～ {max} F の整数で指定してください") });
+            anyhow::bail!(if en { format!("Enter a whole number of frames between 1 and {max} per sound.") }
+                else { format!("1 音の長さは 1～{max} F の整数で指定してください。") });
         }
         Ok(fixed + self.adjustable * frames)
     }
@@ -460,9 +460,9 @@ impl Document {
         let text = text.trim();
         if spacing {
             if text.is_empty() {
-                ensure!(frames != Some(0), "{}", if en { "Enter a whole number of frames" }
-                    else { "1 ～ 1,000,000 F の整数で指定してください" });
-                let label = if en { "Set the spacing before entering kana" } else { "次に入力する読みの1音あたりの長さを指定します" };
+                ensure!(frames != Some(0), "{}", if en { "Enter a whole number of frames from 1 to 1,000,000." }
+                    else { "1～1,000,000 F の範囲で整数を入力してください。" });
+                let label = if en { "Set the duration of each sound for the next line you type." } else { "次に入力する読みの、1 音あたりの長さを指定してください。" };
                 return Ok((label.into(), None));
             }
             let prior = self.lyrics.timings.get(&self.actor);
@@ -483,17 +483,17 @@ impl Document {
                 let lo = self.start + notes[..index].iter().map(|n| spaced_length(n, frames)).sum::<u32>();
                 SoundTiming { lo, hi: lo + spaced_length(&notes[index], frames), phrase_end: end }
             });
-            let mut label = if en { format!("{} unlocked", plan.adjustable) }
-                else { format!("間隔を変更  {} 音", plan.adjustable) };
+            let mut label = if en { format!("This changes the duration of {} {}.", plan.adjustable, if plan.adjustable == 1 { "sound" } else { "sounds" }) }
+                else { format!("{} 音の長さを変更します。", plan.adjustable) };
             if plan.locked != 0 {
-                label += &if en { format!("    Keep {} locked durations", plan.locked) }
-                    else { format!("　固定した {} 音の長さは維持", plan.locked) };
+                label += &if en { format!(" The duration of {} locked {} stays the same.", plan.locked, if plan.locked == 1 { "sound" } else { "sounds" }) }
+                    else { format!("固定した {} 音の長さは変わりません。", plan.locked) };
             }
             if frames.is_some() {
                 let title = if en { "End" } else { "終了" };
                 label += &format!("　{title}  {} → {} F", self.last.saturating_sub(1), end.saturating_sub(1));
                 if end > self.scene.end {
-                    label += if en { "    Confirming extends the scene" } else { "　確定時に作品を延長" };
+                    label += if en { "    Applying this change will extend the scene." } else { "　確定するとシーンを延長します。" };
                 }
             }
             return Ok((label, timing));
@@ -502,8 +502,8 @@ impl Document {
         let draft = self.timing_draft(text);
         if let Some(r) = draft.filter(|r| r.moves_tail(i, self.moving_pause_tail())) {
             let Some(frames) = frames else {
-                return Ok((if en { "Enter a duration to shift the following sounds" }
-                    else { "間の長さに合わせて後ろの音と終了位置が動きます" }.into(), None));
+                return Ok((if en { "Changing the pause shifts the following sounds and the end of the line." }
+                    else { "間の長さを変えると、後ろの音とセリフの終了位置が一緒に移動します。" }.into(), None));
             };
             let delta = r.pause_delta(i, frames, en)?;
             let lo = r.notes[i].lo;
@@ -513,29 +513,29 @@ impl Document {
             let mut label = format!("{title}  {frames} F    {finish}  {} → {} F",
                 r.end.saturating_sub(1), end.saturating_sub(1));
             if end > self.scene.end {
-                label += if en { "    Confirming extends the scene" } else { "　確定時に作品を延長" };
+                label += if en { "    Applying this change will extend the scene." } else { "　確定するとシーンを延長します。" };
             }
             return Ok((label, Some(SoundTiming { lo, hi: lo + frames, phrase_end: end })));
         }
         let (length, note) = draft.and_then(|r| {
             Some((r.sound_length(i)?, r.notes.get(i)?))
         })
-            .context(if en { "Choose an unlocked sound" } else { "固定されていない音を選択してください" })?;
+            .context(if en { "Select an unlocked sound." } else { "固定されていない音を選択してください。" })?;
         let max = length.max();
         let Some(frames) = frames else {
-            return Ok((if en { format!("Duration  1–{max} F    The phrase length stays the same") }
-                else { format!("長さ  1 ～ {max} F　セリフ全体の長さは変わりません") }, None));
+            return Ok((if en { format!("Choose 1–{max} frames. The length of the line stays the same.") }
+                else { format!("1～{max} F で指定できます。セリフ全体の長さは変わりません。") }, None));
         };
         let (lo, hi) = length.shifts(frames).with_context(|| if en {
-            format!("Enter 1–{max} whole frames. Leave each neighbour at least 1 F.")
-        } else { format!("長さは 1 ～ {max} F の整数で指定してください。隣の音に最低 1 F 残します") })?;
+            format!("Enter a whole number of frames from 1 to {max}. Each adjacent sound needs at least one frame.")
+        } else { format!("1～{max} F の範囲で整数を入力してください。隣の音には最低 1 F 必要です。") })?;
         let timing = Some(SoundTiming {
             lo: note.lo.saturating_add_signed(lo),
             hi: note.hi.saturating_add_signed(hi),
             phrase_end: self.last,
         });
         if frames == length.current {
-            return Ok((if en { format!("Duration unchanged  {frames} F") } else { format!("長さは変わりません  {frames} F") }, timing));
+            return Ok((if en { format!("The duration remains {frames} F.") } else { format!("長さは {frames} F のままです。") }, timing));
         }
         let changes = [
             (if en { "Previous" } else { "前の音" }, length.previous, lo),
@@ -1070,10 +1070,10 @@ impl Document {
         let frame = r.notes[index].lo;
         let count = r.notes.len();
         match (self.english_ui, finished) {
-            (true, true) => format!("Last sound at {frame} F. Drag a boundary to fine-tune the timing."),
+            (true, true) => format!("The last sound starts at {frame} F. Drag a boundary to fine-tune the timing."),
             (false, true) => format!("最後の音は {frame} F からです。境界をドラッグして微調整できます。"),
-            (true, false) => format!("Sound {} / {count}   {frame} F    Space for next sound", index + 1),
-            (false, false) => format!("{} / {count} 音目　{frame} F　Space で次の音へ", index + 1),
+            (true, false) => format!("Sound {} / {count}   {frame} F    Press Space for the next sound.", index + 1),
+            (false, false) => format!("{} / {count} 音目　{frame} F　Space で次の音に進みます。", index + 1),
         }
     }
 

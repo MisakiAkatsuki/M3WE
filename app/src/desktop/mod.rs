@@ -9,6 +9,7 @@ use std::{path::{Path,PathBuf}, sync::{Arc,mpsc, atomic::{AtomicBool,Ordering}},
 use tauri::{Manager, Emitter, WebviewWindow};
 mod commands;
 mod dialog;
+mod feedback;
 mod sequence;
 mod composite;
 mod native_menu;
@@ -360,7 +361,7 @@ impl Editor {
         self.play=None;
         self.residency.play=None;
         self.sync_audio();
-        let _=self.window.emit("problem",format!("{e:#}"));
+        let _=self.window.emit("problem",feedback::display(format!("{e:#}"),self.prefs.english()));
     }
     fn handle(&mut self,msg:Mail) {
         if matches!(msg,Mail::Files{..}|Mail::File{..}|Mail::Audio{..}|Mail::Quit){self.cancel_grab();}
@@ -379,7 +380,7 @@ impl Editor {
                         let _=self.window.emit("tick",tick);
                     }
                 }
-                let _=reply.send(result.map_err(|e|format!("{e:#}")));
+                let _=reply.send(result.map_err(|e|feedback::display(format!("{e:#}"),self.prefs.english())));
             }
             Mail::Screen(e)=>self.screen_event(e),
             Mail::Dock(panel)=>{
@@ -486,8 +487,8 @@ impl Editor {
     fn run(&mut self,rx:mpsc::Receiver<Mail>){
         let timer=clock::Clock::new();
         if self.bench.is_none() && let Err(e)=self.recovery.start(self.tx.clone()) {
-            self.messages.push(if self.prefs.english(){format!("Recovery unavailable. {e}")}
-                else{format!("自動保存を開始できません。{e}")});
+            self.messages.push(if self.prefs.english(){format!("Automatic recovery is unavailable. Save your project manually.\n{e}")}
+                else{format!("復旧用の自動保存を開始できませんでした。作品を手動で保存してください。\n{e}")});
         }
         while !self.shutdown {
             if self.bench.is_some()&&self.play.is_none(){

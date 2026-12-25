@@ -74,12 +74,12 @@ export function PendingKeys({s}:{s:Workspace}){
       <button disabled={locked||!count} onClick={()=>confirmDiscard(true)}>{t('選択分を破棄…','Discard selected…')}</button>
       <span className="spring"/>
       <button disabled={saving} onClick={close}>{t('キャンセル','Cancel')}</button>
-      <button disabled={locked||!rows.length||!!needle} title={t('すべてのモデルの未登録の変更を登録','Key pending changes on all models')}
+      <button disabled={locked||!rows.length||!!needle} title={t('すべてのモデルとアクセサリの未登録の変更を登録','Record all pending changes on models and accessories')}
         onClick={()=>apply(true,true)}>{t('すべて登録','Key all')} ({rows.length})</button>
       <button className="prominent" disabled={locked||!count}
         onClick={()=>apply(true)}>{t('選択分を登録','Key selected')} ({count})</button></>}>
     {error?<p role="alert">{error}</p>:!data?<p role="status">{t('読み込み中…','Loading…')}</p>:stale?
-      <p role="alert">{t('未登録の内容が変わりました。一覧を開き直してください。','The edits have changed. Reopen the list.')}</p>:<>
+      <p role="alert">{t('一覧を開いた後にフレームや編集内容が変わりました。一覧を開き直してください。','The frame or edits changed while the list was open. Reopen it to review the latest changes.')}</p>:<>
       <div className="strip" inert={discard||saving}>
         <SearchBox label={t('モデル名・項目名で検索','Find a model or track')} value={query} change={setQuery} onEmptyEscape={close}/>
         <Btn tip={t('表示中の項目をすべて選択','Select all visible changes')} disabled={shown===visible.length}
@@ -104,7 +104,7 @@ export function PendingKeys({s}:{s:Workspace}){
         </div>)}
         {!visible.length&&<p className="empty">{t('該当する変更がありません','No matching changes')}</p>}
       </div>
-      {shown<count&&<p role="status">{t('検索結果に含まれない選択項目','Selected outside this search')}　{count-shown}</p>}
+      {shown<count&&<p role="status">{t('検索結果に表示されていない選択済みの項目','Selected items outside these results')}　{count-shown}</p>}
     </>}
   </Dialog>
 }

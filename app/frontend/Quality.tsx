@@ -11,9 +11,9 @@ type Filter='BaseLevel'|'Trilinear'|'Anisotropic'
 type Api='auto'|'dx12'|'vulkan'|'software'
 type Dxr={reflections:boolean,strength:number,target:'floor'|'stage'|'all',spread:number,samples:number}
 export const looks=()=>[
-  {look:'mmd',label:t('MMD標準','MMD standard'),hint:t('モデルのトゥーンと輪郭線を生かします','Retain the model’s toon colors and outlines')},
-  {look:'soft',label:t('ソフト','Soft'),hint:t('影の境目をぼかし、輪郭を淡くします','Soften shadow transitions and outlines')},
-  {look:'realistic',label:t('リアル','Realistic'),hint:t('光の方向と面の向きに合わせて立体感を出します','Emphasize depth with directional shading and highlights')}]
+  {look:'mmd',label:t('MMD標準','MMD standard'),hint:t('モデルのトゥーンの色と輪郭線を使います。','Uses the toon colors and outlines defined by the model.')},
+  {look:'soft',label:t('ソフト','Soft'),hint:t('影の境目をぼかし、輪郭を淡くします。','Softens shadow edges and lightens outlines.')},
+  {look:'realistic',label:t('リアル','Realistic'),hint:t('光の当たる角度に応じて明るさを変え、立体感を出します。','Shading follows the angle of the light to give surfaces more depth.')}]
 export function LookSwitch({s,stacked=false,value=s.drawing.look,onChange}:{s:Workspace,stacked?:boolean,value?:string,onChange?:(look:string)=>void}){
   const label=t('描画スタイル','Style')
   const choices=<Switch options={looks().map(({look,label})=>[look,label])} value={value} change={onChange??(look=>send('look',{look}))}/>
@@ -53,8 +53,8 @@ export function Quality({s,page}:{s:Workspace,page:QualityPage}){
   const devices:[Api,string][]=isMac?[['auto','Metal']]:[['auto',t('自動','Auto')],['dx12','DirectX 12'],['vulkan','Vulkan'],['software','CPU']]
   const filters:[Filter,string,string][]=[
     ['BaseLevel',t('なし','None'),t('原寸の画像を使います','Use original texture size')],
-    ['Trilinear',t('標準','Trilinear'),t('遠くにある模様のちらつきを抑えます','Interpolate between texture levels to reduce shimmer')],
-    ['Anisotropic',t('異方性 16×','Anisotropic 16×'),t('斜めに見える床などの模様を鮮明にします','Sharpen textures seen at an angle')]]
+    ['Trilinear',t('標準','Trilinear'),t('遠くの模様のちらつきを抑えます。','Reduces shimmer in distant textures.')],
+    ['Anisotropic',t('異方性 16×','Anisotropic 16×'),t('斜めから見た床などの模様を鮮明に表示します。','Keeps patterns sharp on surfaces viewed at an angle, such as floors.')]]
   const caps=[960,1440,1920,4096,0]
   const sections:[string,string][]=[
     ['quality',t('画質と表示','Display')],['quality-style',t('スタイルと影','Style and shadows')],['quality-gpu',t('GPU・物理','GPU and physics')]
@@ -72,9 +72,9 @@ export function Quality({s,page}:{s:Workspace,page:QualityPage}){
               tip={pixels===960?t('省電力プレビュー（長辺960 px）','Power saver (960 px)'):pixels?pixels+' px':t('表示欄と同じ解像度で描画','Render at native resolution')}
               onClick={()=>update('cap',{pixels})}>{pixels||t('等倍','Native')}</Btn>)}</div>
           <p>{q.memoryCap
-            ?t(`メモリの空きが少ないため、プレビューを長辺 ${q.memoryCap} px までに抑えています。余裕が戻ると選択した設定に戻ります。書き出し画質は変わりません。`,
+            ?t(`空きメモリが少ないため、プレビューの長辺を最大${q.memoryCap} pxに制限しています。空きが増えると元の設定に戻ります。書き出しの画質は変わりません。`,
                `Low memory. Preview limited to ${q.memoryCap} px until memory recovers. Export quality is unchanged.`)
-            :t('メモリ不足時はプレビューの解像度だけを下げます。',
+            :t('空きメモリが少なくなると、プレビューの解像度を下げます。書き出しの画質は変わりません。',
                'Preview resolution drops temporarily when memory is low. Export quality is unchanged.')}</p>
         </section>
         <section>
@@ -89,8 +89,8 @@ export function Quality({s,page}:{s:Workspace,page:QualityPage}){
           <div className="quality-choice">{Object.entries(displayColors).map(([profile,label])=>
             <Btn key={profile} tip={t(`${label}で表示を確認`, `Proof the display in ${label}`)} active={q.profile===profile} disabled={lock}
               onClick={()=>update('color',{profile})}>{label}</Btn>)}</div>
-          <p>{t('編集画面と出力モニターで色を確認できます。書き出す映像やAEに渡す色は変わりません。','Applies to the viewport and output monitor only. Export and AE colors stay unchanged.')}</p>
-          {!isMac&&q.profile==='displayP3'&&<p>{t('この画面ではsRGBの色域内で近似します。','Approximated within the sRGB gamut.')}</p>}
+          <p>{t('編集画面と出力モニターで色の見え方を確認できます。書き出す映像やAfter Effectsに渡す映像の色は変わりません。','Preview the colors in the editor and output monitor. This setting does not affect exports or footage sent to After Effects.')}</p>
+          {!isMac&&q.profile==='displayP3'&&<p>{t('この画面では、sRGBで表示できる範囲で色を再現します。','This display approximates colors within the sRGB gamut.')}</p>}
         </section>
         <DisplayOptions s={s}/>
       </>}
@@ -128,11 +128,11 @@ export function Quality({s,page}:{s:Workspace,page:QualityPage}){
             <div className="strip">{t('反射の強さ','Strength')}<span className="spring"/>
               <NumberBox label={t('反射の強さ','Strength')} v={Math.round(dxr.strength*100)} min={0} max={100} onSet={n=>rays({strength:n/100})}/>%
             </div>
-            {dxr.target==='floor'&&<p>{t('ステージの上向きの面に映り込みます。','Reflections appear on upward-facing stage surfaces.')}</p>}
+            {dxr.target==='floor'&&<p>{t('床など、ステージの上を向いた面に反射が映ります。','Reflections appear on upward-facing surfaces such as the stage floor.')}</p>}
           </>}
           <p>{!q.support||q.busy?t('描画方式を確認中…','Checking renderer…'):q.dxrAvailable?t('作品に保存され、プレビューと書き出しに反映されます。','Saved in the project. Used for preview and export.'):
-            isMac?t('Macでは通常の影を表示します。レイトレーシングにはWindowsとDXR対応のGPUが必要です。','These settings are for Windows DXR. Metal uses standard shadows.'):
-            shadow||dxr.reflections?t('プレビューでは通常の描画に切り替えています。DXR 1.1 対応のGPUで DirectX 12 を選択してください。','Preview is using rasterization. Choose DirectX 12 on a DXR 1.1 GPU.'):
+            isMac?t('Macでは通常の影を表示します。レイトレーシングを使うには、WindowsとDXR 1.1対応のGPUが必要です。','Mac previews use standard shadows. Ray tracing requires Windows and a GPU that supports DXR 1.1.'):
+            shadow||dxr.reflections?t('現在は通常の影を表示しています。レイトレーシングを使うには、DXR 1.1対応のGPUで「DirectX 12」を選んでください。','The preview uses standard shadows. For ray tracing, select DirectX 12 on a GPU that supports DXR 1.1.'):
             t('レイトレーシングにはDirectX 12とDXR 1.1対応のGPUが必要です。','Ray tracing requires DirectX 12 and a DXR 1.1 GPU.')}</p>
           {!isMac&&!q.dxrAvailable&&q.device!=='dx12'&&<div className="strip">
             <Btn tip={t('GPUと描画方式の設定を開く','Open GPU and renderer settings')} onClick={()=>pane.set('quality-gpu')}>
@@ -157,7 +157,7 @@ export function Quality({s,page}:{s:Workspace,page:QualityPage}){
             tip={device==='software'?t('CPUによる描画を試します','Use software rendering'):name} active={q.device===device}
             onClick={()=>update('device',{device})}>{name}</Btn>)}</div>}
           <p>{s.info?.gpu}</p>
-          {!isMac&&<p>{t('選択した方式が使えないときは、自動で切り替えます。','If the selected renderer is unavailable, the app switches automatically.')}</p>}
+          {!isMac&&<p>{t('選んだ描画方式が使えない場合は、利用できる方式に自動で切り替えます。','If the selected renderer is unavailable, M3WE switches to an available renderer.')}</p>}
         </section>
         <section>
           <label><input type="checkbox" checked={q.deform&&q.models>0} disabled={lock||!q.models}
@@ -179,18 +179,18 @@ export function Quality({s,page}:{s:Workspace,page:QualityPage}){
             ? <p>{!q.deform?t('「GPUでモデルを変形」をオンにすると使えます。','Enable GPU deformation to use these options.'):
               t('GPU変形に対応したモデルを開くと使えます。','Open a model that supports GPU deformation.')}</p>
             : <>
-              {q.springs&&<p>{q.springStatus==='unsupported'?t('このシーンの物理演算には通常方式を使います。','This scene uses the regular physics solver.'):
-                q.springStatus==='authored'?(s.forces.frozen?t('固定した範囲では保存済みの動きを使います。','Saved motion plays within the baked range.'):t('物理キーがあるため、通常の物理演算を使います。','Physics keys use the regular solver.')):
-                q.springStatus==='preparing'?t('GPUの準備中も通常方式で再生できます。','You can play with regular physics while the GPU is preparing.'):
-                q.springStatus==='next'?t('今回の再生は通常方式で続け、次の再生からGPUを使います。','Regular physics will continue until playback stops. GPU physics will start next time.'):
-                q.springStatus==='edit'?t('ポーズの編集中は通常方式を使います。','Uses regular physics while editing poses.'):
+              {q.springs&&<p>{q.springStatus==='unsupported'?t('このシーンではGPU物理演算を利用できないため、CPUで計算します。','GPU physics is unavailable for this scene. M3WE uses the CPU instead.'):
+                q.springStatus==='authored'?(s.forces.frozen?t('固定した範囲では保存済みの動きを使います。','Saved motion plays within the baked range.'):t('物理キーがあるため、CPUで物理演算を行います。','Physics keys are present, so this scene uses CPU physics.')):
+                q.springStatus==='preparing'?t('GPUの準備中も、CPUで物理演算を行いながら再生できます。','You can play the scene with CPU physics while the GPU is getting ready.'):
+                q.springStatus==='next'?t('今回はCPUで計算を続けます。次の再生からGPUに切り替わります。','M3WE uses CPU physics until you stop playback. GPU physics starts the next time you play.'):
+                q.springStatus==='edit'?t('ポーズの編集中はCPUで物理演算を行います。','M3WE uses CPU physics while you edit poses.'):
                 q.springStatus==='paused'?(s.physics==='Playback'?t('再生中にGPUで計算します。','GPU physics runs during playback.'):
-                t('シーンの物理演算が無効です。「計算のタイミング」で有効にできます。','Scene physics is off. Choose when to run it in Simulation.')):
-                t('物理パネルで動きを固定すると、作品の保存や映像出力に反映されます。','Bake a range in Physics to save and export GPU motion.')}</p>}
+                t('物理演算が無効です。物理パネルの「計算のタイミング」で有効にできます。','Physics is off. Choose when to run the simulation in the Physics panel.')):
+                t('GPUで計算した動きを保存して書き出すには、物理パネルで使いたい範囲の動きを固定してください。','To save and export GPU motion, bake the range you want in the Physics panel.')}</p>}
               {q.springs&&!s.dialogue&&!s.library&&!s.shelf&&<div className="strip">
                 <SolverLink/>
               </div>}
-              {q.rays&&<p>{!q.rayModels?t('モデル内の陰影に対応したモデルがありません。','No model supports this occlusion mode.'):
+              {q.rays&&<p>{!q.rayModels?t('このシーンには「モデル内の陰影」に対応するモデルがありません。','None of the models in this scene support model occlusion.'):
                 t('モデル内の陰影はプレビューにだけ反映されます。','Model occlusion applies to the preview only.')}</p>}
             </>}
         </section>

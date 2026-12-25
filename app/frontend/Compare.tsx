@@ -33,7 +33,7 @@ async function remember(tab:string){
     const frame=header.getUint32(0,true),ratio=header.getUint32(4,true)/header.getUint32(8,true)
     const src=URL.createObjectURL(new Blob([new Uint8Array(bytes,12)],{type:'image/png'}))
     assign(tab,{src,frame,ratio,split:shots.get().get(tab)?.split??null})
-    if(doc.get()?.tab===tab)alertMsg.set(frame+' F　'+t('比較元に設定しました。F5を押している間だけ表示できます','Reference saved. Hold F5 to view.'))
+    if(doc.get()?.tab===tab)alertMsg.set(frame+' F　'+t('比較元に設定しました。F5を押している間、比較元の画像を表示します。','Reference frame saved. Hold F5 to view it.'))
   }catch(e){error(e)}finally{pending.delete(tab)}
 }
 export function compareItems(s:Workspace):Entry[]{
@@ -54,7 +54,7 @@ export function useComparison(tab:string){
       if(e.repeat||document.querySelector('.popup,[role=dialog]'))return
       if(e.shiftKey){void remember(tab);return}
       if(shots.get().has(tab))held.set(tab)
-      else alertMsg.set(t('Shift＋F5で現在の画像を比較元に設定できます','Press Shift+F5 to remember this frame'))
+      else alertMsg.set(t('Shift＋F5を押すと、現在の画像を比較元に設定できます。','Press Shift+F5 to set this frame as the reference.'))
     }
     function release(e:KeyboardEvent){if(e.key==='F5')held.set(null)}
     function blur(){held.set(null)}
@@ -65,7 +65,7 @@ export function useComparison(tab:string){
 }
 export function CompareMenu({s}:{s:Workspace}){
   const ref=shots.use().get(s.tab)
-  return <Menu items={compareItems(s)} tip={t('比較元を表示  F5を長押し','View reference · hold F5')} className={ref?.split!=null?'comparing':''}>
+  return <Menu items={compareItems(s)} tip={t('F5を押している間、比較元を表示','Hold F5 to view the reference')} className={ref?.split!=null?'comparing':''}>
     {t('比較','Compare')}{ref?' '+ref.frame+' F':''}
   </Menu>
 }
@@ -86,7 +86,7 @@ function Frame({reference:r,tab,show,ratio}:{reference:Still,tab:string,show:boo
       <span>{t('比較元','Reference')}　{r.frame} F</span>
     </div>
     {!show&&<button className="compare-grip" role="slider" aria-valuemin={1} aria-valuemax={99} aria-valuenow={Math.round(at*100)}
-      title={t('左右にドラッグ　ダブルクリックで中央','Drag left or right · Double click to center')}
+      title={t('境界線を左右にドラッグします。ダブルクリックすると中央に戻ります。','Drag the divider left or right. Double-click to center it.')}
       aria-label={t('左右比較の境界','Split position')} style={{left}}
       onKeyDown={e=>{
         if(composing(e))return

@@ -223,9 +223,9 @@ impl Document {
     }
     pub(crate) fn shelf_no_match(&self) -> &'static str {
         if self.english_ui {
-            "No matching bones selected"
+            "Select a bone used in this pose."
         } else {
-            "選択と共通のボーンがありません"
+            "このポーズに含まれるボーンを選択してください。"
         }
     }
     // Keep the requested strength while a scope or slot has no common bones.
@@ -419,7 +419,7 @@ impl Document {
         } else {
             ensure!(!bank.contains_name(&name), "同じ名前のポーズがあります");
         }
-        let message = format!("「{name}」をこのモデルに一時保存しました");
+        let message = format!("「{name}」をこのモデルに一時保存しました。");
         bank.selected = bank.items.len();
         bank.items.push(StoredPose {
             name,
@@ -451,11 +451,11 @@ impl Document {
         crate::pose_clipboard::apply(self, transforms);
         if !self.draft.manual {
             Ok(format!(
-                "{count} 本のポーズを {} F に登録しました",
+                "{} F に {count} 本のボーンのキーを登録しました。",
                 self.frame
             ))
         } else {
-            Ok(format!("{count} 本のポーズを未登録で適用しました"))
+            Ok(format!("{count} 本のボーンにポーズを適用しました。変更を残すにはキーを登録してください。"))
         }
     }
     pub(super) fn shelf_command(&mut self, cmd: Command) -> Result<String> {
@@ -503,9 +503,9 @@ impl Document {
                         .context("取り消せる一時ポーズの削除はありません")?;
                     pose.name = bank.available_name(pose.name);
                     let message = if self.english_ui {
-                        format!("Restored pose “{}”", pose.name)
+                        format!("Restored the temporary pose “{}”.", pose.name)
                     } else {
-                        format!("一時ポーズ「{}」を元に戻しました", pose.name)
+                        format!("一時ポーズ「{}」を復元しました。", pose.name)
                     };
                     bank.selected = index.min(bank.items.len());
                     bank.items.insert(bank.selected, pose);
@@ -514,9 +514,9 @@ impl Document {
                     ensure!(bank.selected < bank.items.len(), "削除する一時ポーズがありません");
                     let pose = bank.items.remove(bank.selected);
                     let message = if self.english_ui {
-                        format!("Deleted pose “{}”", pose.name)
+                        format!("Deleted the temporary pose “{}”.", pose.name)
                     } else {
-                        format!("一時ポーズ「{}」を削除しました", pose.name)
+                        format!("一時ポーズ「{}」を削除しました。", pose.name)
                     };
                     bank.deleted.push_back((bank.selected, pose));
                     if bank.deleted.len() > crate::edit::HISTORY_LIMIT {

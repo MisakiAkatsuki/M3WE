@@ -140,12 +140,12 @@ impl Editor{
             }
             SelectEnabled=>{
                 let count=bodies::select_enabled(d)?;
-                self.messages.push(if d.english_ui{format!("Selected {count} keys with physics enabled")}else{format!("物理演算がオンのキーを{count}個選択しました")});
+                self.messages.push(if d.english_ui{format!("Selected {count} {} with physics enabled.",if count==1{"key"}else{"keys"})}else{format!("物理演算がオンのキーを {count} 個選択しました。")});
             }
             Convert{scope,method}=>{
                 ensure!(scope<3&&method<3,"対象のキーと操作を選び直してください");
                 let count=bodies::plan(d,&bodies::simulated(d),scope,method).apply(d)?;
-                self.messages.push(if d.english_ui{format!("Updated {count} physics keys")}else{format!("物理演算の設定を{count}キーで変更しました")});
+                self.messages.push(if d.english_ui{format!("Updated the physics settings for {count} {}.",if count==1{"key"}else{"keys"})}else{format!("{count} 個のキーで物理演算の設定を変更しました。")});
             }
             Trace=>{ensure!(d.record_traced()?,"トレースするボーンを選んでください");}
         }

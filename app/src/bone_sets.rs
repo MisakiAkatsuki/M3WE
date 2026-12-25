@@ -494,9 +494,9 @@ impl crate::edit::Document {
                     "元に戻せるセット編集はありません"
                 );
                 message = if d.english_ui {
-                    "Selection set edit undone.".into()
+                    "Undid the edit to the selection set.".into()
                 } else {
-                    "選択セットの編集を元に戻しました".into()
+                    "選択セットの編集を元に戻しました。".into()
                 };
             }
             ClearNumbers => {
@@ -526,7 +526,7 @@ impl crate::edit::Document {
                     if d.english_ui {
                         "Select the bones to reset."
                     } else {
-                        "対象のボーンを選択してください"
+                        "初期化するボーンを選択してください。"
                     }
                 );
                 let mut values = [None; 6];
@@ -539,13 +539,13 @@ impl crate::edit::Document {
                 let f = d.frame;
                 message = match (d.english_ui, count, d.draft.manual) {
                     (true, 0, _) => "The selected axes are already zero.".into(),
-                    (false, 0, _) => "選択した軸はすべて 0 です".into(),
+                    (false, 0, _) => "選択した軸の値はすでにすべて 0 です。".into(),
                     (true, _, true) => {
-                        format!("Reset {count} bones at frame {f}    Press Enter to key")
+                        format!("Reset {count} {} at frame {f}. Press Enter to record the changes.", if count == 1 { "bone" } else { "bones" })
                     }
-                    (false, _, true) => format!("{count} 本のボーンを初期化   {f} F　Enter で登録"),
-                    (true, _, false) => format!("Reset {count} bones at frame {f}"),
-                    (false, _, false) => format!("{count} 本のボーンを初期化   {f} F"),
+                    (false, _, true) => format!("{f} F で {count} 本のボーンを初期化しました。Enter でキーを登録できます。"),
+                    (true, _, false) => format!("Reset {count} {} at frame {f}.", if count == 1 { "bone" } else { "bones" }),
+                    (false, _, false) => format!("{f} F で {count} 本のボーンを初期化しました。"),
                 };
                 return Ok(message);
             }
@@ -603,9 +603,9 @@ impl crate::edit::Document {
                 let count = d.recall_bones(i, op, &picked)?;
                 let focus = d.title();
                 message = if d.english_ui {
-                    format!("{count} bones selected    Active bone: {focus}")
+                    format!("Selected {count} {}. The active bone is {focus}.", if count == 1 { "bone" } else { "bones" })
                 } else {
-                    format!("ボーンを {count} 本選択しました    基準 {focus}")
+                    format!("ボーンを {count} 本選択しました。基準は「{focus}」です。")
                 };
             }
             Remove(i) => {

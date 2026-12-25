@@ -78,7 +78,7 @@ function Histogram({desk:d}:{desk:Desk}){
     let timer=window.setTimeout(read,165)
     return ()=>{alive=false;clearTimeout(timer)}
   },[d.s.revision,d.stack,f,playing])
-  const label=t('補正後のRGBヒストグラム　停止時に更新','Final RGB histogram · Updates while paused')
+  const label=t('補正後のRGBヒストグラムは、再生を止めると更新されます。','The RGB histogram shows the adjusted image and updates when playback stops.')
   const max=Math.max(1,...rgb.flat().sort((a,b)=>b-a).slice(3))
   return <svg className="comp-hist" viewBox="0 0 128 48" preserveAspectRatio="none" role="img" aria-label={label}>
     <title>{label}</title>
@@ -169,7 +169,7 @@ function EffectFields({desk:d,f}:{desk:Desk,f:Effect}){
         </select>
       </label>
       {f.depthMap&&<>
-        <div className="comp-depth-note">{t('ピント位置はカメラの注視点が0です。マイナスで手前、プラスで奥に移動します。','Focus starts at the camera target. Negative values move it closer, positive values farther away.')}</div>
+        <div className="comp-depth-note">{t('0でカメラの注視点にピントが合います。負の値で手前に、正の値で奥にピントを移せます。','At zero, the camera focuses on its target. Negative values bring the focus closer, and positive values move it farther away.')}</div>
         {Object.entries(depthParams).map(([k,desc])=><Parameter desk={d} key={k} spec={desc} access={l=>get(l).params[k]}/>)}
       </>}
       {subjectFocus&&!f.depthMap&&<label className="comp-field">{t('ピント','Focus')}
@@ -178,7 +178,7 @@ function EffectFields({desk:d,f}:{desk:Desk,f:Effect}){
     {f.kind==='vignette'&&f.params.amount&&<>
       <div className="comp-gradient">{color('dark')}<span className="spring"/>{color('light')}</div>
       <VignetteCenter desk={d} f={f}/>
-      <span className="comp-depth-note">{t('強さがマイナスで周辺を暗く、プラスで明るくします。','Negative values darken the edges. Positive values lighten them.')}</span>
+      <span className="comp-depth-note">{t('負の値を指定すると画面の周辺が暗くなり、正の値を指定すると明るくなります。','Negative values darken the edges. Positive values lighten them.')}</span>
     </>}
     {Object.entries(effectParams(f)).map(([k,desc])=><Parameter desk={d} key={k} spec={desc} access={l=>get(l).params[k]}/>)}
     {f.kind==='glow'&&<label className="comp-check"><input type="checkbox" checked={!!f.only} onChange={()=>set(it=>it.only=!it.only)}/>{t('光だけを合成','Composite glow only')}</label>}
@@ -228,7 +228,7 @@ function Effects({desk:d}:Props){
           {open===f.id&&<EffectFields desk={d} f={f}/>}
         </div>
       })}
-      {!l.effects.length&&<p className="comp-note">{t('「追加」からエフェクトを選択','Choose an effect from Add')}</p>}
+      {!l.effects.length&&<p className="comp-note">{t('「追加」からエフェクトを選んでください。','Select Add and choose an effect.')}</p>}
     </div>
   </>
 }
@@ -246,7 +246,7 @@ function LayerMenu({desk:d}:Props){
     t('ラベルの色','Label color'),
     ...[t('青','Blue'),t('緑','Green'),t('紫','Violet'),t('オレンジ','Orange'),t('水色','Cyan'),t('ピンク','Pink')].map((label,i)=>({label,checked:l.color===i,run:()=>d.edit(l.id,x=>x.color=i)})),'',
     {label:t('全レイヤーを削除','Delete all layers'),icon:'delete',danger:true,run:d.clearLayers,
-      hint:t('テキストと調整レイヤーをすべて削除します。元に戻す操作で復元できます','Remove all text and adjustment layers. Undo restores them.')}
+      hint:t('テキストレイヤーと調整レイヤーをすべて削除します。「元に戻す」で復元できます。','This removes all text and adjustment layers. Choose Undo to restore them.')}
   ]
   return <Menu items={options} icon="more" arrow={false} tip={t('レイヤーの操作','Layer options')}/>
 }
@@ -276,11 +276,11 @@ function PresetGallery({desk:d}:Props){
     return ()=>{alive=false;clearTimeout(timer)}
   },[frame,playing,d.s.tab,d.s.revision,actor,d.gallery])
   return <div className="comp-gallery" style={{'--sheet':sheet&&!failed?'url(data:image/png;base64,'+sheet+')':'none'} as React.CSSProperties}>
-    <p>{playing?t('停止するとサムネイルが更新されます','Pause to update thumbnails'):
-      failed?t('画像を取得できません。各項目にポインターを合わせて確認できます。','Thumbnails unavailable. Hover to preview.'):
-      d.mode==='before'?t('「適用後」か「左右比較」で効果を確認できます','Choose After or Split to see effects.'):
-      d.layers.some(l=>!l.text)?t('選ぶと調整レイヤーを置き換えます。テキストは残ります。','Choosing a preset replaces adjustments and keeps text.'):
-      t('ポインターを合わせてプレビュー。クリックで適用します。','Hover to preview. Click to apply.')}</p>
+    <p>{playing?t('再生を止めるとサムネイルが更新されます。','Thumbnails update when you stop playback.'):
+      failed?t('サムネイルを取得できませんでした。プリセットにポインターを合わせると効果を確認できます。','Thumbnails are unavailable. Hover over a preset to preview it.'):
+      d.mode==='before'?t('「適用後」または「左右比較」を選ぶと効果を確認できます。','Choose After or Split to see the effects.'):
+      d.layers.some(l=>!l.text)?t('プリセットを適用すると調整レイヤーが置き換わります。テキストレイヤーは残ります。','Applying a preset replaces the adjustment layers and keeps the text layers.'):
+      t('プリセットにポインターを合わせると効果を確認できます。クリックすると適用されます。','Hover over a preset to preview it. Click to apply it.')}</p>
     {groups.map(([from,to,ja,en])=><section key={from}>
       <strong>{t(ja,en)}</strong>
       <div>{presetKeys.slice(from,to).map((k,index)=>{

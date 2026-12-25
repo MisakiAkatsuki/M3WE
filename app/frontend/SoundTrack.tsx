@@ -108,7 +108,7 @@ export function SoundTrack({s,x,dx,frame,width,height,wheel}:Props){
     const active=q===track
     const title=track?.text??t('新規セリフ','New phrase')
     return <div key={track?.slot??'new'} className={'speech-bar '+(track?'':'draft')} aria-current={active} data-muted={track?.active===false}
-      style={bounds(r)} title={title+'　'+r.start+' – '+(r.end-1)+' F · '+t('中央で移動、端で長さを変更','Drag to move, drag ends to resize')}
+      style={bounds(r)} title={title+'　'+r.start+' – '+(r.end-1)+' F · '+t('中央をドラッグすると移動し、端をドラッグすると長さが変わります。','Drag the middle to move the phrase or either end to change its duration.')}
       onPointerDown={e=>rangeDrag(e,track,0)}>
       <i title={t('開始を変更','Adjust start')} onPointerDown={e=>rangeDrag(e,track,-1)}/>
       {track&&<button title={track.active?t('セリフを無効化','Mute phrase'):t('セリフを有効化','Enable phrase')}
@@ -182,7 +182,7 @@ export function SoundTrack({s,x,dx,frame,width,height,wheel}:Props){
         {cls==='opening'&&p.point&&<strong>{p.point[1]}%</strong>}
         {cls==='reading-row'&&(p.shift!==undefined?<strong>{p.shift>0?'+':''}{p.shift} F</strong>:
           <Btn icon="boundaries" active={picking} disabled={!q||q.notes.length<2}
-            tip={t('ドラッグで仕切りを複数選択　Shift＋ドラッグでも選択できます','Select boundaries by dragging · Shift-drag also works')}
+            tip={t('ドラッグすると複数の仕切りを選べます。Shift＋ドラッグでも選択できます。','Drag to select several boundaries. You can also hold Shift while dragging.')}
             onClick={()=>pick(!picking)}>{picking?t('範囲を選択','Drag to select'):t('仕切り','Edges')}{edgeSel.length?' '+edgeSel.length:''}</Btn>)}
       </div>
       <div className="pron-lane" onPointerDown={e=>{if(e.shiftKey||picking&&cls==='reading-row')box(e)}}>{content}</div>
@@ -209,7 +209,7 @@ export function SoundTrack({s,x,dx,frame,width,height,wheel}:Props){
           </button>})}
         {q.notes.map((n,i)=>i&&visible(n.lo,n.lo)?<i className="note-edge" key={i} data-chosen={edgeSel.includes(i)}
           style={{left:x(n.lo+(edgeSel.includes(i)?p.shift??0:0))}}
-          title={t('ドラッグで調整　Ctrlで近い音から調整　Shift＋ドラッグで複数選択','Drag to adjust · Ctrl for nearest · Shift-drag to select')}
+          title={t('ドラッグすると前後の音の長さを調整できます。Ctrlを押すと近い音から長さが変わります。Shift＋ドラッグで複数の仕切りを選べます。','Drag to adjust the sounds on either side. Hold Ctrl to adjust the nearest sounds first. Shift+drag to select several boundaries.')}
           onPointerDown={e=>boundary(e,i)}/>:null)}
         {p.selection&&<div className="pron-box" style={{left:p.selection[0],width:p.selection[1]-p.selection[0]}}/>}
       </>,52,'reading-row')}
@@ -250,8 +250,8 @@ export function SoundTrack({s,x,dx,frame,width,height,wheel}:Props){
         </div>
       }),30,'blend-row'))}
     </div>:<div className="pron-intro" onPointerDown={empty}>
-      <strong>{t('トラックをドラッグして区間を選択','Drag on the track to set the range')}</strong>
-      <span>{t('「読み」にひらがな・カタカナを入力して Enter','Enter kana in the Reading field and press Enter')}</span>
+      <strong>{t('トラックをドラッグして、セリフの区間を選びます。','Drag across the track to select a range for the phrase.')}</strong>
+      <span>{t('「読み」にひらがなかカタカナを入力し、Enterを押してください。','Enter hiragana or katakana in Reading and press Enter.')}</span>
     </div>}
   </div>
 }

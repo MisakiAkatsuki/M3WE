@@ -749,7 +749,7 @@ export function Timeline({s,mode,change}:{s:Workspace,mode:Mode,change:(m:Mode)=
         ]}>{filter==='axes'?t('軸別','Channels'):filter==='event'?t('制御キー','Controls'):filter==='display'?t('表示枠','Group'):filter==='picked'?t('選択ボーン','Picked'):filter==='keyed'?t('キーあり','Keyed'):filter==='bone'?t('ボーン','Bones'):filter==='morph'?t('モーフ','Morphs'):filter==='scene'?t('シーン','Scene'):t('すべて','All')}</Menu>
         <Switch value={format} change={formatSet} options={[[ 'keys',t('キー','Keys')],['bar',t('区間','Bars')],['grid',t('方眼','Grid')]]}/>
           </>:<>
-          <Btn icon="boundaries" tip={t('2つ以上のキーを選択し、左右の端で時間、上下の端で値を伸縮','Select two or more keys. Drag the sides to stretch time or top and bottom to scale values.')} active={region} onClick={()=>regionSet(!region)}>{t('範囲変形','Transform')}</Btn>
+          <Btn icon="boundaries" tip={t('キーを2つ以上選び、左右の端をドラッグすると時間を、上下の端をドラッグすると値を伸縮できます。','Select two or more keys. Drag the left or right edge to scale time, or the top or bottom edge to scale values.')} active={region} onClick={()=>regionSet(!region)}>{t('範囲変形','Transform')}</Btn>
           <Btn tip={t('選択中の軸だけを表示  /','Show only active channel  /')} active={solo} onClick={()=>soloSet(!solo)}>{t('単独','Solo')}</Btn>
           <Btn tip={t('補間後の1秒あたりの変化量','Rate of change per second after interpolation')} active={speed} onClick={()=>speedSet(!speed)}>{t('速度','Speed')}</Btn>
           <Btn tip={t('選択中のキー情報','Show selected key details')} active={hud} onClick={()=>showHud(!hud)}>HUD</Btn>
