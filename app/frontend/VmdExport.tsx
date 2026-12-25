@@ -1,7 +1,7 @@
 import {useState} from 'react'
 import {pane,send,t,vmdReview} from './store'
 import type {Workspace} from './store'
-import {Panel} from './Panel'
+import {Dialog} from './Panel'
 import {SearchBox,Btn} from './widgets'
 import './management.css'
 
@@ -36,7 +36,7 @@ function Review({s,data}:{s:Workspace,data:VmdOptions}){
     try{await send('saveAsset',{kind:'vmd',review:{actor,version,selected}},tab)}
     finally{busy(false)}
   }
-  return <Panel center title={t('モーションの書き出し　VMD','Export motion · VMD')} width={478}>
+  return <Dialog title={t('モーションの書き出し　VMD','Export motion · VMD')} width={478}>
     <strong className="text" title={data.name}>{data.name}</strong>
     <p>{t('モデルに割り当てていないトラックも選んで書き出せます。作品のキーは変わりません。',
       'Choose which unmatched tracks to include. Keys in the project stay unchanged.')}</p>
@@ -63,5 +63,5 @@ function Review({s,data}:{s:Workspace,data:VmdOptions}){
       <Btn tip={t('書き出さずに閉じる','Close without exporting')} onClick={()=>pane.set(null)}>{t('キャンセル','Cancel')}</Btn>
       <button className="prominent" disabled={saving||!!s.output.active||outdated||(!total&&!data.layers)} onClick={save}>{t('保存先を指定…','Save as…')}</button>
     </div>
-  </Panel>
+  </Dialog>
 }

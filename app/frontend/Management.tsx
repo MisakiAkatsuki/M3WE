@@ -4,7 +4,7 @@ import {invoke} from '@tauri-apps/api/core'
 import {error,pane,t,send,textCopy} from './store'
 import type {Workspace} from './store'
 import {SearchBox,Btn,Switch} from './widgets'
-import {Panel} from './Panel'
+import {Dialog,Panel} from './Panel'
 import './management.css'
 
 type Row=[number,string,number,number,number]
@@ -19,30 +19,28 @@ export function ReviewModel({s,plan:p}:{s:Workspace,plan:Review}){
   const images=linkToken===p.token
   const remaining=p.missing.filter(name=>!images||!p.available.includes(name))
   const decide=(apply:boolean)=>send('confirmModel',{token:p.token,apply,images},s.tab)
-  return <div className="overlay-guard">
-    <Panel title={t('差し替え内容の確認','Review replacement')} center width={440} close={()=>void decide(false)}>
-      <strong className="path">{p.from}　→　{p.to}</strong>
-      <section>
-        <p>{t('引き継ぐキー','Matched keys')}　{p.assigned}</p>
-        {!!p.tracks.length&&<>
-          <strong>{t('未割り当て','Unassigned')}　{p.pending} {t('キー','keys')} / IK {p.switches}</strong>
-          <div className="picker">{p.tracks.map(([type,n,count,a,b],i)=>
-            <div className="strip" key={i}><span>{kind(type)}</span><span className="text" title={n}>{n}</span>
-              <span className="spring"/><span>{a} – {b} F　{count}</span></div>)}</div>
-          <p>{t('未割り当てのキーは作品に残ります。「モデル」メニューから移動先を選べます。','Unmatched keys stay in the project. Assign them later in the Model menu.')}</p>
-        </>}
-        {!!p.available.length&&<><label className="strip"><input type="checkbox" checked={images} onChange={e=>setLinkToken(e.target.checked?p.token:null)}/>
-          {t('元のテクスチャを参照','Link matching textures from original')}　{p.available.length} {t('件','files')}</label>
-          <p className="faint">{t('参照先をこの作品に保存します。元の画像も引き続き必要です。','Links stay in this project. Keep the original image files available.')}</p></>}
-        {!!remaining.length&&<p className="caution path">{t('見つからないテクスチャ','Missing textures')}　{remaining.length}<br/>{remaining.slice(0,4).join('、')}{remaining.length>4&&'…'}</p>}
-        {p.released&&<p className="caution">{t('固定した物理演算は解除されます。','The current simulation bake will be released.')}</p>}
-        <p>{t('差し替えると元に戻す履歴が消えます。素材ファイルは変更しません。','Replacing the asset clears the undo history. Source files stay intact.')}</p>
-      </section>
-      <div className="strip"><span className="spring"/>
-        <button onClick={()=>void decide(false)}>{t('キャンセル','Cancel')}</button>
-        <button className="prominent" onClick={()=>void decide(true)}>{t('差し替え','Replace')}</button></div>
-    </Panel>
-  </div>
+  return <Dialog title={t('差し替え内容の確認','Review replacement')} width={440} close={()=>void decide(false)}>
+    <strong className="path">{p.from}　→　{p.to}</strong>
+    <section>
+      <p>{t('引き継ぐキー','Matched keys')}　{p.assigned}</p>
+      {!!p.tracks.length&&<>
+        <strong>{t('未割り当て','Unassigned')}　{p.pending} {t('キー','keys')} / IK {p.switches}</strong>
+        <div className="picker">{p.tracks.map(([type,n,count,a,b],i)=>
+          <div className="strip" key={i}><span>{kind(type)}</span><span className="text" title={n}>{n}</span>
+            <span className="spring"/><span>{a} – {b} F　{count}</span></div>)}</div>
+        <p>{t('未割り当てのキーは作品に残ります。「モデル」メニューから移動先を選べます。','Unmatched keys stay in the project. Assign them later in the Model menu.')}</p>
+      </>}
+      {!!p.available.length&&<><label className="strip"><input type="checkbox" checked={images} onChange={e=>setLinkToken(e.target.checked?p.token:null)}/>
+        {t('元のテクスチャを参照','Link matching textures from original')}　{p.available.length} {t('件','files')}</label>
+        <p className="faint">{t('参照先をこの作品に保存します。元の画像も引き続き必要です。','Links stay in this project. Keep the original image files available.')}</p></>}
+      {!!remaining.length&&<p className="caution path">{t('見つからないテクスチャ','Missing textures')}　{remaining.length}<br/>{remaining.slice(0,4).join('、')}{remaining.length>4&&'…'}</p>}
+      {p.released&&<p className="caution">{t('固定した物理演算は解除されます。','The current simulation bake will be released.')}</p>}
+      <p>{t('差し替えると元に戻す履歴が消えます。素材ファイルは変更しません。','Replacing the asset clears the undo history. Source files stay intact.')}</p>
+    </section>
+    <div className="strip"><span className="spring"/>
+      <button onClick={()=>void decide(false)}>{t('キャンセル','Cancel')}</button>
+      <button className="prominent" onClick={()=>void decide(true)}>{t('差し替え','Replace')}</button></div>
+  </Dialog>
 }
 
 function useData<T>(s:Workspace,op:string){
@@ -68,7 +66,7 @@ export function Assign({s}:{s:Workspace}){
       choose(-1);set('');search('');find('')
     }
   }
-  return <Panel title={t('モーションの割り当て','Assign motion')} width={480}>
+  return <Dialog title={t('モーションの割り当て','Assign motion')} width={480}>
     <strong className="text">{actor?.name}</strong>
     {!rows.length?<p>{t('未割り当てのトラックはありません。','All tracks have been assigned.')}</p>:<>
       <p>{t('モデルにない名前のキーを、同じ種類の空きトラックに移します。','Move unmatched keys to an empty track of the same kind.')}</p>
@@ -89,7 +87,7 @@ export function Assign({s}:{s:Workspace}){
       {from&&<span className="path">{from[1]}　{from[3]} – {from[4]} F　→　{dest||'…'}</span>}
       <div className="strip"><span className="spring"/><button className="prominent" disabled={!from||!dest||!options.includes(dest)} onClick={apply}>{t('割り当て','Assign')}</button></div>
     </>}
-  </Panel>
+  </Dialog>
 }
 
 function NoteField({s,slot,content,labels}:{s:Workspace,slot:number,content:string,labels:string[]}){

@@ -1,18 +1,9 @@
 import {composing,editingText} from './typing'
 import {useEffect,useLayoutEffect,useRef} from 'react'
-import type {ReactNode} from 'react'
-import {Btn,GripDots} from './widgets'
-import {pane,t,clamp} from './store'
+import type {KeyboardEvent as ReactKeyEvent,ReactNode} from 'react'
+import {Btn} from './widgets'
+import {atom,pane,t} from './store'
 import './panels.css'
-
-// Keep the top edge fixed when options expand. Only opening, dragging or
-// resizing the window should reposition a panel under the pointer.
-function positionPanel(view:HTMLElement,x:number,y:number){
-  const top=clamp(y,4,innerHeight-view.offsetHeight-4)
-  view.style.left=clamp(x,4,innerWidth-view.offsetWidth-4)+'px'
-  view.style.top=top+'px'
-  view.style.maxHeight=`calc(100dvh - ${top+4}px)`
-}
 
 type Tabs={prefix:string,value:string,options:[string,string][],change:(key:string)=>void}
 
@@ -32,29 +23,80 @@ export function PanelTabs({label,prefix,value,options,change,className=''}:Tabs&
   </div>
 }
 
-export function Panel({children,title,width=328,close=()=>pane.set(null),center=false,tabs}:{
-  children:ReactNode,title:string,width?:number,close?:()=>void,center?:boolean,tabs?:Tabs
-}){
+type ToolProps={
+  children:ReactNode,title:string,width?:number,close?:()=>void,tabs?:Tabs
+}
+const dismiss=()=>pane.set(null)
+
+function ToolContent({children,title,close=dismiss,tabs}:ToolProps){
+  return <>
+    <header>
+      <strong className="text">{title}</strong><span className="spring"/>
+      <Btn tip={t('閉じる  Esc','Close  Esc')} icon="close" onClick={close}/>
+    </header>
+    {tabs&&<PanelTabs label={title} {...tabs}/>}
+    <div className="tool-content" key={tabs?.value} role={tabs?'tabpanel':undefined}
+      id={tabs?tabs.prefix+'-options':undefined} aria-labelledby={tabs?tabs.prefix+'-'+tabs.value:undefined}>{children}</div>
+  </>
+}
+
+function focusTool(view:HTMLElement){
+  const selected=view.querySelector<HTMLElement>(':scope > .panel-tabs [aria-selected=true], [data-dialog-default]')
+  ;(selected??view).focus({preventScroll:true})
+}
+
+// Native menus and alerts live outside the WebView's modal top layer.
+export const toolDialog=atom<HTMLDialogElement|null>(null)
+
+function dialogKeys(e:ReactKeyEvent<HTMLDialogElement>){
+  if(e.defaultPrevented)return
+  if(composing(e)){
+    if(e.key==='Escape')e.preventDefault()
+    return
+  }
+  if(e.key!=='Tab'||e.ctrlKey||e.altKey||e.metaKey)return
+  // WebView2 can transfer Tab to the host window at either end of a modal.
+  const view=e.currentTarget
+  const stops=Array.from(view.querySelectorAll<HTMLElement>('button,input,select,textarea,a[href],[tabindex]'))
+    .filter(el=>el.tabIndex>=0&&!el.matches(':disabled')&&el.getClientRects().length>0)
+  const first=stops[0],last=stops[stops.length-1]
+  if(e.target===view||e.target===(e.shiftKey?first:last)){
+    e.preventDefault()
+    ;(e.shiftKey?last:first)?.focus()
+  }
+}
+
+export function Dialog(props:ToolProps){
+  const el=useRef<HTMLDialogElement>(null)
+  useLayoutEffect(()=>{
+    const view=el.current!
+    view.showModal()
+    toolDialog.set(view)
+    focusTool(view)
+    return ()=>{
+      view.close()
+      if(toolDialog.get()===view)toolDialog.set(null)
+    }
+  },[])
+  return <dialog className="tool-panel" ref={el} role="dialog" aria-modal="true" aria-label={props.title}
+    style={{width:props.width??328}} onCancel={e=>{e.preventDefault();(props.close??dismiss)()}}
+    onKeyDown={dialogKeys}>
+    <ToolContent {...props}/>
+  </dialog>
+}
+
+// Live tools leave the scene available for picking and previewing changes.
+export function Panel(props:ToolProps){
   const el=useRef<HTMLElement>(null)
-  const start=useRef({x:0,y:0})
+  const close=props.close??dismiss
   useLayoutEffect(()=>{
     const view=el.current!
     const previous=document.activeElement
-    const resize=()=>{
-      const {left,top}=view.getBoundingClientRect()
-      view.style.maxHeight=''
-      positionPanel(view,left,top)
-    }
-    positionPanel(view,center?(innerWidth-view.offsetWidth)/2:innerWidth-view.offsetWidth-15,
-      center?(innerHeight-view.offsetHeight)/2:view.offsetTop)
-    const selected=view.querySelector<HTMLElement>(':scope > .panel-tabs [aria-selected=true]')
-    ;(selected??view).focus({preventScroll:true})
-    addEventListener('resize',resize)
+    focusTool(view)
     return ()=>{
-      removeEventListener('resize',resize)
       if(view.contains(document.activeElement)&&previous instanceof HTMLElement&&previous.isConnected)previous.focus({preventScroll:true})
     }
-  },[center])
+  },[])
   useEffect(()=>{
     const escape=(e:KeyboardEvent)=>{
       if(e.key==='Escape'&&!e.defaultPrevented&&!composing(e)&&!document.querySelector('.popup,dialog[open]')&&
@@ -63,21 +105,7 @@ export function Panel({children,title,width=328,close=()=>pane.set(null),center=
     addEventListener('keydown',escape)
     return ()=>removeEventListener('keydown',escape)
   },[close])
-  return <aside className="tool-panel" role="dialog" aria-label={title} style={{width}} ref={el} tabIndex={-1}>
-    <header onPointerDown={e=>{
-      if((e.target as HTMLElement).closest('button')||e.button!==0)return
-      const rect=el.current!.getBoundingClientRect();start.current={x:e.clientX-rect.left,y:e.clientY-rect.top}
-      e.currentTarget.setPointerCapture(e.pointerId)
-    }} onPointerMove={e=>{
-      if(!e.currentTarget.hasPointerCapture(e.pointerId))return
-      positionPanel(el.current!,e.clientX-start.current.x,e.clientY-start.current.y)
-    }}>
-      <span className="drag-mark" title={t('ドラッグで移動','Drag to move')}><GripDots/></span>
-      <strong className="text">{title}</strong><span className="spring"/>
-      <Btn tip={t('閉じる  Esc','Close  Esc')} icon="close" onClick={close}/>
-    </header>
-    {tabs&&<PanelTabs label={title} {...tabs}/>}
-    <div className="tool-content" key={tabs?.value} role={tabs?'tabpanel':undefined}
-      id={tabs?tabs.prefix+'-options':undefined} aria-labelledby={tabs?tabs.prefix+'-'+tabs.value:undefined}>{children}</div>
+  return <aside className="tool-panel" role="dialog" aria-label={props.title} style={{width:props.width??328}} ref={el} tabIndex={-1}>
+    <ToolContent {...props}/>
   </aside>
 }

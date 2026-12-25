@@ -2,7 +2,7 @@ import {useState} from 'react'
 import {t,send,pane,alertMsg} from './store'
 import type {Workspace,Args} from './store'
 import {SearchBox,Btn,NumberBox,Switch} from './widgets'
-import {Panel} from './Panel'
+import {Dialog} from './Panel'
 import './pmd.css'
 
 type Vector=number[]
@@ -81,7 +81,7 @@ export function Pmd({s,d}:{s:Workspace,d:Draft}){
     if(pending||d.edited&&!d.saved)confirm('close')
     else void run('close')
   }
-  if(d.loading)return <Panel center title={t('PMDを読み込み中','Loading PMD')} close={close}><p>{t('元ファイルを確認中…','Checking the source file…')}</p></Panel>
+  if(d.loading)return <Dialog title={t('PMDを読み込み中','Loading PMD')} close={close}><p>{t('元ファイルを確認中…','Checking the source file…')}</p></Dialog>
   const list=joint?d.joints:d.bodies
   const name=(i:number)=>english?d.english[i][0]:ramp?'Toon '+String(i+1).padStart(2,'0'):list[i].name
   const detail=(i:number)=>english?d.english[i][2]:ramp?d.toons[i]:joint?[d.bodies[d.joints[i].a]?.name,d.bodies[d.joints[i].b]?.name].join(' / '):
@@ -104,62 +104,60 @@ export function Pmd({s,d}:{s:Workspace,d:Draft}){
     const ok=await run(part,english?{labels:Object.entries(labels).map(([i,v])=>[Number(i),v])}:{index,value:ramp?toon:local})
     if(ok)reset()
   }
-  return <div className="overlay-guard">
-    <Panel center width={622} title={t('PMD編集','Edit PMD')+'　'+d.name} close={close}>
-      <fieldset className="pmd-fields" disabled={d.busy}>
-        <div className="strip"><Switch options={[['body',t('剛体','Bodies')],['joint',t('ジョイント','Joints')],['english',t('英語表記','English names')],['toon',t('トゥーン','Toons')]]} value={part}
-          change={v=>{if(pending)alertMsg.set(t('先に編集中の項目を適用するか、取り消してください。','Apply or revert the edited fields first.'));else{choose(0);filter('');select(v);confirm('')}}}/>
-          <span className="spring"/>{!ramp&&!english&&<Btn tip={t('新しい項目を追加','Add item')} icon="plus" onClick={create} disabled={pending||joint&&d.bodies.length<2}>{t('追加','Add')}</Btn>}</div>
-        <div className="pmd-grids">
-          <div className="pmd-items"><SearchBox label={t('名前で検索','Find by name')} value={query} change={filter}/>
-            <div className="pmd-index">{rows.map(i=><Btn key={i} tip={name(i)+'  '+detail(i)} active={i===index} onClick={()=>open(i)}>
-              <span className="text">{name(i)}</span>{english&&i in labels&&<span>•</span>}
-            </Btn>)}</div>
-            <span className="faint">{rows.length} / {count}</span></div>
-          <div className="pmd-editor">
-            {!active?<p>{t('項目がありません','No items')}</p>:english?<>
-              <strong>{name(index)}</strong>
-              <textarea className="credit-body" aria-label={t('英語表記','English label')} value={labels[index]??d.english[index][2]}
-                onChange={e=>{
-                  const items={...labels},value=e.target.value
-                  if(value===d.english[index][2])delete items[index];else items[index]=value
-                  write(items)
-                }}/>
-              <span className="faint">Shift JIS · {d.english[index][1]} {t('バイト以内','bytes maximum')}</span>
-              <div className="strip">
-                <Btn tip={t('前の項目','Previous match')} icon="left" disabled={rows.indexOf(index)<1} onClick={()=>open(rows[rows.indexOf(index)-1])}/>
-                <Btn tip={t('次の項目','Next match')} icon="right" disabled={!rows.length||rows.indexOf(index)===rows.length-1} onClick={()=>open(rows[rows.indexOf(index)+1])}/>
-                <span className="spring"/>{t('変更','Edited')} {Object.keys(labels).length}</div>
-            </>:ramp?<>
-              <strong>{name(index)}</strong>
-              <span>{t('使用する材質','Materials')}　{d.uses[index]}</span>
-              <input aria-label={t('トゥーン画像のファイル名','Toon texture file name')} value={toon??d.toons[index]} onChange={e=>edit(e.target.value===d.toons[index]?null:e.target.value)}/>
-              <div className="strip">
-                <button disabled={pending} onClick={()=>run('selectToon',{index})}>{t('参照…','Browse…')}</button>
-                <button disabled={pending} onClick={()=>run('shared',{index})}>{t('共通トゥーン','Shared toon')}</button>
-                <button onClick={()=>edit('')}>{t('クリア','Clear')}</button>
-              </div><p>{t('PMDと同じフォルダーか、その中にある画像を指定します。','Select an image in the model folder or a subfolder.')}</p>
-            </>:<PartFields d={d} value={current} change={modify}/>}
-          </div>
+  return <Dialog width={622} title={t('PMD編集','Edit PMD')+'　'+d.name} close={close}>
+    <fieldset className="pmd-fields" disabled={d.busy}>
+      <div className="strip"><Switch options={[['body',t('剛体','Bodies')],['joint',t('ジョイント','Joints')],['english',t('英語表記','English names')],['toon',t('トゥーン','Toons')]]} value={part}
+        change={v=>{if(pending)alertMsg.set(t('先に編集中の項目を適用するか、取り消してください。','Apply or revert the edited fields first.'));else{choose(0);filter('');select(v);confirm('')}}}/>
+        <span className="spring"/>{!ramp&&!english&&<Btn tip={t('新しい項目を追加','Add item')} icon="plus" onClick={create} disabled={pending||joint&&d.bodies.length<2}>{t('追加','Add')}</Btn>}</div>
+      <div className="pmd-grids">
+        <div className="pmd-items"><SearchBox label={t('名前で検索','Find by name')} value={query} change={filter}/>
+          <div className="pmd-index">{rows.map(i=><Btn key={i} tip={name(i)+'  '+detail(i)} active={i===index} onClick={()=>open(i)}>
+            <span className="text">{name(i)}</span>{english&&i in labels&&<span>•</span>}
+          </Btn>)}</div>
+          <span className="faint">{rows.length} / {count}</span></div>
+        <div className="pmd-editor">
+          {!active?<p>{t('項目がありません','No items')}</p>:english?<>
+            <strong>{name(index)}</strong>
+            <textarea className="credit-body" aria-label={t('英語表記','English label')} value={labels[index]??d.english[index][2]}
+              onChange={e=>{
+                const items={...labels},value=e.target.value
+                if(value===d.english[index][2])delete items[index];else items[index]=value
+                write(items)
+              }}/>
+            <span className="faint">Shift JIS · {d.english[index][1]} {t('バイト以内','bytes maximum')}</span>
+            <div className="strip">
+              <Btn tip={t('前の項目','Previous match')} icon="left" disabled={rows.indexOf(index)<1} onClick={()=>open(rows[rows.indexOf(index)-1])}/>
+              <Btn tip={t('次の項目','Next match')} icon="right" disabled={!rows.length||rows.indexOf(index)===rows.length-1} onClick={()=>open(rows[rows.indexOf(index)+1])}/>
+              <span className="spring"/>{t('変更','Edited')} {Object.keys(labels).length}</div>
+          </>:ramp?<>
+            <strong>{name(index)}</strong>
+            <span>{t('使用する材質','Materials')}　{d.uses[index]}</span>
+            <input aria-label={t('トゥーン画像のファイル名','Toon texture file name')} value={toon??d.toons[index]} onChange={e=>edit(e.target.value===d.toons[index]?null:e.target.value)}/>
+            <div className="strip">
+              <button disabled={pending} onClick={()=>run('selectToon',{index})}>{t('参照…','Browse…')}</button>
+              <button disabled={pending} onClick={()=>run('shared',{index})}>{t('共通トゥーン','Shared toon')}</button>
+              <button onClick={()=>edit('')}>{t('クリア','Clear')}</button>
+            </div><p>{t('PMDと同じフォルダーか、その中にある画像を指定します。','Select an image in the model folder or a subfolder.')}</p>
+          </>:<PartFields d={d} value={current} change={modify}/>}
         </div>
-        <div className="strip">
-          {!ramp&&!english&&active&&index<count&&<button disabled={pending} onClick={()=>confirm('delete')}>{t('削除…','Delete…')}</button>}
-          <span className="spring"/>
-          <button disabled={!pending} onClick={()=>{if(index>=count)choose(Math.max(0,count-1));reset()}}>{t('取り消す','Revert')}</button>
-          <button disabled={!pending} className={pending?'prominent':''} onClick={apply}>{t('適用','Apply')}</button>
-        </div>
-        {ask?<div className="strip pmd-confirm">
-          {ask==='close'?t('複製していない編集を破棄しますか？','Discard unsaved edits?'):t('この項目を削除しますか？','Remove this item?')}
-          <span className="spring"/><button onClick={()=>confirm('')}>{t('キャンセル','Cancel')}</button>
-          <button onClick={async()=>{if(ask==='close')await run('close');else if(await run('delete',{index,joint})){reset();choose(Math.max(0,index-1))}}}>{ask==='close'?t('破棄','Discard'):t('削除','Delete')}</button>
-        </div>:<div className="strip pmd-confirm">
-          <span className="text">{d.busy?t('保存中…','Saving…'):d.saved&&!pending?t('保存済み  ','Saved  ')+d.saved:t('元ファイルはそのまま残ります。','Keeps the original file intact.')}</span>
-          <span className="spring"/>
-          {d.saved&&!pending&&<button onClick={()=>run('useCopy')}>{t('差し替えの確認…','Review replacement…')}</button>}
-          <button onClick={close}>{t('閉じる','Close')}</button>
-          <button className="prominent" disabled={!d.edited||pending} onClick={()=>run('save')}>{t('複製保存…','Save a copy…')}</button>
-        </div>}
-      </fieldset>
-    </Panel>
-  </div>
+      </div>
+      <div className="strip">
+        {!ramp&&!english&&active&&index<count&&<button disabled={pending} onClick={()=>confirm('delete')}>{t('削除…','Delete…')}</button>}
+        <span className="spring"/>
+        <button disabled={!pending} onClick={()=>{if(index>=count)choose(Math.max(0,count-1));reset()}}>{t('取り消す','Revert')}</button>
+        <button disabled={!pending} className={pending?'prominent':''} onClick={apply}>{t('適用','Apply')}</button>
+      </div>
+      {ask?<div className="strip pmd-confirm">
+        {ask==='close'?t('複製していない編集を破棄しますか？','Discard unsaved edits?'):t('この項目を削除しますか？','Remove this item?')}
+        <span className="spring"/><button onClick={()=>confirm('')}>{t('キャンセル','Cancel')}</button>
+        <button onClick={async()=>{if(ask==='close')await run('close');else if(await run('delete',{index,joint})){reset();choose(Math.max(0,index-1))}}}>{ask==='close'?t('破棄','Discard'):t('削除','Delete')}</button>
+      </div>:<div className="strip pmd-confirm">
+        <span className="text">{d.busy?t('保存中…','Saving…'):d.saved&&!pending?t('保存済み  ','Saved  ')+d.saved:t('元ファイルはそのまま残ります。','Keeps the original file intact.')}</span>
+        <span className="spring"/>
+        {d.saved&&!pending&&<button onClick={()=>run('useCopy')}>{t('差し替えの確認…','Review replacement…')}</button>}
+        <button onClick={close}>{t('閉じる','Close')}</button>
+        <button className="prominent" disabled={!d.edited||pending} onClick={()=>run('save')}>{t('複製保存…','Save a copy…')}</button>
+      </div>}
+    </fieldset>
+  </Dialog>
 }

@@ -1,5 +1,13 @@
-.tool-panel{position:fixed;top:86px;left:calc(100vw - 350px);z-index:50;display:flex;flex-direction:column;background:var(--panel);color:var(--text);border:1px solid var(--line);border-radius:var(--surface-radius);box-shadow:0 6px 24px #0003;max-width:calc(100vw - 8px);max-height:calc(100dvh - 8px);overflow:hidden;outline:0}
-.tool-panel>header{display:flex;flex:none;gap:4px;align-items:center;height:var(--bar);background:var(--layer);padding-right:5px;cursor:move;touch-action:none;border-bottom:1px solid var(--line)}
+.tool-panel{position:fixed;z-index:50;display:flex;flex-direction:column;background:var(--panel);color:var(--text);border:1px solid var(--line);border-radius:var(--surface-radius);box-shadow:0 6px 24px #0003;max-width:calc(100vw - 24px);overflow:hidden}
+.tool-panel:focus{outline:none}
+aside.tool-panel{top:min(86px,15dvh);right:12px;max-height:calc(100dvh - min(86px,15dvh) - 12px)}
+dialog.tool-panel{inset:0;margin:auto;padding:0;font:inherit;max-height:calc(100dvh - 24px);box-shadow:0 10px 40px #0004}
+dialog.tool-panel:not([open]){display:none}
+dialog.tool-panel::backdrop{background:#060c145c}
+.tool-panel>header{display:flex;flex:none;gap:4px;align-items:center;height:var(--bar);background:var(--layer);padding:0 5px 0 12px;border-bottom:1px solid var(--line)}
+dialog.tool-panel>header{height:36px;font-size:14px}
+dialog.tool-panel>.notice{position:static;margin:0 12px 12px;max-width:none;box-shadow:none;min-height:0}
+dialog.tool-panel>.notice>div{max-height:22dvh}
 .panel-tabs{flex:none;display:grid;grid-auto-flow:column;grid-auto-columns:minmax(max-content,1fr);gap:var(--gap);background:var(--layer);padding:0 14px;border-bottom:1px solid var(--line)}
 .panel-tabs button{border-radius:var(--radius) var(--radius) 0 0;position:relative;top:1px;height:var(--bar);background:transparent;color:var(--soft);padding-inline:6px}
 .panel-tabs button[aria-selected=true],.panel-tabs button[aria-selected=true]:hover:enabled{color:var(--text);font-weight:600;background:var(--panel);border-color:var(--line);border-bottom-color:var(--panel)}

@@ -1,7 +1,7 @@
 import {useState,useEffect} from 'react'
 import {getVersion} from '@tauri-apps/api/app'
 import {versionLabel} from './Updates'
-import {Panel} from './Panel'
+import {Dialog} from './Panel'
 import {SearchBox,Switch} from './widgets'
 import type {Entry} from './widgets'
 import {pane,send,t} from './store'
@@ -57,13 +57,14 @@ function About({s}:{s:Workspace}){
   const [version,set]=useState('')
   useEffect(()=>{void getVersion().then(set).catch(()=>{})},[])
   const backend=s.info?.backend
-  return <Panel title={t('M3WEについて','About M3WE')} center width={392}>
+  return <Dialog title={t('M3WEについて','About M3WE')} width={392}>
     <dl className="about-info">
       <dt>{t('バージョン','Version')}</dt><dd>{versionLabel(version)}</dd>
       {s.info?.gpu&&<><dt>GPU</dt><dd>{s.info.gpu}</dd></>}
       {backend&&<><dt>{t('描画API','Graphics API')}</dt><dd>{backend==='Dx12'?'DirectX 12':backend}</dd></>}
     </dl>
-  </Panel>
+    <div className="about-actions"><button className="prominent" data-dialog-default onClick={()=>pane.set(null)}>OK</button></div>
+  </Dialog>
 }
 
 function Basics(){
@@ -117,10 +118,10 @@ function Basics(){
 
 export function Guide({s,page,binds}:{s:Workspace,page:string,binds:Map<string,Entry>}){
   if(page==='about')return <About s={s}/>
-  return <Panel title={t('M3WE ヘルプ','M3WE Help')} center width={528} tabs={{
+  return <Dialog title={t('M3WE ヘルプ','M3WE Help')} width={528} tabs={{
     prefix:'help',value:page,options:[['guide',t('使い方','Guide')],['shortcuts',t('ショートカット','Shortcuts')]],
     change:value=>pane.set('help-'+value)
   }}>
     {page==='shortcuts'?<Shortcuts s={s} binds={binds}/>:<Basics/>}
-  </Panel>
+  </Dialog>
 }

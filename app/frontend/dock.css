@@ -34,11 +34,11 @@ main.fallback:has(>.scope-bar){grid-template-rows:30px 32px var(--bar) minmax(0,
 .command-area>button.icon{color:var(--soft)}
 .command-area>button.icon:disabled{color:var(--faint)}
 .command-strip:has(.comp-toolbar){border-bottom:1px solid var(--edge)}
-button.grip,.drag-mark{position:sticky;left:0;top:0;z-index:1;display:inline-flex;align-items:center;flex:none;min-width:20px;width:20px;height:100%;max-height:32px;margin:0;justify-content:center;padding:0;
+button.grip{position:sticky;left:0;top:0;z-index:1;display:inline-flex;align-items:center;flex:none;min-width:20px;width:20px;height:100%;max-height:32px;margin:0;justify-content:center;padding:0;
   color:var(--faint);background:transparent;cursor:grab;touch-action:none;border-radius:var(--radius)}
 :where(.heading,.command-strip,.media-head,.comp-layers-bar,.comp-selection,.comp-fx-bar,.workflow-title)>button.grip{background:inherit}
-button.grip:hover,button.grip[aria-expanded=true],.drag-mark:hover{background:var(--hover);color:var(--text)}
-button.grip:active,.drag-mark:active{cursor:grabbing}
+button.grip:hover,button.grip[aria-expanded=true]{background:var(--hover);color:var(--text)}
+button.grip:active{cursor:grabbing}
 .edge-drag-label{position:fixed;z-index:120;pointer-events:none;color:var(--chosen-text);background:var(--chosen);padding:4px 8px;border-radius:var(--radius);white-space:nowrap}
 .timeline .mode{padding:0;gap:0}
 .timeline .mode nav{display:flex;flex-direction:inherit;min-height:0;min-width:0;overflow:auto;scrollbar-width:none;gap:2px;padding:0 0 4px 4px}
