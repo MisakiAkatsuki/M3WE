@@ -22,7 +22,7 @@
 .comp .comp-fx-bar:first-child{position:sticky;top:0;z-index:2;border-top:0}
 .comp-matte{container-type:size;display:grid;place-items:center;position:relative;overflow:hidden}
 .comp-matte .stage{box-shadow:0 0 0 150vw var(--desk);flex:none;touch-action:none}
-.comp-layers-bar{gap:6px;white-space:nowrap;overflow:auto;scrollbar-width:none}
+.comp-layers-bar{white-space:nowrap}
 .comp-toolbar{white-space:nowrap}
 .comp-toolbar .switch button{min-width:62px}
 .comp-toolbar .comp-preset{min-width:112px;justify-content:space-between}
@@ -44,11 +44,16 @@
   border-radius:50%;background:#f4f7fc;box-shadow:0 1px 5px #0004}
 .comp-divider:is(:hover,:focus-visible)>span{box-shadow:0 0 0 2px var(--accent),0 1px 6px #0005}
 
-.comp-layers{grid-area:3/1;background:var(--panel);display:grid;grid-template-rows:32px 1fr;
+.comp-layers{grid-area:3/1;background:var(--panel);display:grid;grid-template-rows:32px auto minmax(0,1fr);container:layer-tools / inline-size;
   --head:clamp(332px,25vw,448px);--target:clamp(80px,7vw,112px);--blend:clamp(100px,7vw,124px);--ruler:26px}
-.comp-layers-bar{gap:4px;border-bottom:1px solid var(--line)}
+.comp-layers>.command-strip{padding-right:8px}
 .comp-layers-bar strong{padding:0 4px}
-.comp-span{color:var(--soft);font-variant-numeric:tabular-nums;font-size:var(--small);padding:0 8px}
+.comp-layers .time-overview{--overview-label:var(--head)}
+@container layer-tools (width<700px){
+  .comp-layers-bar>button:has(span){width:var(--row);padding:0}
+  .comp-layers-bar>button>span{display:none}
+  .comp-layers .time-zoom input[type=range]{width:72px}
+}
 .comp-sheet{position:relative;display:grid;grid-template-rows:var(--ruler) minmax(0,1fr);overflow:hidden}
 .comp-scroll{overflow:auto;background:var(--lane)}
 .comp-row{display:grid;grid-template-columns:var(--head) 1fr;height:33px;position:relative;border-bottom:1px solid var(--row-rule)}
@@ -186,7 +191,7 @@
   .comp-fields,.comp-params{--indent:8px;--field-gap:4px;--caption:72px}
 }
 @media(max-width:1200px){
-  .comp-toolbar .comp-caption,.comp-span{display:none}
+  .comp-toolbar .comp-caption{display:none}
   .comp-layers{--head:316px;--target:76px;--blend:96px}
   .comp-toolbar .switch button{min-width:48px}
   .comp-toggle.switch button{padding:0 6px}

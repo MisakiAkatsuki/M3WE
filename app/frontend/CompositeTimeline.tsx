@@ -1,15 +1,16 @@
 import {commandKey} from './platform'
 import {useEffect,useRef,useState} from 'react'
 import {EdgeGrip} from './Dock'
-import {Btn,Icon,Popup,divider,useBounds} from './widgets'
+import {Btn,CommandStrip,Icon,Popup,divider,useBounds} from './widgets'
 import type {MenuItem} from './widgets'
-import {clock,playhead,t} from './store'
+import {clock,navigation,playhead,t} from './store'
 import {ALL,MISSING,bound,colors,markers,modes,moveKey,moveGroup,trim} from './compositeModel'
 import type {Layer} from './compositeModel'
 import {maxLayers} from './compositeModel'
 import {drag,sortDrag} from './compositeEditor'
 import type {Desk} from './compositeEditor'
 import {ReturnToPlayhead} from './TimeWindow'
+import {TimeOverview,TimeZoom} from './TimeNavigator'
 
 type Row={desk:Desk,l:Layer}
 export function BlendMenu({desk:d,l}:Row){
@@ -94,8 +95,9 @@ function Cursor({start,span}:{start:number,span:number}){
   if(n<start||n>=start+span)return null
   return <div className="comp-pointer" style={{left:((n-start+.5)/span*100)+'%'}}/>
 }
+const minimumFrames=8
 const windowAt=(center:number,span:number,end:number)=>{
-  span=bound(Math.round(span),Math.min(8,end+1),end+1)
+  span=bound(Math.round(span),Math.min(minimumFrames,end+1),end+1)
   return {start:bound(Math.round(center-(span-1)/2),0,end+1-span),span}
 }
 export function Layers({desk:d}:{desk:Desk}){
@@ -123,9 +125,15 @@ export function Layers({desk:d}:{desk:Desk}){
     return playhead.listen(follow)
   },[s.end,s.tick.at,start,span])
   const last=start+span-1
+  const timeView={start,end:last,last:s.end,minSpan:minimumFrames-1,
+    windowTo:(from:number,to:number)=>setWin(windowAt((from+to)/2,to-from+1,s.end))}
+  // The detached timeline keeps its own view. Only fit the active layer sheet.
+  useEffect(()=>navigation.listen(()=>{
+    if(navigation.get()?.action==='compositeAll')timeView.windowTo(0,s.end)
+  }),[s.end])
   const pct=(frame:number)=>(100*(frame-start)/span)+'%'
   const zoom=(factor:number,ratio=.5)=>{
-    const width=bound(Math.round(span*factor),Math.min(8,s.end+1),s.end+1)
+    const width=bound(Math.round((span-1)*factor)+1,Math.min(minimumFrames,s.end+1),s.end+1)
     setWin(windowAt(start+ratio*span+(.5-ratio)*width-.5,width,s.end))
   }
   const markStep=[1,2,5,10,20,30,50,100,200,300,500,1000,2000,5000,10000,20000,50000,100000,200000,500000].find(n=>n*w/span>=64)??500000
@@ -176,21 +184,21 @@ export function Layers({desk:d}:{desk:Desk}){
     }
   }
   return <section className="comp-layers" style={rowStyle} onWheel={wheel}>
-    <div className="strip comp-layers-bar">
-      <EdgeGrip panel="layers"/><strong>{t('レイヤー','Layers')}</strong>{divider}
-      <Btn icon="title" tip={t('テキストを追加','Add text')} onClick={d.addTitle} disabled={layers.length>=maxLayers}>{t('テキスト','Text')}</Btn>
-      <Btn icon="layers" tip={t('調整レイヤーを追加','Add adjustment layer')} onClick={d.add} disabled={layers.length>=maxLayers}>{t('調整レイヤー','Adjustment layer')}</Btn>
+    <CommandStrip className="comp-layers-bar" grip={<EdgeGrip panel="layers"/>}
+      trailing={<TimeZoom {...timeView} zoom={factor=>{
+        const at=playhead.get()
+        zoom(factor,at<start||at>last ? .5 : (at-start+.5)/span)
+      }}/>}>
+      <strong>{t('レイヤー','Layers')}</strong>{divider}
+      <Btn icon="title" tip={t('テキストを追加','Add text')} onClick={d.addTitle} disabled={layers.length>=maxLayers}><span>{t('テキスト','Text')}</span></Btn>
+      <Btn icon="layers" tip={t('調整レイヤーを追加','Add adjustment layer')} onClick={d.add} disabled={layers.length>=maxLayers}><span>{t('調整レイヤー','Adjustment layer')}</span></Btn>
       <Btn icon="up" tip={t('前面へ（上に移動）','Bring forward')} disabled={d.above<0} onClick={()=>d.order(l.id,d.above)}/>
       <Btn icon="down" tip={t('背面へ（下に移動）','Send backward')} disabled={d.below>=layers.length} onClick={()=>d.order(l.id,d.below)}/>
       <Btn icon="copy" tip={t('レイヤーを複製','Duplicate layer')} disabled={!l||layers.length>=maxLayers} onClick={()=>d.copy(l)}/>
       <Btn icon="delete" tip={t('レイヤーを削除','Delete layer')} disabled={!l} onClick={()=>d.remove(l)}/>
       <LayerCue desk={d}/>
-      <span className="spring"/>
-      <span className="comp-span">{start} – {last} F</span>
-      <Btn icon="minus" tip={t('時間軸を縮小','Zoom out')} disabled={span>=s.end+1} onClick={()=>zoom(1.5,(playhead.get()-start+.5)/span)}/>
-      <Btn icon="plus" tip={t('時間軸を拡大','Zoom in')} disabled={span<=8} onClick={()=>zoom(2/3,(playhead.get()-start+.5)/span)}/>
-      <Btn tip={t('作品全体を表示','Show full timeline')} active={span===s.end+1} onClick={()=>setWin(windowAt(0,s.end+1,s.end))}>{t('全体','All')}</Btn>
-    </div>
+    </CommandStrip>
+    <TimeOverview {...timeView}/>
     <div ref={rowRef} className="comp-sheet">
       <div className="comp-row comp-ruler" style={{paddingRight:scrollbar}}>
         <div className="comp-column"><span>{t('名前','Name')}</span><span>{t('適用先','Target')}</span><span>{t('描画モード','Blend mode')}</span></div>

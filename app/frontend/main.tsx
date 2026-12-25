@@ -176,7 +176,8 @@ function statusMenus(s:Workspace,change:(m:Mode)=>void,timelineLarge:boolean,mod
       {label:t('未登録の編集をすべて登録','Record all pending edits'),shortcut:'Ctrl+Enter',disabled:!s.flags.pending||!!s.dialogue,run:()=>send('recordAll')},
       {label:t('フレーム番号をコピー','Copy frame number'),icon:'copy',run:()=>textCopy(String(Math.floor(clock.get().at)))},
       {label:t('現在位置を最終フレームに設定','Set last frame at playhead'),disabled:assembling,shortcut:'Shift+N',run:()=>endAtCursor(s)},
-      {label:t('タイムライン全体を表示','Show full timeline'),shortcut:'Shift+Home',run:()=>navigate('all')},
+      {label:t('タイムライン全体を表示','Show full timeline'),shortcut:'Shift+Home',
+        run:()=>navigate(s.compositeOpen&&detached!=='timeline'?'compositeAll':'all')},
       {label:t('再生範囲を表示','Frame playback range'),shortcut:'Shift+End',run:()=>navigate('range')},
       {label:t('選択キーを表示','Frame selected keys'),shortcut:'Shift+S',disabled:!s.time.span||(mode!=='graph'&&mode!=='list'),run:()=>navigate('selection')},
       {label:t('現在位置を中央に表示','Center on playhead'),icon:'focus',run:()=>navigate('center')},
@@ -403,7 +404,7 @@ function Editor({s}:{s:Workspace}){
     function key(e:KeyboardEvent){
       if(composing(e)||e.defaultPrevented||find||editingText(e.target)||document.querySelector('.popup,[role=dialog]'))return
       const key=chord(e)
-      if(s.compositeOpen&&!['Space','ArrowLeft','ArrowRight','Home','End','Shift+N','Ctrl+S','Ctrl+Shift+S','Ctrl+N','Ctrl+O','Ctrl+Z','Ctrl+Y','Ctrl+Shift+Z','Ctrl+P','Ctrl+W','Ctrl+Tab','Ctrl+M','F12','Escape'].includes(key))return
+      if(s.compositeOpen&&!['Space','ArrowLeft','ArrowRight','Home','End','Shift+Home','Shift+N','Ctrl+S','Ctrl+Shift+S','Ctrl+N','Ctrl+O','Ctrl+Z','Ctrl+Y','Ctrl+Shift+Z','Ctrl+P','Ctrl+W','Ctrl+Tab','Ctrl+M','F12','Escape'].includes(key))return
       if(key==='Escape'){
         if(tool?.startsWith('output-')){e.preventDefault();pane.set(null)}
         else if(enlarged.get()){e.preventDefault();enlarged.set(null)}

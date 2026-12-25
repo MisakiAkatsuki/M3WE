@@ -6,10 +6,11 @@ import {Btn} from './widgets'
 // Bounds are inclusive. Only an explicit pan/zoom or a requested reveal
 // changes the user's framing. Playback itself must never scroll the canvas.
 type View={start:number,end:number}
+export const minViewSpan=5
 const views=new Map<string,View&{full:boolean}>()
 function within(from:number,to:number,end:number):View{
   const limit=Math.max(1,end)
-  const span=clamp(to-from,Math.min(5,limit),limit)
+  const span=clamp(to-from,Math.min(minViewSpan,limit),limit)
   const start=clamp(from,0,limit-span)
   return {start,end:start+span}
 }
@@ -30,6 +31,15 @@ export function useTimeWindow(s:Workspace,width:number){
     views.set(s.tab,next)
     set(next)
   }
+  const zoomAround=(at:number,factor:number)=>{
+    const {start,end}=view
+    const width=end-start
+    const focus=at>=start&&at<=end?at:(start+end)/2
+    const limit=Math.max(1,s.end)
+    const span=clamp(width*factor,Math.min(minViewSpan,limit),limit)
+    const left=focus+(start-focus)*span/width
+    windowTo(left,left+span)
+  }
   const center=(at:number)=>{
     const half=(view.end-view.start)/2
     windowTo(at-half,at+half)
@@ -39,7 +49,7 @@ export function useTimeWindow(s:Workspace,width:number){
     const mid=(start+end)/2,half=Math.max((view.end-view.start)/2,(end-start)/2+4)
     windowTo(mid-half,mid+half)
   }
-  return {...view,windowTo,center,reveal}
+  return {...view,windowTo,center,reveal,zoomAround}
 }
 
 // The component re-renders only when the head crosses a boundary.

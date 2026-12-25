@@ -33,7 +33,8 @@ function scaleStep(dx:number){
   return 1_000_000
 }
 type Move={selection?:Promise<boolean>,grip?:Boundary,pointer:number,mx:number,mapValue?:Results['value'],type:'stretch'|'marker'|'start'|'end'|'range'|'key'|'select'|'pan'|'clip-left'|'clip-right'|'clip'|'control',from:number,to:number,y:number,y2:number,row:number,keys:number[],track?:SheetRow,ctrl:boolean,subtract:boolean,handle?:Handle,point?:Hit,ghost?:Ghost,graph?:boolean}
-import {ReturnToPlayhead,useTimeWindow} from './TimeWindow'
+import {minViewSpan,ReturnToPlayhead,useTimeWindow} from './TimeWindow'
+import {TimeOverview,TimeZoom} from './TimeNavigator'
 const workHeight=10, gripWidth=10
 type WorkPart='start'|'end'|'range'
 function workPart(type:Move['type']|undefined):type is WorkPart{
@@ -102,7 +103,8 @@ export function Timeline({s,mode,change}:{s:Workspace,mode:Mode,change:(m:Mode)=
   const [graphHover,setGraphHover]=useState(false)
   const seeking=useRef<{pointer:number,origin:number,at:number,moved:boolean}|null>(null)
   const width=Math.max(0,w-2*margin)
-  const {start:a,end:b,windowTo,center,reveal}=useTimeWindow(s,width)
+  const {start:a,end:b,windowTo,center,reveal,zoomAround}=useTimeWindow(s,width)
+  const timeView={start:a,end:b,last:s.end,minSpan:minViewSpan,windowTo}
   const dx=width/Math.max(1,b-a)
   const x=(n:number)=>margin+(n-a)*dx
   const usage=useMemo(()=>sourceUsage(s.project),[s.project])
@@ -271,9 +273,6 @@ export function Timeline({s,mode,change}:{s:Workspace,mode:Mode,change:(m:Mode)=
     finally{p.release()}
   }),[s.tab])
 
-  function zoomAround(at:number,f:number){
-    windowTo(at+(a-at)*f,at+(b-at)*f)
-  }
   function scrollBy(delta:number){
     scrollTo(clamp(start+delta,0,Math.max(0,rows.length-count)))
   }
@@ -287,7 +286,7 @@ export function Timeline({s,mode,change}:{s:Workspace,mode:Mode,change:(m:Mode)=
     if(op==='phrase'&&intent.span)reveal(...intent.span)
     if(op==='all')windowTo(0,s.end)
     if(op==='range')windowTo(...s.range)
-    if(op==='in'||op==='out')zoomAround(clock.get().at,op==='in'?.7:1.4)
+    if(op==='in'||op==='out')zoomAround(playhead.get(),op==='in'?.7:1.4)
     if(op==='axis')soloSet(v=>!v)
     if(op==='boneKeys')setFilter('picked')
     if(op==='selection'||op==='boneKeys'||op==='audition'){
@@ -788,14 +787,13 @@ export function Timeline({s,mode,change}:{s:Workspace,mode:Mode,change:(m:Mode)=
             <NumberBox label={t('再生終了','Out')} v={range[1]} min={range[0]} max={s.end} onSet={end=>send('range',{start:s.range[0],end})}/>
           </div>
         </div>
-        <div className="tl-group" role="group" aria-label={t('時間軸の表示','Timeline zoom')}>
-          <Btn tip={t('時間軸を縮小  −','Zoom out  −')} icon="minus" onClick={()=>zoomAround(clock.get().at,1.4)}/>
-          <Btn tip={t('時間軸を拡大  ＋','Zoom in  +')} icon="plus" onClick={()=>zoomAround(clock.get().at,.7)}/>
-          <Btn tip={t('タイムライン全体を表示  Shift+Home','Show full timeline  Shift+Home')} icon="fit" onClick={()=>windowTo(0,s.end)}/>
+        <div className="tl-group">
+          <TimeZoom {...timeView} zoom={factor=>zoomAround(playhead.get(),factor)} shortcuts/>
         </div>
       </div>
       </div>
       <div className="tl-reference">
+        <TimeOverview {...timeView}/>
         {usage&&<SourceContext s={s} usage={usage} w={w} x={x} wheel={wheel} reveal={reveal}/>}
         <AudioTrack s={s} start={a} end={b} margin={margin} wheel={wheel}/>
       </div>
