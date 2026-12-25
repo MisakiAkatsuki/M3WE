@@ -1258,6 +1258,10 @@ pub(crate) fn motion_snapshot(scene: &Scene, index: Option<usize>) -> Result<Mot
             );
             return Ok(output);
         }
+        if crate::gaze::vmd::active(scene, i) {
+            return crate::gaze::vmd::Snapshot::from_scene(scene, i, false)?
+                .bake(&std::sync::atomic::AtomicBool::new(false), |_, _| {});
+        }
         model_motion_snapshot(actor, scene.end)
     } else {
         ensure!(

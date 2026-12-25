@@ -304,14 +304,15 @@ fn cli(args: &[String]) -> Result<()> {
             let mut d = edit::Document::open(file)?;
             ensure!((1..=d.scene.actors.len()).contains(&n), "モデル番号は 1 から指定してください");
             d.actor = n - 1;
-            if assigned && let Some(mut review) = Review::open(&d)? {
+            ensure!(project::extension(&dest) == "vmd", "モーションは .vmd 形式で保存してください");
+            let reviewed = if assigned && let Some(mut review) = Review::open(&d)? {
                 review.choose(Choice::All(false));
-                d.scene.actors[n - 1].motion = review.snapshot(&d)?;
-            }
+                Some(review.snapshot(&d)?)
+            } else { None };
             if d.scene.actors[d.actor].accessory.iter().any(|k| k.parent.is_some()) {
                 eprintln!("{}", crate::track::accessory_vmd_note(d.english_ui));
             }
-            return project::export(&d.scene, Some(n - 1), &dest);
+            return app::file_queue::FileOutput::model_vmd(&d, reviewed)?.write(&dest);
         }
         let (mut scene, mut settings) = project::open(file)?;
         ensure!(
