@@ -3,7 +3,7 @@ import {invoke} from '@tauri-apps/api/core'
 import {Btn,NumberBox,Switch} from './widgets'
 import type {MenuItem} from './widgets'
 import {Dialog} from './Panel'
-import {send,t,pane} from './store'
+import {send,t,countLabel,pane} from './store'
 import type {Workspace} from './store'
 import './adjust.css'
 
@@ -65,7 +65,7 @@ function ExportChoice({v,set}:{v:Stats,set:(c:Settings)=>void}){
         {t('カメラ・ライト','Scene')}　{v.scene}</Btn>
     </div>
     {!v.camera&&<strong className="text">{v.name}</strong>}
-    <div>{label(lo,hi)} {v.rebase?' → '+label(0,hi-lo):''}　{v.count} {t('キー','keys')}</div>
+    <div>{label(lo,hi)} {v.rebase?' → '+label(0,hi-lo):''}　{countLabel(v.count,'キー','key')}</div>
     <label><input type="checkbox" checked={v.rebase} onChange={e=>set({rebase:e.target.checked})}/>{t('最初のキーを0 Fに移動','Start at frame zero')}</label>
     {v.local!=null&&<Switch options={[[ 'bake',t('追従を反映','Bake follow')],['raw',t('元のカメラキー','Original keys')]]}
         value={v.local?'raw':'bake'} change={v=>set({local:v==='raw'})}/>}
@@ -86,7 +86,7 @@ function Fields({v,kind,set}:{v:Stats,kind:string,set:(c:Settings)=>void}){
     {v.scope&&<Switch options={[[ 'selected',t('選択キー','Selected')],['range',t('再生範囲','Range')],['all',t('全体','All')]]}
         value={v.scope} change={scope=>set({scope})}/>}
     {kind==='center'&&<label><input type="checkbox" checked={!!v.feet} onChange={e=>set({feet:e.target.checked})}/>{t('足のIKも移動','Move foot IK too')}</label>}
-    <div>{v.range.join(' – ')} F　{v.rows} {t('行','tracks')}　{v.count} {t('キー','keys')}</div>
+    <div>{v.range.join(' – ')} F　{countLabel(v.rows,'行','track')}　{countLabel(v.count,'キー','key')}</div>
     {v.fields.length>0&&<>
       <div className="adjust-grid">
         <b>{t('項目','Channel')}</b><b>{t('倍率','Scale')}</b><b>{t('加算','Add')}</b><b>{t('先頭のキー','First key')}</b>

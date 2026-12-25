@@ -468,18 +468,21 @@ impl Plan {
         let count = self.count;
         let first = self.earliest;
         let last = self.latest;
+        let unit = if count == 1 { "key" } else { "keys" };
         let mut text = match &self.change {
             Change::Blinks {
                 onsets, skipped, ..
             } if d.english_ui => {
-                format!("{} blinks · {count} keys · {skipped} skipped", onsets.len())
+                let blink = if onsets.len() == 1 { "blink" } else { "blinks" };
+                format!("{} {blink} · {count} {unit} · {skipped} skipped", onsets.len())
             }
             Change::Blinks {
                 onsets, skipped, ..
             } => format!("{} 回・追加 {count} キー・保護 {skipped} 回", onsets.len()),
             Change::Panel(rows, delta) if d.english_ui => format!(
-                "{} tracks · {count} keys {} {first}–{last} F",
+                "{} {} · {count} {unit} {} {first}–{last} F",
                 rows.len(),
+                if rows.len() == 1 { "track" } else { "tracks" },
                 if delta.is_some() { "→" } else { "at" }
             ),
             Change::Panel(rows, Some(_)) => format!(

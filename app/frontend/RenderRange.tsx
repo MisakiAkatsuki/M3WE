@@ -1,6 +1,6 @@
 import {useRef} from 'react'
 import type {PointerEvent as PE,KeyboardEvent as KE} from 'react'
-import {clamp,playhead,t} from './store'
+import {clamp,playhead,t,countLabel} from './store'
 import {Btn,NumberBox,Switch} from './widgets'
 
 export type Scope='scene'|'playback'|'custom'
@@ -72,7 +72,7 @@ export function RenderRange({start,end,last,scope,setScope,still,change,count,fp
   const to=(v:number)=>change({start:Math.min(start,v),end:v})
   return <section className="render-group render-range">
     <h3>{still?t('出力フレーム','Output frame'):t('レンダリング範囲','Render range')}
-      {!still&&<span>{count} {t('フレーム','frames')}　{(count/fps).toFixed(2)} {t('秒','s')}</span>}
+      {!still&&<span>{countLabel(count,'フレーム','frame')}　{(count/fps).toFixed(2)} {t('秒','s')}</span>}
     </h3>
     {!still&&<div className="render-row"><span>{t('範囲','Range')}</span>
       <Switch value={scope} change={v=>setScope(v as Scope)} options={[

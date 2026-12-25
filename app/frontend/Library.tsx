@@ -3,7 +3,7 @@ import {useEffect,useState,useMemo,useRef} from 'react'
 import {Grip} from './Dock'
 import {invoke} from '@tauri-apps/api/core'
 import {listen} from '@tauri-apps/api/event'
-import {burst,send,t} from './store'
+import {burst,send,t,countLabel} from './store'
 import type {Workspace,Args} from './store'
 import {SearchBox,Btn,NumberBox,Icon,Menu,Switch,ScrubField} from './widgets'
 import './library.css'
@@ -61,7 +61,7 @@ function PresetForm({s,item,edit,adjusted,done,onRegistered}:{s:Workspace,item?:
       }))}>{label}</Menu>
     </div>}
     {!edit&&source==='clip'&&selected&&<small className="faint text">
-      {selected.lanes.length} {t('トラック','tracks')}　{selected.start} – {selected.end} F
+      {countLabel(selected.lanes.length,'トラック','track')}　{selected.start} – {selected.end} F
     </small>}
     <label>{t('名前','Name')}<input value={name} onChange={e=>put(e.target.value)} maxLength={100} autoFocus onFocus={e=>e.currentTarget.select()} onKeyDown={e=>{
       if(!composing(e)&&e.key==='Enter')void apply()
@@ -203,7 +203,7 @@ function Details({s,item,settingsIn,adjust}:{s:Workspace,item:Item,settingsIn:Ad
   return <>
     <div className="preset-title">
       <strong className="text" title={item.name}>{item.name}</strong><span className="spring"/>
-      <small>{keep.length} / {item.count} {t('トラック','tracks')}</small>
+      <small>{keep.length} / {countLabel(item.count,'トラック','track')}</small>
     </div>
     {item.blink&&<label className="preset-target">{t('目のモーフ','Blink target')}
       <select value={lib.blink??''} onChange={e=>catalog('blinkTarget',{name:e.target.value})}>

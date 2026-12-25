@@ -150,6 +150,9 @@ export const alertMsg=atom('')
 export const device=atom('')
 export const isLight=atom(false)
 export function t(ja:string,en:string){return platformLabel(doc.get()?.english?en:ja)}
+export function countLabel(n:number,ja:string,one:string,many=one+'s'){
+  return n+' '+t(ja,n===1?one:many)
+}
 export const previewRates=[0,24,30,60,120]
 export function previewLabel(hz:number){
   return hz===0?t('モニター同期','Monitor sync'):hz+' fps'

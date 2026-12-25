@@ -3,7 +3,7 @@ import {useEffect,useState} from 'react'
 import {invoke} from '@tauri-apps/api/core'
 import {Btn,NumberBox,Switch,Menu} from './widgets'
 import type {MenuItem,Entry} from './widgets'
-import {clock,doc,pane,send,t,equal} from './store'
+import {clock,doc,pane,send,t,countLabel,equal} from './store'
 import type {Args,Workspace} from './store'
 import {Dialog} from './Panel'
 
@@ -99,7 +99,7 @@ function Selection({s}:{s:Workspace}){
     </div>
     <Endpoints start={start} end={end} from={from} to={to} max={s.end}/>
     <div className="strip">
-      <span>{items.length} {t('行','tracks')}　{items.reduce((n,i)=>n+i.frames.length,0)} {t('キー','keys')}</span>
+      <span>{countLabel(items.length,'行','track')}　{countLabel(items.reduce((n,i)=>n+i.frames.length,0),'キー','key')}</span>
       <span className="spring"/>
       <button onClick={()=>pane.set(null)}>{t('キャンセル','Cancel')}</button>
       <button disabled={!items.length} onClick={()=>complete(send('pick',{items,add:true}))}>{t('追加選択','Add')}</button>
@@ -152,7 +152,7 @@ function Transfer({s,paste,variant}:{s:Workspace,paste:boolean,variant?:string})
     const timer=setTimeout(()=>{
       void invoke<{text?:string,tracks:number,removed:number}>('perform',{tab:s.tab,action:{op:'time',revision:s.revision,command:{...command,preview:true,confirm:false}}})
       .then(r=>{
-        const text=r.text??r.tracks+t(' 行が移動',' tracks affected')+(insert?'':'　'+t('削除 ','Remove ')+r.removed+t(' キー',' keys'))
+        const text=r.text??r.tracks+t(' 行が移動',r.tracks===1?' track affected':' tracks affected')+(insert?'':'　'+t('削除 ','Remove ')+countLabel(r.removed,'キー','key'))
         if(!stale)show({id:key,valid:true,text})
       }).catch(err=>{if(!stale)show({id:key,valid:false,text:String(err)})})
     },100)

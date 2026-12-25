@@ -2,7 +2,7 @@ import {useState} from 'react'
 import {commandKey} from './platform'
 import {composing} from './typing'
 import {Btn,Icon,NumberBox,Menu,divider} from './widgets'
-import {send,t,clamp,equal} from './store'
+import {send,t,countLabel,clamp,equal} from './store'
 import type {Clip,Track,Workspace,SheetRow} from './store'
 import type {Mode} from './Timeline'
 
@@ -47,7 +47,7 @@ export function EmptyClips({s,change}:{s:Workspace,change:(m:Mode)=>void}){
   const ready=canMakeClip(s)
   return <div className="empty-clips">
     <strong>{ready?t('選択したキーからクリップを作成','Create a clip from selected keys'):t('クリップを作成','Create a clip')}</strong>
-    <span>{ready?s.title+' · '+s.selection.length+t(' キー',' keys'):t('キー一覧でボーンやモーフのキーを選びます。','Select bone or morph keys in the key list.')}</span>
+    <span>{ready?s.title+' · '+countLabel(s.selection.length,'キー','key'):t('キー一覧でボーンやモーフのキーを選びます。','Select bone or morph keys in the key list.')}</span>
     <div>
       {ready?<Btn className="prominent" icon="clip" tip={t('元の動きを残してクリップを作成','Create a clip and preserve the original keys')}
         onClick={()=>commandClip('create')}>{t('クリップ化','Create clip')}</Btn>:

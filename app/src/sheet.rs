@@ -1724,8 +1724,14 @@ impl Document {
         Ok(match (en, locked) {
             (false, 0) => format!("{removed} キーを削除しました"),
             (false, _) => format!("{removed} キーを削除し、0 F の {locked} キーを残しました"),
-            (true, 0) => format!("Deleted {removed} keys"),
-            (true, _) => format!("Deleted {removed} keys. Kept {locked} at frame 0."),
+            (true, _) => {
+                let unit = if removed == 1 { "key" } else { "keys" };
+                if locked == 0 {
+                    format!("Deleted {removed} {unit}")
+                } else {
+                    format!("Deleted {removed} {unit}. Kept {locked} at frame 0.")
+                }
+            }
         })
     }
     pub(crate) fn copy_group(&mut self) -> Result<usize> {

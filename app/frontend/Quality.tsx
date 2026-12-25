@@ -2,7 +2,7 @@ import {isMac} from './platform'
 import {DisplayOptions,Overlay} from './Projector'
 import {PreviewDialog,useDialogPreview} from './PreviewDialog'
 import {Btn,Menu,Switch,NumberBox} from './widgets'
-import {send,t,pane} from './store'
+import {send,t,countLabel,pane} from './store'
 import {physicsSection,usePreviewToggle} from './Physics'
 import {enlarged} from './Dock'
 import type {Workspace,Args} from './store'
@@ -171,10 +171,10 @@ export function Quality({s,page}:{s:Workspace,page:QualityPage}){
           <b className="section-title">{t('試験機能','Experiments')}</b>
           <label aria-busy={pending?.kind==='springs'}><input type="checkbox" checked={pending?.kind==='springs'?pending.enable:q.springs} disabled={lock||!!pending||!q.springs&&(!q.deform||!q.accelerated)}
             onChange={e=>void toggle('springs',e.target.checked)}/>{t('髪と衣装のGPU物理演算','GPU hair and clothing physics')}
-            {pending?.kind==='springs'?<span>{t('切り替え中…','Switching…')}</span>:q.springs&&q.springStatus==='active'&&<span>{q.springCount+t(' 本',' bones')}</span>}</label>
+            {pending?.kind==='springs'?<span>{t('切り替え中…','Switching…')}</span>:q.springs&&q.springStatus==='active'&&<span>{countLabel(q.springCount,'本','bone')}</span>}</label>
           <label aria-busy={pending?.kind==='rays'}><input type="checkbox" checked={pending?.kind==='rays'?pending.enable:q.rays} disabled={lock||!!pending||!q.rays&&(!q.deform||!q.accelerated)}
             onChange={e=>void toggle('rays',e.target.checked)}/>{t('モデル内の陰影','Model occlusion')}
-            {pending?.kind==='rays'?<span>{t('切り替え中…','Switching…')}</span>:q.rays&&q.rayModels>0&&<span>{q.rayModels+t(' 体',' models')}</span>}</label>
+            {pending?.kind==='rays'?<span>{t('切り替え中…','Switching…')}</span>:q.rays&&q.rayModels>0&&<span>{countLabel(q.rayModels,'体','model')}</span>}</label>
           {!q.deform||!q.accelerated
             ? <p>{!q.deform?t('「GPUでモデルを変形」をオンにすると使えます。','Enable GPU deformation to use these options.'):
               t('GPU変形に対応したモデルを開くと使えます。','Open a model that supports GPU deformation.')}</p>

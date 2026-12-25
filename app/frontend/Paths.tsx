@@ -1,7 +1,7 @@
 import {composing} from './typing'
 import {useEffect,useRef,useState} from 'react'
 import type {PointerEvent} from 'react'
-import {overlay,send,equal,t} from './store'
+import {overlay,send,equal,t,countLabel} from './store'
 import type {Workspace} from './store'
 import {PreviewDialog} from './PreviewDialog'
 import {Btn,Switch} from './widgets'
@@ -67,7 +67,7 @@ export function PathsPanel({s}:{s:Workspace}){
         <polyline points={c.line.map((d,i)=>[2+308*i/Math.max(1,c.line!.length-1),45-42*d/Math.max(0.00001,c.peak![1])].join(',')).join(' ')} fill="none" stroke="var(--accent)" strokeWidth="1.5"/>
       </svg>}
       {c.proposal&&<div className="strip">
-        <span>{t('補正後','After')}　{c.proposal[0].toFixed(4)}　+{c.proposal[1]} {t('キー','keys')}</span>
+        <span>{t('補正後','After')}　{c.proposal[0].toFixed(4)}　+{countLabel(c.proposal[1],'キー','key')}</span>
         <span className="spring"/><label><input type="checkbox" disabled={!c.ready} checked={correct} onChange={e=>enable(e.target.checked)}/>{t('足の滑りを補正','Correct drift')}</label>
       </div>}
       {c.peak&&!c.proposal&&<p>{t('今の設定で足のずれを減らせる補正は見つかりませんでした。','No correction reduced foot drift with these settings.')}</p>}
