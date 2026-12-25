@@ -81,9 +81,20 @@ export function Dialog(props:ToolProps){
     return ()=>{
       view.close()
       if(toolDialog.get()===view)toolDialog.set(null)
-      if(document.querySelector('dialog[open]'))return
-      if(previous instanceof HTMLElement&&previous.isConnected&&previous!==document.body)previous.focus({preventScroll:true})
-      if(fallback&&document.activeElement===document.body)document.querySelector<HTMLElement>(fallback)?.focus({preventScroll:true})
+      // WebKit may finish restoring focus after React removes the closed dialog.
+      // Never take focus away from a newly opened dialog or the next control.
+      function restoreFocus(){
+        if(toolDialog.get()||document.querySelector('dialog[open]'))return
+        const current=document.activeElement
+        if(current&&current!==document.body&&current!==document.documentElement&&!view.contains(current))return
+        if(previous instanceof HTMLElement&&previous.isConnected&&previous!==document.body&&previous!==document.documentElement){
+          previous.focus({preventScroll:true})
+          if(document.activeElement===previous)return
+        }
+        if(fallback)document.querySelector<HTMLElement>(fallback)?.focus({preventScroll:true})
+      }
+      restoreFocus()
+      requestAnimationFrame(restoreFocus)
     }
   },[])
   return <dialog id={props.id} className={['tool-panel',props.preview?'with-preview':'',props.className].filter(Boolean).join(' ')} ref={el} role="dialog" aria-modal="true" aria-label={props.title}
