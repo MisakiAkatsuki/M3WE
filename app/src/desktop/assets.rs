@@ -60,7 +60,7 @@ fn read_item(path:PathBuf,en:bool,window:&WebviewWindow,open:Vec<(PathBuf,u64)>,
             Item::Model(Box::new(actor),false)
         }
         "vmd"|"vpd"=>Item::Motion(transfer::read_source(&path)?),
-        "vsq"=>Item::Score(path.clone(),crate::vsq::read(&path)?),
+        "vsq"|"vsqx"=>Item::Score(path.clone(),crate::vsq::read(&path)?),
         _ if plate.is_some()=>Item::Plate(Box::new(plate.unwrap().read()?)),
         x if crate::export::audio_extension(x)=>Item::Audio(path),
         _=>anyhow::bail!("対応していないファイルです　{}",path.display())
@@ -234,7 +234,12 @@ impl Editor {
                         d.stage_motion(source,batch.actor,batch.frame);
                         if d.transfer.queue.len()==1{self.queue_review(index)?;}
                     }
-                    Item::Score(path,parts)=>d.lyrics.set_score(parts,&path)?,
+                    Item::Score(path,parts)=>{
+                        d.lyrics.set_score(parts,&path)?;
+                        // Loading only stages the tracks. Place notes after the
+                        // user has selected the model and alignment in the editor.
+                        if focus {self.starter=false;self.show_expression(true);}
+                    }
                     Item::Model(actor,solo)=>{
                         let n=d.scene.actors.len();
                         ensure!(n<project::MAX_ACTORS,"モデルが多すぎます");

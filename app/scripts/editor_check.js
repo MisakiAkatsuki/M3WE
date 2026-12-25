@@ -96,6 +96,7 @@ void (async()=>{
       ['ＷＡＶ',/音声を読み込む|Open audio/],['口パク',/口パク|lip sync/i],['自動キー',/自動キー|Auto key/],
       ['キー設定',/ショートカット|shortcuts/i],['モーション　読込',/モーションを読み込む|Import motion/],
       ['import motion',/モーションを読み込む|Import motion/],
+      ['.VSQX',/歌唱データ|Import vocal track/],
     ])await query(search,text,pattern)
     key(search,'Escape')
     await wait(step,()=>!get('.palette'))

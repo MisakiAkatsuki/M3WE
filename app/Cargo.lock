@@ -2122,6 +2122,7 @@ dependencies = [
  "rayon",
  "resvg",
  "rfd",
+ "roxmltree",
  "serde",
  "serde_json",
  "sha2",

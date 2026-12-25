@@ -5,7 +5,7 @@ import {Grip} from './Dock'
 import {shared,clamp,clock,navigate,doc,send,t,error} from './store'
 import type {Workspace,Args} from './store'
 import {Btn,Menu,NumberBox} from './widgets'
-import type {MenuItem} from './widgets'
+import type {Entry,MenuItem} from './widgets'
 import './dialogue.css'
 
 export type Range={start:number,end:number}
@@ -15,7 +15,7 @@ export type Note={text:string,lo:number,hi:number,vowel:number|null,level:number
   junction:number,join:'Legacy'|'Auto'|{Fixed:number},peak:number,editable:boolean}
 export type Blend={note:number,weight:number,extra:Pair,limits:Pair,times:[number,number,number,number]}
 export type Phrase=Range&{slot:number,text:string,notes:Note[],gain:number,active:boolean,mapping:string[],blends:Part[][],parts:[string,Blend[]][],envelope:Pair[]}
-export type DialogueData={tracks:Phrase[],defaults:string[],blends:Part[][],stars:string[]|null,scores:{name:string,count:number,origin:number,end:number}[]}
+export type DialogueData={tracks:Phrase[],defaults:string[],blends:Part[][],stars:string[]|null,scoreVersion:number,scoreFile:string|null,scores:{name:string,count:number,origin:number,end:number}[]}
 type Focus={slot:number|null,note:number,edges:number[],range:Range|null,split:boolean,ripple:boolean}
 const start:Focus={slot:null,note:0,edges:[],range:null,split:false,ripple:false}
 const choices=shared<Record<string,Focus>>('phrases',{})
@@ -77,16 +77,42 @@ export function usePhrases(s:Workspace){
   return {data,phrases,q,region,focus,n:q?.notes[note],note,update,select,create,action,resize,listen}
 }
 
-export function DialogueList({s}:{s:Workspace}){
-  const {phrases,data,q,select,action,create,listen,update,focus}=usePhrases(s)
-  useEffect(()=>{
-    if(q&&focus.range)update({slot:q.slot,edges:[]})
-  },[q?.slot,focus.range])
+export function singingImport():Entry{
+  return {label:t('歌唱データを読み込む…','Import vocal track…'),icon:'open',
+    keywords:'VSQ VSQX VOCALOID ボカロ 歌詞 口パク 読み込み lyrics import lip sync',
+    run:()=>send('pickMotion',{kind:'score'})}
+}
+
+function SingingTrack({s,data,capable,action,update}:{s:Workspace,capable:boolean}&Pick<ReturnType<typeof usePhrases>,'data'|'action'|'update'>){
   const [song,setSong]=useState(false)
   const [part,set]=useState(0)
   const [offset,shift]=useState(0)
   const selected=clamp(part,0,data.scores.length-1)
   const current=data.scores[selected]
+  const anchor=Math.floor(s.tick.at)+offset
+  const first=anchor+(song?current.origin:0)
+  const end=first+current.end-current.origin
+  const valid=first>=0&&end<=1000000&&Math.abs(anchor)<=1000000
+  return <div className="speech-score">
+    <div className="score-file" title={data.scoreFile??undefined}>{data.scoreFile}</div>
+    <div className="strip"><select aria-label={t('歌唱トラック','Vocal track')} value={selected} onChange={e=>set(+e.target.value)}>
+      {data.scores.map((part,i)=><option key={i} value={i}>{i+1}. {part.name} · {part.count}{t('音',' notes')}</option>)}</select></div>
+    <div className="strip"><select value={+song} aria-label={t('位置の基準','Place from')} onChange={e=>setSong(!!+e.target.value)}>
+      <option value={0}>{t('最初の音','First note')}</option><option value={1}>{t('曲の先頭','Song start')}</option></select>
+      <NumberBox v={offset} label={t('現在位置からのずれ','Offset from playhead')} onSet={shift}/> F</div>
+    <div className={valid?'faint':'caution'}>{valid?`${first} – ${end-1} F`:t('開始位置を調整してください','Adjust the start frame')}</div>
+    <button disabled={!valid||!capable} onClick={async()=>{
+      if(await action({kind:'score',part:selected,start:Math.floor(clock.get().at)+offset,song},null))
+        update({slot:doc.get()?.dialogue?.tracks.at(-1)?.slot??null,note:0,edges:[]})
+    }}>{t('口パクを配置','Insert lip sync')}</button>
+  </div>
+}
+
+export function DialogueList({s}:{s:Workspace}){
+  const {phrases,data,q,select,action,create,listen,update,focus}=usePhrases(s)
+  useEffect(()=>{
+    if(q&&focus.range)update({slot:q.slot,edges:[]})
+  },[q?.slot,focus.range])
   const capable=!!s.actors[s.actor]?.morphs
 
   const rows=useRef<HTMLDivElement>(null)
@@ -116,16 +142,7 @@ export function DialogueList({s}:{s:Workspace}){
       {!phrases.length&&<div className="speech-empty">{!capable?t('モーフのあるモデルを選んでください。','Select a model with morphs.'):
         t('セリフを選んで長さを調整できます。','Select a phrase here to edit its duration.')}</div>}
     </div>
-    {current&&<div className="speech-score">
-      <div className="strip"><strong>VSQ</strong><select aria-label={t('VSQのパート','VSQ part')} value={selected} onChange={e=>set(+e.target.value)}>
-        {data.scores.map((part,i)=><option key={i} value={i}>{part.name} · {part.count}</option>)}</select></div>
-      <div className="strip"><select value={+song} aria-label={t('位置の基準','Place from')} onChange={e=>setSong(!!+e.target.value)}>
-        <option value={0}>{t('最初の音','First note')}</option><option value={1}>{t('曲の先頭','Song start')}</option></select>
-        <NumberBox v={offset} label={t('現在位置からのずれ','Offset from playhead')} onSet={shift}/> F</div>
-      <button onClick={async()=>{
-        if(await action({kind:'score',part:selected,start:Math.floor(clock.get().at)+offset,song},null))update({slot:doc.get()!.dialogue!.tracks.at(-1)?.slot??null,note:0,edges:[]})
-      }}>{t('VSQを配置','Insert score')}</button>
-    </div>}
+    {data.scores.length>0&&<SingingTrack key={data.scoreVersion} s={s} data={data} capable={capable} action={action} update={update}/>}
 
   </aside>
 }
@@ -203,6 +220,7 @@ function Tapping({s}:{s:Workspace}){
 type FrameView=(from:number,to:number)=>void
 export function DialogueToolbar({s,fit,reveal}:{s:Workspace,fit:FrameView,reveal:FrameView}){
   const {q,focus,update,action,region,note,n,create,resize,listen}=usePhrases(s)
+  const score=singingImport()
   const len=region.end-region.start
   // Switching tabs and playing through phrases must keep a manual pan.
   // Reveal only a newly requested phrase or an explicit range selection.
@@ -224,7 +242,7 @@ export function DialogueToolbar({s,fit,reveal}:{s:Workspace,fit:FrameView,reveal
     {label:t('間を削除','Delete pause'),disabled:!n?.pause||n.lock,run:()=>action({kind:'removePause',note,ripple})},
     '',{label:t('間の後ろも移動','Ripple pauses'),checked:ripple,run:()=>update({ripple:!ripple})},
     {label:t('均等に配置','Even spacing'),disabled:!q,run:()=>action({kind:'even'})},
-    '',{label:t('VSQを読み込む…','Import VSQ…'),run:()=>send('pickMotion',{kind:'score'})}
+    '',score
   ]
   return <>
     <div className="tl-group phrase-timing" role="group" aria-label={t('セリフの区間','Phrase range')}>
@@ -248,6 +266,6 @@ export function DialogueToolbar({s,fit,reveal}:{s:Workspace,fit:FrameView,reveal
         <Btn tip={t('隣り合う音を最大2 Fずつ重ねる','Overlap adjacent sounds by up to 2 frames')} onClick={()=>action({kind:'blend',clear:false})}>{t('自動で重ねる','Auto blend')}</Btn>
         <Btn tip={t('重なりを解除','Clear overlaps')} onClick={()=>action({kind:'blend',clear:true})}>{t('解除','Clear')}</Btn>
       </>}
-    </div>:<Btn icon="open" tip={t('VSQを読み込む…','Import VSQ…')} onClick={()=>send('pickMotion',{kind:'score'})}>VSQ…</Btn>}
+    </div>:<Btn icon="open" tip={score.label+'  VSQ / VSQX'} onClick={score.run}>{t('歌唱データ…','Vocal track…')}</Btn>}
   </>
 }

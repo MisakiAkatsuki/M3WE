@@ -71,12 +71,12 @@ fn place_score(part: &crate::vsq::Part, frame: i64, origin: ScoreOrigin) -> Resu
         u32::try_from(shift + i64::from(f))
             .ok()
             .filter(|&at| at <= 1_000_000)
-            .context("VSQ の音符が範囲外です。開始位置を確認してください")
+            .context("音符がシーンの範囲外です。開始位置を確認してください")
     };
     let mut notes: Vec<Note> = Vec::with_capacity(part.notes.len());
     for v in &part.notes {
         let (lo, hi) = (place(v.start)?, place(v.end)?);
-        ensure!(lo < hi, "VSQ の長さを確認してください");
+        ensure!(lo < hi, "歌唱データの音符の長さを確認してください");
         if let Some(prev) = notes.last_mut() {
             if prev.lo == lo {
                 continue;
@@ -228,6 +228,7 @@ pub struct Store {
     pub score: Arc<[crate::vsq::Part]>,
     score_job: Option<Arc<()>>,
     score_path: Option<std::path::PathBuf>,
+    score_version: u64,
     pub score_offset: i32,
     pub score_keys_only: bool,
     pub track: usize,
@@ -310,11 +311,12 @@ pub enum Action {
 }
 impl Store {
     pub(crate) fn set_score(&mut self, scores: Vec<crate::vsq::Part>, path:&Path) -> Result<()> {
-        ensure!(!scores.is_empty(), "発音のある VSQ トラックがありません");
+        ensure!(!scores.is_empty(), "読み込める歌唱トラックがありません");
         self.pending = None;
         self.score_job = None;
         self.score = scores.into();
         self.score_path = Some(path.to_owned());
+        self.score_version = self.score_version.wrapping_add(1);
         self.score_offset = 0;
         self.score_keys_only = false;
         self.track = 0;
@@ -774,7 +776,7 @@ impl Document {
         if field == Field::ScoreOffset {
             ensure!(
                 value.abs() <= 1_000_000.,
-                "VSQ のずれは ±1,000,000 F 以内です"
+                "歌唱データのずれは ±1,000,000 F 以内です"
             );
             self.lyrics.score_offset = value as i32;
             self.lyrics.pending = None;

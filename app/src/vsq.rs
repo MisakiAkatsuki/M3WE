@@ -1,5 +1,7 @@
-//! Read VOCALOID2 SMF type 1 singing parts without modifying the sequence.
+//! Import VOCALOID singing tracks for lip sync without changing the source.
 //! Keep the pre-measure: shifting the first syllable is an editor decision.
+mod singing;
+mod vsqx;
 use anyhow::{Context, Result, bail, ensure};
 use encoding_rs::SHIFT_JIS;
 use std::{collections::HashMap, fs::File, io::Read, path::Path};
@@ -129,18 +131,15 @@ fn decode(bytes: &[u8]) -> Result<String> {
         .context("VSQ の歌詞またはトラック名を Windows-31J で読み取れません")
 }
 pub fn read(path: &Path) -> Result<Vec<Part>> {
-    ensure!(
-        path.extension()
-            .is_some_and(|x| x.eq_ignore_ascii_case("vsq")),
-        "VOCALOID2 の .vsq ファイルを選んでください"
-    );
+    let ext = crate::project::extension(path);
+    ensure!(matches!(ext.as_str(), "vsq" | "vsqx"), "VSQ または VSQX を選んでください");
     let path = crate::project::local(path, false)?;
     let mut data = Vec::new();
     File::open(path)?
         .take(MAX_FILE as u64 + 1)
         .read_to_end(&mut data)?;
-    ensure!(data.len() <= MAX_FILE, "32 MB 以内の VSQ を選んでください");
-    parse(&data)
+    ensure!(data.len() <= MAX_FILE, "32 MB 以内の歌唱データを選んでください");
+    if ext == "vsqx" { vsqx::parse(&data) } else { parse(&data) }
 }
 
 struct Limit {

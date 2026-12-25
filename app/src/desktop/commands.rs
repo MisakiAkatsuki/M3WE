@@ -103,6 +103,14 @@ pub(super) fn check_target(doc:&Document,t:&Target)->Result<()>{
 }
 
 impl Editor{
+    pub(super) fn show_expression(&mut self,open:bool){
+        if open {
+            self.leave_shelf();
+            self.composite=Default::default();
+        }
+        self.expression=open;
+    }
+
     fn tab_index(&self,id:&str)->Result<usize>{
         self.tabs.iter().position(|d|d.mcp_id.to_string()==id).context("作品は既に閉じられています")
     }
@@ -396,16 +404,23 @@ impl Editor{
                 let dialog=match kind {
                     MotionPicker::Motion=>dialog.add_filter("VMD",&["vmd"]),
                     MotionPicker::Pose=>dialog.add_filter("VPD",&["vpd"]),
-                    MotionPicker::Score=>dialog.add_filter("VSQ",&["vsq"]),
+                    MotionPicker::Score=>{
+                        if let Some(path)=dialog.add_filter("VOCALOID (VSQ / VSQX)",&["vsq","vsqx"]).pick_file(){
+                            self.picked("motion",&path);
+                            self.queue_files(vec![path])?;
+                        }
+                        return Ok(self.snapshot())
+                    },
                 };
-                if let Some(paths)=dialog.add_filter("VMD / VPD / VSQ",&["vmd","vpd","vsq"]).pick_files(){
+                if let Some(paths)=dialog.add_filter("VMD / VPD / VSQ / VSQX",&["vmd","vpd","vsq","vsqx"]).pick_files(){
                     if let Some(first)=paths.first(){self.picked("motion",first);}
                     self.queue_files(paths)?;
                 }
             }
             Open=>{
                 if let Some(paths)=self.picker(self.d(),"open")
-                    .add_filter("M3WE / MMD",&["m3we","pmm","pmx","pmd","x","vac","vmd","vpd","vsq"])
+                    .add_filter("M3WE / MMD / VOCALOID",&["m3we","pmm","pmx","pmd","x","vac","vmd","vpd","vsq","vsqx"])
+                    .add_filter("VOCALOID (VSQ / VSQX)",&["vsq","vsqx"])
                     .add_filter("Media",&["wav","mp3","ogg","flac","m4a","aac","mp4","avi","mov","m4v","mkv","wmv","png","bmp","jpg","jpeg","tga","dds","tiff","tif"]).pick_files(){
                     if let Some(first)=paths.first(){self.picked("open",first);}
                     self.queue_files(paths)?;
@@ -451,9 +466,7 @@ impl Editor{
             Shelf{actor,at,version,current,command}=>self.scratch(actor,at,version,current,command)?,
             FaceLight=>{self.prefs.scene_face_light=!self.prefs.scene_face_light;self.prefs.save()?;}
             Expression{open,lens}=>{
-                if open {self.leave_shelf();}
-                if open{self.composite=Default::default();}
-                self.expression=open;
+                self.show_expression(open);
                 if let Some(v)=lens{self.face_lens=v.min(2);}
             }
             MouthDefault{ease}=>{

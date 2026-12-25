@@ -173,7 +173,7 @@ impl Document {
                 .as_str()
             {
                 "vpd" => ("ポーズ", "Pose"),
-                "vsq" => ("歌唱", "Vocals"),
+                "vsq" | "vsqx" => ("歌唱", "Vocals"),
                 _ => ("モーション", "Motion"),
             };
             Some(AssetRow { role, title: name.into(), info: AssetInfo::Motion })
