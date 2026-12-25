@@ -89,16 +89,27 @@ export function Stage({s,composite,showScope}:{s:Workspace,showScope?:boolean,co
   const [anchor,setAnchor]=useState<[number,number]|null>(null)
   const room=[w-previewW-24,h-previewH-49].map(v=>Math.max(1,v))
   const current=anchor??s.prefs.overlay.anchor
-  const mx=12+Math.round(room[0]*current[0]),my=37+Math.round(room[1]*current[1])
+  // Keep the output monitor and its header usable while aligning a reference.
+  // This temporary limit never overwrites the user's saved monitor position.
+  const tracing=pane.use()==='work-background'&&showMonitor&&!s.dialogue&&s.project.active!==0
+  const [limitX,setLimitX]=useState(Infinity)
+  const preferredX=12+Math.round(room[0]*current[0]),my=37+Math.round(room[1]*current[1])
+  const mx=tracing?Math.min(preferredX,limitX):preferredX
   const sides=panelSides.use()
   const report=useMemo(()=>burst((rect:Args)=>send('viewport',{rect,detached:panelLabel==="panel-view",scale:devicePixelRatio},null)),[])
   useLayoutEffect(()=>{
+    const panel=tracing?document.querySelector('aside.tool-panel'):null
     const sync=()=>{
       const element=surface.current
       // resize can fire before ResizeObserver has delivered the new panel
       // bounds. Do not mix an inset from that previous layout with a new surface.
       if(!element||!w||!h||element.clientWidth!==w||element.clientHeight!==h)return
       const rect=element.getBoundingClientRect()
+      const tools=panel?.getBoundingClientRect()
+      const topEdge=rect.top+my
+      const avoid=tools&&topEdge-25<tools.bottom+3&&topEdge+previewH>tools.top-3
+      const cap=avoid?Math.max(12,Math.floor(tools.left-rect.left-previewW-8)):Infinity
+      if(cap!==limitX){setLimitX(cap);return}
       const px=(x:number)=>Math.round(x*devicePixelRatio)
       const clientW=px(innerWidth),clientH=px(innerHeight)
       const x=Math.max(0,px(rect.left)),y=Math.max(0,px(rect.top))
@@ -112,9 +123,11 @@ export function Stage({s,composite,showScope}:{s:Workspace,showScope?:boolean,co
       void report({x,y,w:right-x,h:bottom-y,clientW,clientH,light,monitor})
     }
     sync()
+    const observer=panel?new ResizeObserver(sync):null
+    if(panel)observer?.observe(panel)
     window.addEventListener('resize',sync)
-    return ()=>window.removeEventListener('resize',sync)
-  },[w,h,light,surface,report,showMonitor,previewW,previewH,mx,my,sides,JSON.stringify(s.prefs.layout.tree),s.prefs.layout.order.join(),s.prefs.layout.detached.join(),s.prefs.layout.tallSides])
+    return ()=>{observer?.disconnect();window.removeEventListener('resize',sync)}
+  },[w,h,light,surface,report,showMonitor,previewW,previewH,mx,my,tracing,limitX,s.tab,sides,JSON.stringify(s.prefs.layout.tree),s.prefs.layout.order.join(),s.prefs.layout.detached.join(),s.prefs.layout.tallSides])
   const drag=useRef<{x:number,y:number,middle:boolean,ctrl:boolean,shift:boolean,id:number}|null>(null)
   const orbit=useMemo(()=>{
     let sending=false,dx=0,dy=0
@@ -238,7 +251,7 @@ s.dialogue?<><Icon name="morph"/><strong className="text">{s.actors[s.actor]?.na
         <div className="strip" title={t('ドラッグで小窓を移動','Drag to move the monitor')}
           onPointerDown={e=>{
             if(e.button!==0||(e.target as Element).closest('button'))return
-            moving.current={x:e.clientX,y:e.clientY,at:current};e.currentTarget.setPointerCapture(e.pointerId)
+            moving.current={x:e.clientX,y:e.clientY,at:mx===preferredX?current:[(mx-12)/room[0],current[1]]};e.currentTarget.setPointerCapture(e.pointerId)
           }}
           onPointerMove={e=>{
             const drag=moving.current
