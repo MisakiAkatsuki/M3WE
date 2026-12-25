@@ -5,7 +5,7 @@ import {composing} from './typing'
 import {selectRow,rowTip} from './ClipTracks'
 import {pose} from './Handles'
 import type {MenuItem} from './widgets'
-import {send,t,equal} from './store'
+import {send,t,equal,pane} from './store'
 import type {Workspace,EventTrack} from './store'
 import {Btn,SearchBox,Icon,Menu,NumberBox,Switch} from './widgets'
 import {physicsSection} from './Physics'
@@ -116,7 +116,8 @@ function RecordingTargets({s,anchor,actions,close}:{
     <header><strong>{title}</strong><span className="spring"/>
       <Btn icon="close" tip={t('閉じる  Esc','Close  Esc')} onClick={close}/></header>
     {actions.length>0&&<div className="pending-keys">{actions.map((item,i)=>typeof item==='string'?
-      item&&<span key={i}>{item}</span>:<Btn key={i} tip={item.label} onClick={()=>{close();item.run()}}>{item.label}</Btn>)}</div>}
+      item&&<span key={i}>{item}</span>:<Btn key={i} tip={item.label} disabled={item.disabled}
+        onClick={()=>{close();item.run()}}>{item.label}</Btn>)}</div>}
     {owner&&<div className="record-owner"><span>{t('現在の行','Current track')}</span>
       <strong className="text" title={owner.label}>{owner.label}</strong></div>}
     {choices.length>9&&<SearchBox label={t('追加する行を検索','Find tracks to add')} value={query}
@@ -144,26 +145,29 @@ export function RecordTools({s}:{s:Workspace}){
   const multiple=typeof s.target==='object'&&'Bone' in s.target&&s.handles.picked.length>1&&!s.events.active
 
   const items:MenuItem[]=[]
+  const review=t('未登録の変更を確認','Review pending changes')+' ('+pending+')'
   if(pending){
-    items.push(t('未登録の編集','Pending changes')+'　'+pending,
-      {label:t('すべて登録','Set all keys'),shortcut:'Ctrl+Enter',run:()=>send('recordAll')},
-      {label:t('変更を取り消す','Discard changes'),run:()=>send('discard')})
+    items.push({label:review+'…',run:()=>pane.set('pending-keys')},
+      {label:t('未登録のボーンを選択','Select pending bones'),shortcut:s.prefs.mmdKeys?'S':undefined,
+        disabled:!s.handles.drafts,run:()=>pose('select',{mode:'draft'},s.tab)},
+      {label:t('すべて登録','Set all keys'),shortcut:'Ctrl+Enter',run:()=>send('recordAll',{},s.tab)})
   }
   if(multiple){
     if(items.length)items.push('')
     items.push({label:t('選択したボーンを登録','Key selected bones')+'　'+s.handles.picked.length,run:()=>pose('record')})
   }
-  const tip=pending?t('未登録の編集','Pending changes')+' '+pending:
+  const tip=pending?t('キー登録のオプション','Keying options'):
     multiple?t('選択したボーンを登録','Key selected bones'):
     choices.length?t('同時にキーを登録する行を選択','Choose additional tracks to key'):t('登録する行は選択中の1行のみ','Only the active track is available')
   return <>
     <RecordButton s={s}/>
-    {choices.length?<Btn tip={tip} className={'record-options'+(pending?' key-action':'')} aria-haspopup="dialog"
+    {pending>0&&<Btn className="review-count key-action" tip={review} aria-haspopup="dialog"
+      onClick={()=>pane.set('pending-keys')}>{pending}</Btn>}
+    {choices.length?<Btn tip={tip} className="record-options" aria-haspopup="dialog"
       aria-expanded={!!anchor} onClick={e=>setAnchor(e.currentTarget)}>
-      {pending>0&&<span>{pending>99?'99+':pending}</span>}{pending<10&&<Icon name="down" size={12}/>}
+      <Icon name="down" size={12}/>
     </Btn>:
-    <Menu className={'record-options'+(pending?' key-action':'')} tip={tip} disabled={!items.length}
-      arrow={pending<10} items={items}>{pending>0?<span>{pending>99?'99+':pending}</span>:null}</Menu>}
+    <Menu className="record-options" tip={tip} disabled={!items.length} items={items}/>}
     {!!choices.length&&anchor&&<RecordingTargets s={s} anchor={anchor} actions={items} close={()=>setAnchor(null)}/>}
   </>
 }

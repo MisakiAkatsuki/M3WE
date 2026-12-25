@@ -3,6 +3,7 @@ import {showWave} from './AudioTrack'
 import {PoseShelf} from './PoseShelf'
 import {initOutput,monitorItems} from './Projector'
 import {VmdExport} from './VmdExport'
+import {PendingKeys} from './PendingKeys'
 import {createRoot} from 'react-dom/client'
 import {createPortal} from 'react-dom'
 import {toolDialog} from './Panel'
@@ -214,7 +215,8 @@ function statusMenus(s:Workspace,change:(m:Mode)=>void,timelineLarge:boolean,mod
       {label:t('キー登録','Set key'),icon:'key',shortcut:'Enter',run:()=>send('recordRow')},
       {label:t('自動キー','Auto key'),keywords:'自動キー 自動登録 自動記録 auto key autokey',shortcut:s.prefs.mmdKeys?']':undefined,
         checked:!s.flags.manual,disabled:!editing,run:()=>send('autoKey')},
-      {label:t('未登録の編集をすべて登録','Record all pending edits'),shortcut:'Ctrl+Enter',disabled:!s.flags.pending||!!s.dialogue,run:()=>send('recordAll')},
+      {label:t('未登録の変更を確認…','Review pending changes…'),keywords:'キー 未登録 ボーン モーフ アクセサリ 一括登録 取り消し key selected discard',disabled:!s.flags.pending||!!s.dialogue||s.compositeOpen,run:()=>pane.set('pending-keys')},
+      {label:t('未登録の変更をすべて登録','Record all pending edits'),shortcut:'Ctrl+Enter',disabled:!s.flags.pending||!!s.dialogue,run:()=>send('recordAll')},
       '']),
       {label:s.project.active===0?t('前の区間へ','Previous cut'):t('前のキーへ','Previous key'),icon:'prev',shortcut:s.prefs.mmdKeys?'Ctrl+ArrowLeft':'J',run:()=>send('jump',{forward:false})},
       {label:s.project.active===0?t('次の区間へ','Next cut'):t('次のキーへ','Next key'),icon:'next',shortcut:s.prefs.mmdKeys?'Ctrl+ArrowRight':'K',run:()=>send('jump',{forward:true})},
@@ -572,7 +574,9 @@ function Editor({s}:{s:Workspace}){
       {!!s.busy.opens&&!s.modelAdd&&<Btn tip={t('読み込みを中止','Stop opening files')} onClick={()=>send('cancelOpen')}>{t('読み込み中　中止','Opening · Stop')}</Btn>}
       {!!(s.busy.writes.length||s.busy.capturing)&&<strong>{t('保存中…','Saving…')}</strong>}
       <RenderStatus s={s}/>
-      {s.flags.pending>0&&<strong role="status" className="pending-count">{t('未登録','Pending')} {s.flags.pending}</strong>}
+      {s.flags.pending>0&&<Btn className="pending-count" aria-haspopup="dialog" disabled={!!s.dialogue||s.compositeOpen||assembling}
+        tip={t('未登録の変更を確認','Review pending changes')+' ('+s.flags.pending+')'} onClick={()=>pane.set('pending-keys')}>
+        <strong role="status">{t('未登録','Pending')} {s.flags.pending}</strong></Btn>}
       <span className="text">{s.compositeOpen?t('コンポジット　レイヤー ','Compositing · Layers ')+s.compositing.layers.length:
         assembling?<>{s.project.name}　{t('シーン数 ','Scenes ')}{s.project.scenes.length}　{t('区間数 ','Cuts ')}{s.project.cuts.length}</>:
         <>{s.actors[s.actor]?.name}　{s.dialogue?t('セリフ ','Phrases ')+s.dialogue.tracks.length:(s.events.rows.find(r=>JSON.stringify(r.target)===JSON.stringify(s.events.active))?.name??s.title)+'　'+t('選択','Selected')+' '+s.events.count}</>}</span>
@@ -593,6 +597,7 @@ function Application(){
     {tool==='ground'&&<GroundPanel s={s} key={s.tab}/> }
     {tool==='access'&&<AccessPanel s={s}/>}
     {tool==='vmd-review'&&<VmdExport s={s}/>}
+    {tool==='pending-keys'&&<PendingKeys s={s} key={s.tab}/>}
     {tool==='batch'&&<Batch s={s} key={s.tab+s.actor}/>}
     {tool?.startsWith('output-')&&<Output key={s.tab+':'+s.project.active} s={s} tool={tool}/>}
     {tool==='motion'&&s.motion&&<Motion s={s} m={s.motion} key={s.tab}/>}

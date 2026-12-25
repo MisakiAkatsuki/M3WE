@@ -22,6 +22,10 @@ pub(crate) struct UndonePose {
     version: u64,
     draft: Draft,
     reset: BTreeMap<(usize, String), Option<f32>>,
+    // A partial review can leave other edits pending. Undo the reviewed
+    // operation first, without discarding those unrelated edits.
+    redo: bool,
+    registration: Option<u64>,
 }
 // Capture a single pending channel at pointer-down. Esc should restore that
 // channel without losing edits on the same item or on other actors.
@@ -312,30 +316,39 @@ impl Document {
             format!("未登録の変更が{n}件あります。「全{n}件を登録」か「すべて破棄」で再生できます。")
         }
     }
+    fn can_step_draft(&self, redo: bool) -> bool {
+        self.undone_pose.as_ref().is_some_and(|p|
+            p.redo == redo && p.version == self.version && p.draft.frame == self.frame
+            && p.registration.is_none_or(|revision| revision == self.changed))
+    }
     pub(crate) fn can_restore_pose(&self) -> bool {
-        self.draft_count() == 0 && self.undone_pose.as_ref()
-            .is_some_and(|p| p.version == self.version && p.draft.frame == self.frame)
+        self.can_step_draft(true)
     }
     pub(crate) fn history_available(&self, redo: bool) -> bool {
         if redo {
-            !self.has_drafts() && (self.can_restore_pose() || !self.redo.is_empty())
+            self.can_restore_pose() || (!self.has_drafts() && !self.redo.is_empty())
         } else {
-            self.has_drafts() || !self.undo.is_empty()
+            self.has_drafts() || self.can_step_draft(false) || !self.undo.is_empty()
         }
     }
     pub(crate) fn step_pending_pose(&mut self, redo: bool) -> bool {
-        if redo {
-            if !self.can_restore_pose() {
-                return false;
+        if self.can_step_draft(redo) {
+            let mut saved = self.undone_pose.take().unwrap();
+            let visual = self.visual_drafts_only();
+            if saved.registration.is_some() {
+                self.history(redo);
+                saved.registration = Some(self.changed);
             }
-            let saved = self.undone_pose.take().unwrap();
             let manual = self.draft.manual;
-            self.draft = saved.draft;
+            std::mem::swap(&mut self.draft, &mut saved.draft);
+            std::mem::swap(&mut self.face_controls.reset, &mut saved.reset);
             self.draft.manual = manual;
-            self.face_controls.reset = saved.reset;
-            self.preview_changed(self.visual_drafts_only());
+            self.preview_changed(visual && self.visual_drafts_only());
+            saved.version = self.version;
+            saved.redo = !redo;
+            self.undone_pose = Some(saved);
         } else {
-            if !self.has_drafts() {
+            if redo || !self.has_drafts() {
                 return false;
             }
             let visual = self.visual_drafts_only();
@@ -343,7 +356,9 @@ impl Document {
             let draft = std::mem::replace(&mut self.draft, empty);
             let reset = std::mem::take(&mut self.face_controls.reset);
             self.preview_changed(visual);
-            self.undone_pose = Some(Box::new(UndonePose { version: self.version, draft, reset }));
+            self.undone_pose = Some(Box::new(UndonePose {
+                version: self.version, draft, reset, redo: true, registration: None,
+            }));
         }
         true
     }
@@ -364,30 +379,30 @@ impl Document {
         }
     }
     pub fn property_keys(&self) -> Keys {
-        self.pending_property_keys().unwrap_or_else(|| self.keys())
+        self.pending_keys_for(&self.target).unwrap_or_else(|| self.keys())
     }
     pub(crate) fn property_values(&self) -> [f32; 8] {
         self.pending_property_values()
             .unwrap_or_else(|| self.target.values_at(&self.scene, self.frame))
     }
     pub(crate) fn pending_property_values(&self) -> Option<[f32; 8]> {
-        self.pending_property_keys()
+        self.pending_keys_for(&self.target)
             .map(|keys| keys.components(self.frame as f32, false))
     }
-    fn pending_property_keys(&self) -> Option<Keys> {
-        if let Target::Accessory(i) = self.target
-            && let Some(k) = self.pending_accessory(i)
+    pub(crate) fn pending_keys_for(&self, target: &Target) -> Option<Keys> {
+        if let Target::Accessory(i) = target
+            && let Some(k) = self.pending_accessory(*i)
         {
             return Some(Keys::Accessory(vec![k.clone()]));
         }
         if self.has_drafts()
-            && let Target::Bone(i, n) = &self.target
+            && let Target::Bone(i, n) = target
             && let Some(b) = self.draft.changes.get(&(*i, n.clone()))
         {
             return Some(Keys::Bone(vec![b.clone()]));
         }
         if self.has_drafts()
-            && let Target::Face(i, n) = &self.target
+            && let Target::Face(i, n) = target
             && let Some(v) = self.draft.faces.get(&(*i, n.clone()))
         {
             return Some(Keys::Face(vec![FaceKey {
@@ -757,6 +772,87 @@ impl Document {
         self.record_pending(true);
     }
 
+    pub(crate) fn pending_targets(&self) -> BTreeSet<Target> {
+        self.draft.changes.keys().map(|(i,n)| Target::Bone(*i,n.clone()))
+            .chain(self.draft.faces.keys().map(|(i,n)| Target::Face(*i,n.clone())))
+            .chain(self.draft.accessories.keys().copied().map(Target::Accessory))
+            .collect()
+    }
+
+    pub(crate) fn review_pending(
+        &mut self, frame: u32, version: &str, targets: Vec<Target>, record: bool,
+    ) -> anyhow::Result<()> {
+        let stale = if self.english_ui { "The edits have changed. Reopen the list." }
+            else { "未登録の内容が変わりました。一覧を開き直してください" };
+        anyhow::ensure!(self.has_drafts() && self.frame == frame && self.version.to_string() == version, stale);
+        let count = targets.len();
+        let selected: BTreeSet<_> = targets.into_iter().collect();
+        // Verify every row before moving the first draft. Names alone are
+        // ambiguous when multiple instances of a model share the same bones.
+        anyhow::ensure!(count > 0 && selected.len() == count && selected.is_subset(&self.pending_targets()), stale);
+        if record {
+            self.validate_recording_drafts()?;
+            if count == self.draft_count() {
+                self.record_pose();
+                return Ok(());
+            }
+        }
+        self.with_pending_undo(|d| {
+            d.apply_review(selected, record);
+            Ok(())
+        })
+    }
+
+    // Global undo normally clears the whole preview. Preserve it across a
+    // partial registration or a reset so that unchecked edits survive undo.
+    pub(crate) fn with_pending_undo<T>(
+        &mut self, apply: impl FnOnce(&mut Self) -> anyhow::Result<T>,
+    ) -> anyhow::Result<T> {
+        let prior_revision = self.changed;
+        let previous = self.has_drafts().then(|| Box::new(UndonePose {
+            version: self.version, draft: self.draft.clone(), reset: self.face_controls.reset.clone(),
+            redo: false, registration: None,
+        }));
+        let result = apply(self)?;
+        if let Some(mut saved) = previous && saved.version != self.version
+            && (prior_revision == self.changed || self.has_drafts())
+        {
+            saved.version = self.version;
+            saved.registration = (prior_revision != self.changed).then_some(self.changed);
+            self.undone_pose = Some(saved);
+        }
+        Ok(result)
+    }
+
+    fn apply_review(&mut self, selected: BTreeSet<Target>, record: bool) {
+        let visual = !record && self.visual_drafts_only();
+        let mut chosen = Draft::default();
+        for target in selected {
+            match target {
+                Target::Bone(i, n) => {
+                    let id = (i, n);
+                    let key = self.draft.changes.remove(&id).unwrap();
+                    chosen.changes.insert(id, key);
+                }
+                Target::Face(i, n) => {
+                    let id = (i, n);
+                    let weight = self.draft.faces.remove(&id).unwrap();
+                    self.face_controls.reset.remove(&id);
+                    chosen.faces.insert(id, weight);
+                }
+                Target::Accessory(i) => {
+                    chosen.accessories.insert(i, self.draft.accessories.remove(&i).unwrap());
+                }
+                _ => unreachable!(),
+            }
+        }
+        if record {
+            self.commit_pending(chosen);
+        } else {
+            self.preview_changed(visual);
+        }
+    }
+
     // The bone menu applies to every pending bone of this model. Other
     // channels, including the face being adjusted alongside it, stay pending.
     pub(crate) fn finish_bone_drafts(&mut self, record: bool) -> anyhow::Result<usize> {
@@ -798,12 +894,24 @@ impl Document {
         if !self.has_drafts() {
             return;
         }
-        let mut old = self.snapshot();
-        let written = if include_faces {
-            self.write_pose_channels(&mut old)
-        } else {
-            self.write_transform_channels(&mut old)
+        let chosen = self.take_pending(include_faces);
+        self.commit_pending(chosen);
+    }
+    fn take_pending(&mut self, include_faces: bool) -> Draft {
+        let mut chosen = Draft {
+            changes: std::mem::take(&mut self.draft.changes),
+            accessories: std::mem::take(&mut self.draft.accessories),
+            ..Default::default()
         };
+        if include_faces {
+            chosen.faces = std::mem::take(&mut self.draft.faces);
+            self.face_controls.reset.clear();
+        }
+        chosen
+    }
+    fn commit_pending(&mut self, chosen: Draft) {
+        let mut old = self.snapshot();
+        let written = self.write_pending_channels(&mut old, chosen);
         if written.is_empty() {
             return;
         }
@@ -840,10 +948,13 @@ impl Document {
     // The caller owns the undo boundary. When the recording owner is the
     // camera, its interpolation mode must not leak into pending bone keys.
     pub(crate) fn write_pose_channels(&mut self, old: &mut crate::edit::Edit) -> BTreeSet<Target> {
+        let chosen = self.take_pending(true);
+        self.write_pending_channels(old, chosen)
+    }
+    fn write_pending_channels(&mut self, old: &mut crate::edit::Edit, chosen: Draft) -> BTreeSet<Target> {
         let mode = self.timeline.bone_insertion;
-        let mut written = self.write_transform_channels(old);
-        self.face_controls.reset.clear();
-        for ((i, n), value) in std::mem::take(&mut self.draft.faces) {
+        let mut written = BTreeSet::new();
+        for ((i, n), value) in chosen.faces {
             let target = Target::Face(i, n);
             let mut keys = target.read(&self.scene);
             if target != self.target {
@@ -853,16 +964,12 @@ impl Document {
             target.write(&mut self.scene, keys);
             written.insert(target);
         }
-        written
-    }
-    fn write_transform_channels(&mut self, old: &mut crate::edit::Edit) -> BTreeSet<Target> {
-        let mut written = BTreeSet::new();
-        for ((i, n), key) in std::mem::take(&mut self.draft.changes) {
+        for ((i, n), key) in chosen.changes {
             let target = Target::Bone(i, n);
             self.write_bone_pose(old, &target, key);
             written.insert(target);
         }
-        for (i, key) in std::mem::take(&mut self.draft.accessories) {
+        for (i, key) in chosen.accessories {
             let target = Target::Accessory(i);
             if i >= self.scene.actors.len() {
                 continue;
@@ -1007,6 +1114,70 @@ impl Document {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn review_pending_keeps_unchecked_actors_and_rejects_stale_lists() -> anyhow::Result<()> {
+        use crate::{motion::Actor, sheet::Mode};
+        let mut scene = crate::test_scene::scene();
+        scene.actors.push(scene.actors[0].clone());
+        let prop = scene.actors.len();
+        scene.actors.push(Actor {
+            model: Default::default(),
+            motion: Default::default(),
+            accessory: vec![AccessoryKey { frame: 0, scale: 1., opacity: 1., ..Default::default() }],
+        });
+        let mut d = Document::new(scene, None);
+        d.timeline.mode = Mode::Overview;
+        d.draft.manual = true;
+        d.seek(15);
+        d.set_range(8, 67);
+        let history = d.undo.len();
+        let active = Target::Bone(0, "右腕".into());
+        let other = Target::Bone(1, "右腕".into());
+        let mouth = Target::Face(1, "あ".into());
+        for t in [&other, &active] {
+            d.choose(t.clone());
+            d.modify_value(3, 20.);
+        }
+        d.choose(mouth.clone());
+        d.stage_face(0.75);
+        d.stage_accessory_key(prop, AccessoryKey {
+            frame: 15, pos: Vec3::Y, scale: 1., opacity: 0.4, ..Default::default()
+        });
+        let chosen = vec![active.clone(), mouth.clone(), Target::Accessory(prop)];
+        let v = d.version.to_string();
+        assert_eq!(d.pending_targets().len(), 4);
+        assert!(d.review_pending(14, &v, chosen.clone(), true).is_err());
+        assert!(d.review_pending(15, &v, vec![other.clone(), Target::Light], true).is_err());
+        assert!(d.review_pending(15, &v, vec![other.clone(), other.clone()], false).is_err());
+        assert_eq!(d.draft_count(), 4);
+        d.stage_face(0.65);
+        assert!(d.review_pending(15, &v, chosen.clone(), true).is_err());
+        assert_eq!(d.undo.len(), history);
+        d.review_pending(15, &d.version.to_string(), chosen.clone(), true)?;
+        assert_eq!(d.undo.len(), history + 1);
+        assert_eq!(d.pending_targets(), [other.clone()].into());
+        assert!(!other.has_key(&d.scene, 15));
+        assert!(chosen.iter().all(|t| t.has_key(&d.scene, 15)));
+        assert_eq!(d.scene.actors[prop].accessory[1].opacity, 0.4);
+        assert_eq!(mouth.read(&d.scene).value(15., 0), 0.65);
+        assert!(d.step_pending_pose(false));
+        assert!(chosen.iter().all(|t| !t.has_key(&d.scene, 15)));
+        assert_eq!(d.draft_count(), 4);
+        assert!(d.history_available(true) && d.step_pending_pose(true));
+        assert_eq!(d.pending_targets(), [other.clone()].into());
+        assert!(chosen.iter().all(|t| t.has_key(&d.scene, 15)));
+        d.review_pending(15, &d.version.to_string(), vec![other.clone()], false)?;
+        assert!(!d.has_drafts() && d.history_available(false));
+        assert!(d.step_pending_pose(false));
+        assert_eq!(d.pending_targets(), [other.clone()].into());
+        assert_eq!(d.undo.len(), history + 1);
+        d.review_pending(15, &d.version.to_string(), vec![other.clone()], true)?;
+        assert!(other.has_key(&d.scene, 15));
+        assert_eq!((d.frame, d.start, d.last, d.draft_count()), (15, 8, 67, 0));
+        Ok(())
+    }
+
     #[test]
     fn key_active_track_leaves_unrelated_pose_face_and_accessory_drafts_pending() -> anyhow::Result<()> {
         use crate::{motion::Actor, sheet::Mode};

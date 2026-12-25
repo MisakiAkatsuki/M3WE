@@ -66,7 +66,7 @@ export function navigationEntries(s:Workspace,mode:Mode,search:()=>void,change:(
   add(view,'1',t('正面から見る','Front view'),()=>send('view',{side:5}),noCamera)
   add(view,mm?'C':'Shift+B',t('ボーン選択を切り替え','Toggle bone picking'),()=>pose('tool',{bones:!s.handles.bones}),noSkeleton)
   if(mm){
-    add(keys,'S',t('未登録のボーンを選択','Select pending bones'),()=>pose('select',{mode:'draft'}),noActor)
+    add(keys,'S',t('未登録のボーンを選択','Select pending bones'),()=>pose('select',{mode:'draft'},s.tab),noActor||!s.handles.drafts)
     add(keys,'F',t('選択した行に貼り付け…','Paste to active track…'),()=>openTime('paste:active'),!editing||!s.flags.paste)
     for(const [bind,scope,insert] of [['I','primary',true],['K','primary',false],['U','secondary',true],['J','secondary',false]] as const){
       const name=scope==='primary'?(s.time.stage?t('カメラ','Camera'):t('ボーン','Bones')):(s.time.stage?t('ライト','Light'):t('モーフ','Morphs'))

@@ -39,6 +39,7 @@ pub(super) enum Action {
     ModelCard{token:u64}, ModelChoice{token:u64,index:Option<usize>}, AddModel{token:u64,apply:bool,solo:bool},
     ChangeModel, ConfirmModel{token:u64,apply:bool,#[serde(default)]images:bool}, EnglishNames,
     ReadNotes, WriteNotes{actor:usize,slot:u8,value:String,previous:String},
+    ReadPending, ReviewPending{frame:u32,version:String,targets:Vec<Target>,record:bool},
     Pmd{command:super::pmd::Command,revision:Option<u64>},
     ReadAssignment, Assign{actor:usize,version:String,kind:u8,name:String,to:String},
     Audio {command:super::audio::Control},
@@ -121,6 +122,41 @@ impl Editor{
     fn tab_index(&self,id:&str)->Result<usize>{
         self.tabs.iter().position(|d|d.mcp_id.to_string()==id).context("作品は既に閉じられています")
     }
+    // Resolve channel names and before/after values only when opening the
+    // review dialog, never on each pointer move or timeline snapshot.
+    fn pending_changes(&self)->Result<Value>{
+        let d=self.d();
+        d.validate_recording_drafts()?;
+        let en=d.english_ui;
+        let mut rows=Vec::with_capacity(d.draft_count());
+        for target in d.pending_targets(){
+            let keys=d.pending_keys_for(&target).context("未登録の内容が変わりました")?;
+            let from=target.values_at(&d.scene,d.frame);
+            let to=keys.components(d.frame as f32,false);
+            let mut changes:Vec<_>=(0..target.labels().len()).filter(|&i|from[i]!=to[i])
+                .map(|i|json!([d.display_axis(&target,i),from[i],to[i],(3..=5).contains(&i)])).collect();
+            if let Target::Accessory(i)=&target{
+                let before=crate::track::accessory_at(&d.scene.actors[*i].accessory,d.frame);
+                let after=&d.draft.accessories[i];
+                if before.hidden!=after.hidden{
+                    changes.push(json!([if en{"Visible"}else{"表示"},!before.hidden,!after.hidden]));
+                }
+                if before.shadow!=after.shadow{
+                    changes.push(json!([if en{"Shadow"}else{"影"},before.shadow,after.shadow]));
+                }
+                if before.parent!=after.parent{
+                    let label=|parent:Option<(usize,usize)>|parent.and_then(|(actor,bone)|{
+                        let m=&d.scene.actors.get(actor)?.model;
+                        Some(format!("{}. {} / {}",actor+1,m.label(d.english_names),m.bone_label(&m.bones.get(bone)?.name,d.english_names)))
+                    }).unwrap_or_else(||if en{"None".into()}else{"なし".into()});
+                    changes.push(json!([if en{"Parent"}else{"親"},label(before.parent),label(after.parent)]));
+                }
+            }
+            rows.push(json!({"target":target,"label":d.display_target(&target),"changes":changes,
+                "replace":target.has_key(&d.scene,d.frame)}));
+        }
+        Ok(json!({"frame":d.frame,"version":d.version.to_string(),"rows":rows}))
+    }
     fn work(&mut self)->&mut crate::scene::Camera{
         let d=self.dm();
         d.follow.edit=false;
@@ -198,6 +234,7 @@ impl Editor{
         if let RenderTarget{settings}=action{return self.render_target(&settings)}
         if let ModelCard{token}=action{return self.model_card(token)}
         if matches!(action,ReadNotes){return Ok(self.d().studio_notes())}
+        if matches!(action,ReadPending){return self.pending_changes()}
         if matches!(action,ReadAssignment){return self.d().assignment_channels()}
         if let Batch{request}=&action && !request.apply{return request.run(self.dm())}
         if let Adjust{request}=&action && !request.apply{
@@ -309,7 +346,12 @@ impl Editor{
             TargetCamera{index,revision,setting}=>crate::target_camera::set(self.dm(),index,revision,setting)?,
             CameraRig{index,revision,setting,rebase}=>crate::camera_rig::set(self.dm(),index,revision,setting,rebase)?,
             ParentOptions{..}|FocusOptions{..}=>unreachable!(),
-            ReadNotes|ReadAssignment=>unreachable!(),
+            ReadNotes|ReadAssignment|ReadPending=>unreachable!(),
+            ReviewPending{frame,version,targets,record}=>{
+                ensure!(!self.d().is_sequence()&&!self.expression&&!self.composite.open(self.d()),
+                    if self.d().english_ui{"Return to the scene first."}else{"シーンのキー一覧に戻ってから操作してください"});
+                self.dm().review_pending(frame,&version,targets,record)?;
+            }
             WriteNotes{actor,slot,value,previous}=>{
                 ensure!(self.d().actor==actor||slot<2,"選択中のモデルが変わりました");
                 self.dm().apply_studio_credit(slot,value,&previous)?;
@@ -361,17 +403,17 @@ impl Editor{
                 let d=self.dm();
                 ensure!(actor==d.actor&&d.scene.actors.get(actor).is_some_and(|a|a.accessory.is_empty()&&!a.model.morphs.is_empty()),
                     if en{"Select a model with morphs."}else{"モーフがあるモデルを選択してください"});
-                match change{
-                    MorphAction::Reset=>{
-                        if d.preview_neutral()?==0{
-                            self.messages.push(if en{"All morphs are already at zero."}else{"すべての表情がすでに0です"}.into());
-                        }
-                    }
+                let empty_reset=d.with_pending_undo(|d|match change{
+                    MorphAction::Reset=>Ok(d.preview_neutral()?==0),
                     MorphAction::Restore=>{
                         ensure!(d.reviewing_face_reset(),if en{"No morph reset to undo."}else{"取り消せる表情のリセットがありません"});
                         d.revert_faces();
+                        Ok(false)
                     }
-                    MorphAction::Record=>{d.record_faces(None,true)?;}
+                    MorphAction::Record=>{d.record_faces(None,true)?;Ok(false)}
+                })?;
+                if empty_reset{
+                    self.messages.push(if en{"All morphs are already at zero."}else{"すべての表情がすでに0です"}.into());
                 }
             }
             Adjust{request}=>{
