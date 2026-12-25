@@ -49,6 +49,28 @@
 /* Keep the timeline controls in place across track and draft changes. */
 .tl-group{display:flex;align-items:center;gap:var(--gap);flex:none}
 .tl-group+.tl-group::before,.timeline-range::before{content:"";height:16px;width:1px;background:var(--line);margin:0 5px}
+/* Time navigation stays in place as mode-specific tools scroll. */
+.timeline-actions{display:flex;flex-wrap:wrap;container:timeline-tools / inline-size}
+.timeline-actions>.command-strip{height:33px;flex:1 0 min(316px,100%)}
+.timeline-navigation{height:33px;flex:none;margin-inline-start:auto;padding-inline-start:0}
+@container timeline-tools (width<1460px){
+  .tl-tools .curve span{display:none}
+  .tl-tools .curve{padding-inline:3px}
+  .timeline-actions .tl-group{gap:3px}
+  .tl-group+.tl-group::before,.timeline-range::before{margin:0 2px}
+}
+@container timeline-tools (width<1230px){
+  .tl-tools>.tl-group>button:not(.icon,.record-now,.curve){padding-inline:4px}
+  .timeline-actions .tl-group{gap:2px}
+  .timeline-actions .drop{gap:3px}
+  .tl-tools .switch button{padding-inline:4px}
+  .tl-tools .curve{width:var(--row);padding:0}
+}
+@container timeline-tools (width<690px){
+  .timeline-navigation{flex:1 0 100%;justify-content:center;padding:4px;gap:2px}
+  .timeline-navigation .timeline-range::before{display:none}
+  .timeline-navigation .drop{padding-inline:4px}
+}
 .record-now{min-width:80px;padding-inline:6px;font-variant-numeric:tabular-nums}
 .record-group .record-options{width:28px;gap:1px;padding:0;font-variant-numeric:tabular-nums}
 .record-group .record-options:disabled{cursor:default}

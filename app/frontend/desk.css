@@ -222,13 +222,12 @@ dt{color:var(--faint)}dd{text-align:right;overflow-wrap:anywhere}
 .mode{display:flex;flex-direction:column;gap:2px;background:var(--base);padding:4px 0 4px 4px;flex:none;width:102px}
 .mode button{background:transparent;justify-content:start;height:30px;padding:0 9px;border-radius:4px 0 0 4px;color:var(--soft);gap:7px}
 .mode [role=tab][aria-selected=true]{background:var(--panel);color:var(--accent);font-weight:600}
-.tl-main{flex:1;display:grid;grid-template-rows:33px auto 1fr}
+.tl-main{flex:1;display:grid;grid-template-rows:auto auto 1fr}
 .tl-tools{padding:4px 8px}
-.tl-tools .range{gap:4px}
+.timeline-navigation .range{gap:4px}
 .range input{width:54px}
 .curve{gap:4px;font-size:11px}
 .curve svg{color:var(--hot)}
-@container (width<1360px){.curve span{display:none}}
 @container (width<1120px){.mode{width:40px}.mode span{display:none}.tl-tools .faint{display:none}}
 .lanes{display:grid;grid-template-columns:min(232px,21vw) 1fr}
 .gutter{border-right:1px solid var(--edge);background:var(--panel);overflow:hidden}
