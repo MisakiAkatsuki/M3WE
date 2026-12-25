@@ -1,6 +1,6 @@
 import {composing,editingText} from './typing'
 import {useEffect,useLayoutEffect,useRef} from 'react'
-import type {ReactNode} from 'react'
+import type {KeyboardEvent as ReactKeyEvent,ReactNode} from 'react'
 import {Btn} from './widgets'
 import {atom,pane,t} from './store'
 import './panels.css'
@@ -48,6 +48,24 @@ function focusTool(view:HTMLElement){
 // Native menus and alerts live outside the WebView's modal top layer.
 export const toolDialog=atom<HTMLDialogElement|null>(null)
 
+function dialogKeys(e:ReactKeyEvent<HTMLDialogElement>){
+  if(e.defaultPrevented)return
+  if(composing(e)){
+    if(e.key==='Escape')e.preventDefault()
+    return
+  }
+  if(e.key!=='Tab'||e.ctrlKey||e.altKey||e.metaKey)return
+  // WebView2 can transfer Tab to the host window at either end of a modal.
+  const view=e.currentTarget
+  const stops=Array.from(view.querySelectorAll<HTMLElement>('button,input,select,textarea,a[href],[tabindex]'))
+    .filter(el=>el.tabIndex>=0&&!el.matches(':disabled')&&el.getClientRects().length>0)
+  const first=stops[0],last=stops[stops.length-1]
+  if(e.target===view||e.target===(e.shiftKey?first:last)){
+    e.preventDefault()
+    ;(e.shiftKey?last:first)?.focus()
+  }
+}
+
 export function Dialog(props:ToolProps){
   const el=useRef<HTMLDialogElement>(null)
   useLayoutEffect(()=>{
@@ -62,7 +80,7 @@ export function Dialog(props:ToolProps){
   },[])
   return <dialog className="tool-panel" ref={el} role="dialog" aria-modal="true" aria-label={props.title}
     style={{width:props.width??328}} onCancel={e=>{e.preventDefault();(props.close??dismiss)()}}
-    onKeyDown={e=>{if(e.key==='Escape'&&composing(e))e.preventDefault()}}>
+    onKeyDown={dialogKeys}>
     <ToolContent {...props}/>
   </dialog>
 }
