@@ -58,13 +58,14 @@ enum Mail {
     Client, Activity(String,bool),
     Edit { tab:Option<String>, action:Action, basis:Option<u64>, reply:Reply },
     Dock(layout::Panel),
-    Files(Vec<PathBuf>),
+    Files{paths:Vec<PathBuf>,drop_window:Option<&'static str>},
     File {batch:assets::Batch,result:Result<assets::Item>},
     ModelCard(model_add::Ready),
     Review {tab:u64,ticket:crate::transfer::ReviewTicket,result:Result<crate::transfer::Plan>},
     Saved {id:u64,rev:u64,result:Result<()>},
     Audio {id:u64,ticket:u64,path:PathBuf,assign:bool,result:Result<crate::sound::Prepared>},
     Background{tab:u64,ready:Result<crate::ui::output_tools::ReadyBackdrop>},
+    WorkReference{ticket:u64,ready:Result<(PathBuf,crate::export::Plate)>},
     Captured(Result<capture::Ready>),
     Catalog(Result<library::ResultSet>),
     Exported(Result<output::Finished>),
@@ -170,7 +171,7 @@ fn run_engine(paths:Vec<PathBuf>, theme:usize, windowed:bool, toon:Option<PathBu
             window.on_window_event(move |e|{
                 match e {
                     tauri::WindowEvent::DragDrop(tauri::DragDropEvent::Drop{paths,..})=>{
-                        let _=bridge.tx.send(Mail::Files(paths.clone()));
+                        let _=bridge.tx.send(Mail::Files{paths:paths.clone(),drop_window:Some("main")});
                     }
                     tauri::WindowEvent::CloseRequested{api,..}=>{
                         if bridge.tx.send(Mail::Quit).is_ok(){api.prevent_close();}
@@ -199,7 +200,7 @@ fn run_engine(paths:Vec<PathBuf>, theme:usize, windowed:bool, toon:Option<PathBu
                 let files: Vec<_> = urls.into_iter().filter(|url| url.scheme()=="file" && url.host().is_none())
                     .filter_map(|url| url.to_file_path().ok()).collect();
                 if !files.is_empty() {
-                    let _=app.state::<Bridge>().tx.send(Mail::Files(files));
+                    let _=app.state::<Bridge>().tx.send(Mail::Files{paths:files,drop_window:None});
                     if let Some(window)=app.get_webview_window("main"){
                         let _=window.unminimize();
                         let _=window.set_focus();
@@ -252,6 +253,7 @@ struct Editor {
     shot:Option<capture::Shot>,
     capturing:u32,
     plate:crate::export::Plate,
+    work_preview:backdrop::WorkPreview,
     recompose:bool,
     bench:Option<bench::Session>,
     target_image:Option<(u32,u32)>,
@@ -295,7 +297,7 @@ struct Editor {
 impl Editor {
     fn new(window:WebviewWindow,prefs:stage::Prefs,tx:clock::Inbox)->Self{
         let live=quality::Live::from_prefs(&prefs);
-        Self{window,prefs,tx,plate:Default::default(),sequence_player:Default::default(),recompose:false,bench:None,target_image:None,audio:Default::default(),saving:Default::default(),loading:Default::default(),models:Default::default(),ticket:0,shutdown:false,
+        Self{window,prefs,tx,plate:Default::default(),work_preview:Default::default(),sequence_player:Default::default(),recompose:false,bench:None,target_image:None,audio:Default::default(),saving:Default::default(),loading:Default::default(),models:Default::default(),ticket:0,shutdown:false,
              rate:Default::default(),monitor:None,
              handles:Default::default(),
              recovery:Default::default(),
@@ -358,7 +360,7 @@ impl Editor {
         let _=self.window.emit("problem",format!("{e:#}"));
     }
     fn handle(&mut self,msg:Mail) {
-        if matches!(msg,Mail::Files(_)|Mail::File{..}|Mail::Audio{..}|Mail::Quit){self.cancel_grab();}
+        if matches!(msg,Mail::Files{..}|Mail::File{..}|Mail::Audio{..}|Mail::Quit){self.cancel_grab();}
         match msg {
             Mail::Edit{tab,action,basis,reply}=>{
                 let detached=!self.prefs.layout.detached.is_empty()||self.monitor.is_some();
@@ -382,11 +384,12 @@ impl Editor {
                 if let Err(e)=self.edit_layout(layout::Change::Return{panel}){self.problem(e);}
                 self.send_state();
             }
-            Mail::Files(paths)=>{
+            Mail::Files{paths,drop_window}=>{
                 if self.decision.is_some(){let _=self.window.set_focus();return}
                 if self.pmd.open(){self.problem(anyhow::anyhow!("PMDの編集画面を閉じてから素材を追加してください"));return;}
                 self.play=None;self.residency.play=None;self.sync_audio();
-                if let Err(e)=self.queue_files(paths){self.problem(e);}
+                let result=if let Some(window)=drop_window {self.dropped_files(window,paths)} else {self.queue_files(paths)};
+                if let Err(e)=result{self.problem(e);}
                 self.send_state();
             }
             Mail::File{batch,result}=>{
@@ -427,6 +430,7 @@ impl Editor {
             Mail::Activity(label,busy)=>self.access.update_activity(label,busy),
             Mail::Preview(event)=>self.received_preview(event),
             Mail::Quality(result)=>self.quality_ready(result),
+            Mail::WorkReference{ticket,ready}=>self.finish_reference(ticket,ready),
             Mail::Background{tab,ready}=>{
                 if let Some(i)=self.tabs.iter().position(|d|d.mcp_id==tab){
                     let active=i==self.index;

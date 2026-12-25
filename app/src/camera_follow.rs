@@ -163,11 +163,55 @@ struct WorkSelection {
     bones: BTreeSet<Target>,
 }
 
-/// Only the editor's lens and active channel belong here. Lighting, shadows,
-/// aspect ratio and the output camera always come from the evaluated scene.
+/// Editor-only settings are saved with each scene, outside its render job.
+#[derive(Debug, Default, Serialize, Deserialize, Clone, Copy, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub(crate) enum WorkBackgroundMode {
+    #[default]
+    Output,
+    Solid,
+    Reference,
+}
+
+#[derive(Debug, Serialize, Deserialize, Clone, PartialEq)]
+#[serde(default)]
+pub(crate) struct WorkBackground {
+    pub mode: WorkBackgroundMode,
+    pub color: [u8; 3],
+    pub layer: Option<crate::export::PlateLayer>,
+    pub offset: i32,
+}
+
+impl Default for WorkBackground {
+    fn default() -> Self {
+        Self { mode: WorkBackgroundMode::Output, color: [46, 47, 50], layer: None, offset: 0 }
+    }
+}
+
+impl WorkBackground {
+    pub(crate) fn reference(&self) -> Option<&crate::export::PlateLayer> {
+        self.layer.as_ref().filter(|_| self.mode == WorkBackgroundMode::Reference)
+    }
+    fn is_default(&self) -> bool { self == &Self::default() }
+    fn normalized(mut self) -> Self {
+        self.offset = self.offset.clamp(-1_000_000, 1_000_000);
+        if let Some(layer) = &mut self.layer {
+            layer.x = layer.x.clamp(-1_000_000, 1_000_000);
+            layer.y = layer.y.clamp(-1_000_000, 1_000_000);
+            layer.opacity = layer.opacity.clamp(0., 1.);
+            layer.scale = layer.scale.clamp(0.01, 100.);
+        } else if self.mode == WorkBackgroundMode::Reference {
+            self.mode = WorkBackgroundMode::Output;
+        }
+        self
+    }
+}
+
 #[derive(Serialize, Deserialize)]
 pub(crate) struct EditorView {
     pub(crate) focus: Target,
+    #[serde(default, skip_serializing_if = "WorkBackground::is_default")]
+    pub(crate) background: WorkBackground,
     actor: usize,
     axis: usize,
     orbit: Option<Orbit>,
@@ -212,6 +256,7 @@ impl Document {
     pub(crate) fn editor_view(&self) -> EditorView {
         EditorView {
             focus: self.target.clone(),
+            background: self.output_state.work_background.clone(),
             actor: self.actor,
             axis: self.axis,
             orbit: if self.fit_work_pending {
@@ -227,6 +272,7 @@ impl Document {
         }
     }
     pub(crate) fn restore_editor_view(&mut self, view: EditorView) {
+        self.output_state.work_background = view.background.normalized();
         // A relinked model can be missing a bone or morph from the saved view.
         // Keep the normal opening selection and fit in that case.
         let actor = self.scene.actors.get(view.actor);

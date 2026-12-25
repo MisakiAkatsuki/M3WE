@@ -10,6 +10,7 @@ import type {Workspace,Args} from './store'
 import {Btn,CommandStrip,Menu,NumberBox,Icon,divider,useBounds} from './widgets'
 import type {SymbolName} from './widgets'
 import {CameraViews,Tracking} from './Rig'
+import {BackgroundMenu} from './Backdrop'
 import {Handles,ToolsBar} from './Handles'
 import {Reference,CompareMenu} from './Compare'
 import {TitleOverlay} from './Media'
@@ -172,6 +173,7 @@ s.dialogue?<><Icon name="morph"/><strong className="text">{s.actors[s.actor]?.na
         }))
       ]} tip={t('視点とモデルの表示','View and model display')}>{t('視点','View')}</Menu>
       <Tracking s={s}/>
+      <BackgroundMenu s={s}/>
       <Menu className="viewer-look" tip={t('描画スタイル・輪郭線・影','Rendering style, outlines and shadows')+(look?' · '+look:'')} items={[
         t('描画スタイル','Rendering style'),
         ...styles.map(({look,label,hint})=>({label,hint,checked:s.drawing.look===look,run:()=>send('look',{look})})),

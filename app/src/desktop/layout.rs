@@ -176,7 +176,7 @@ impl Editor {
                 if tx.send(Mail::Dock(p)).is_ok(){api.prevent_close();}
             }
             tauri::WindowEvent::DragDrop(tauri::DragDropEvent::Drop{paths,..})=>{
-                let _=tx.send(Mail::Files(paths.clone()));
+                let _=tx.send(Mail::Files{paths:paths.clone(),drop_window:Some(p.label())});
             }
             tauri::WindowEvent::Destroyed=>{let _=tx.send(Mail::Activity(p.label().to_string(),false));}
             _=>{}
@@ -307,6 +307,7 @@ impl Editor {
         }
         for &p in before.detached.difference(&next.detached){
             if let Some(w)=p.window(&self.window){w.destroy()?;}
+            self.work_preview.drop_targets.remove(p.label());
             self.panel_names.remove(&p);
         }
         self.prefs.layout=next;

@@ -43,7 +43,7 @@ import {TimePanel,keyCommands,rangeItems,playItems,openTime,addMarker} from './T
 import {DialogueList,singingImport} from './Dialogue'
 import {Library,catalog} from './Library'
 import {MouthPanel} from './MouthPanel'
-import {Backdrop} from './Backdrop'
+import {Backdrop,WorkBackdrop,openWorkBackground} from './Backdrop'
 import {Quality,looks,displayColors,isQualityPage} from './Quality'
 import {GroundPanel} from './Ground'
 import {Output,RenderStatus,openOutput} from './Output'
@@ -159,6 +159,7 @@ function statusMenus(s:Workspace,change:(m:Mode)=>void,timelineLarge:boolean,mod
       {label:t('コンポジット','Compositing'),checked:s.compositeOpen,run:()=>toggleComposite(s,!s.compositeOpen)},
       {label:t('タイムラインを最大化','Maximize timeline'),shortcut:'Ctrl+Space',checked:timelineLarge,disabled:!!detached||s.prefs.layout.detached.includes('timeline'),run:()=>zoomPanel('timeline')},
       '',
+      ...sceneOnly([{label:t('操作ビューの背景…','Work view background…'),keywords:'トレース 画像 動画 tracing reference image video',disabled:s.compositeOpen||!!s.dialogue,run:()=>openWorkBackground(s)}]),
       {label:t('プレビューの画質…','Preview quality…'),run:()=>pane.set('quality')},
       {label:t('レイアウトの管理…','Manage layouts…'),run:()=>pane.set('layouts')},
       t('配色','Appearance'),...model
@@ -168,11 +169,11 @@ function statusMenus(s:Workspace,change:(m:Mode)=>void,timelineLarge:boolean,mod
       ...assets,
       t('カメラを追加','Add camera'),...cameraItems(),
       t('ライトを追加','Add light'),...lightItems(s),
-      t('背景','Background'),
+      t('出力の背景','Output background'),
       {label:t('背景画像・動画を開く…','Open background…'),run:()=>send('background',{command:{kind:'open',still:false}})},
       {label:t('画像を追加…','Add overlay image…'),run:()=>send('background',{command:{kind:'open',still:true}})},
       {label:t('背景を表示','Show background'),checked:s.backdrop.active,run:()=>send('background',{command:{kind:'toggle'}})},
-      {label:t('背景設定…','Background options…'),run:()=>pane.set('backdrop')},
+      {label:t('出力の背景設定…','Output background settings…'),run:()=>pane.set('backdrop')},
       '']),
       ...sceneActions(s),
       ...sceneOnly(['',...modelMenu(s),
@@ -574,6 +575,7 @@ function Application(){
   const s=doc.use()
   const tool=pane.use()
   return <>{s?<><Editor s={s}/>{tool==='backdrop'&&<Backdrop s={s} key={s.tab}/>}
+    {tool==='work-background'&&s.project.active!==0&&!s.dialogue&&!s.compositeOpen&&<WorkBackdrop s={s} key={s.tab}/>}
     {tool==='updates'&&<UpdatePanel/>}
     {tool==='layouts'&&<LayoutList s={s}/>}
     {isQualityPage(tool)&&<Quality s={s} page={tool}/>}

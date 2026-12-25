@@ -105,6 +105,7 @@ pub(crate) struct Display {
     frame: gpu::Buffer,
     monitor_frame:gpu::Buffer,
     images:[Option<Backdrop>;2],
+    reference:[Option<Backdrop>;2],
     blank: Option<gpu::TextureView>,
     pub(crate) frames: u64,
     pub(crate) latest_submit: Option<Instant>,
@@ -196,6 +197,9 @@ pub(crate) struct View<'a>{
     #[cfg(windows)]
     pub playing:bool,
     pub job:&'a crate::export::Job,
+    /// Only the final work surface may sample this. The camera monitor and
+    /// the compositor always use `job` and the scene's own textures.
+    pub work_plate:Option<&'a crate::export::Job>,
     pub gate:[f32;2],
     pub grid:bool,
     pub mask:bool,
@@ -215,7 +219,8 @@ impl SurfaceInfo {
         let eye=camera.target+forward*camera.distance;
         let len=(camera.fov.clamp(0.1,179.)*0.5).to_radians().tan()*
             if camera.perspective{1.}else{camera.distance.abs().max(0.1)};
-        let bg=if view.job.use_plate{let [a,b,c]=view.job.background.map(|v|v as f32/255.);[a,b,c,1.]}
+        let job=if monitor{view.job}else{view.work_plate.unwrap_or(view.job)};
+        let bg=if job.use_plate{let [a,b,c]=job.background.map(|v|v as f32/255.);[a,b,c,1.]}
             else if r.light{[0.84,0.85,0.86,1.]}else{[0.175,0.182,0.191,1.]};
         let [gw,gh]=if monitor{[w,h]}else{view.gate};
         let mut params=Self {
@@ -229,7 +234,7 @@ impl SurfaceInfo {
             gate:[gw/w,gh/h,view.mask as u8 as f32,monitor as u8 as f32],
             ..Self::zeroed()
         };
-        params.plate[2]=view.job.still_on_top as u8 as f32;
+        params.plate[2]=job.still_on_top as u8 as f32;
         params
     }
     fn place(&mut self,i:usize,tex:&gpu::Texture,job:&crate::export::Job,size:(u32,u32)){
@@ -355,7 +360,7 @@ impl Display {
             #[cfg(target_os="macos")]
             color:None,
             surface,config,pipeline,bindings,sampler,frame,monitor_frame,blank:None,
-            images:[None,None],frames:0,latest_submit:None,pacing:None,
+            images:[None,None],reference:[None,None],frames:0,latest_submit:None,pacing:None,
         })
     }
 
@@ -402,10 +407,14 @@ impl Display {
     pub(crate) fn upload_images(&mut self,gpu:&Renderer,images:[(Option<i64>,Option<&image::RgbaImage>);2])->Result<()>{
         upload(&mut self.images,&gpu.device,&gpu.queue,images)
     }
+    pub(crate) fn clear_reference(&mut self){self.reference=[None,None];}
+    pub(crate) fn upload_reference(&mut self,gpu:&Renderer,images:[(Option<i64>,Option<&image::RgbaImage>);2])->Result<()>{
+        upload(&mut self.reference,&gpu.device,&gpu.queue,images)
+    }
     fn bind(&self,gpu:&Renderer,texture:&gpu::TextureView,mut params:SurfaceInfo,uniform:&gpu::Buffer,
-        options:&View<'_>,size:(u32,u32),layers:&[Option<Backdrop>;2])->gpu::BindGroup{
+        job:&crate::export::Job,size:(u32,u32),layers:&[Option<Backdrop>;2])->gpu::BindGroup{
         for (i,layer) in layers.iter().enumerate(){
-            if let Some(layer)=layer{params.place(i,&layer.texture,options.job,size);}
+            if let Some(layer)=layer{params.place(i,&layer.texture,job,size);}
         }
         gpu.queue.write_buffer(uniform,0,bytemuck::bytes_of(&params));
         let source=|i:usize|layers[i].as_ref().map(|img|&img.view).unwrap_or(texture);
@@ -458,7 +467,7 @@ impl Display {
             let output=second.as_ref().map(|s|&*s.0).unwrap_or(self);
             let params=SurfaceInfo::new(&lens,&options,target,(w,h),true,submitted.fix_alpha,output.config.format.is_srgb());
             let source=&gpu.monitor_output.as_ref().context("カメラ小窓を描画できません")?.target.resolved_view;
-            Some((target,output.bind(gpu,source,params,&output.monitor_frame,&options,(w,h),&self.images)))
+            Some((target,output.bind(gpu,source,params,&output.monitor_frame,options.job,(w,h),&self.images)))
         }else{
             gpu.release_monitor();
             None
@@ -490,7 +499,11 @@ impl Display {
             (gpu.output.as_ref().context("描画先がありません")?.target.resolved_view.clone(),pass.fix_alpha)
         };
         let params=SurfaceInfo::new(camera,&options,r,size,false,fix_alpha,srgb);
-        let group=self.bind(gpu,&source,params,&self.frame,&options,size,&self.images);
+        let (job,layers)=match options.work_plate{
+            Some(work)=>(work,&self.reference),
+            None=>(options.job,&self.images),
+        };
+        let group=self.bind(gpu,&source,params,&self.frame,job,size,layers);
         let mut enc=gpu.device.create_command_encoder(&gpu::CommandEncoderDescriptor{label:Some("Composite")});
         let scene_done=stamp();
         let view=frame.texture.create_view(&Default::default());

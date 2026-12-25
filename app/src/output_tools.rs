@@ -246,6 +246,7 @@ enum Value {
     Size([u32; 4]),
     Mattes(Vec<(usize, MatteMode)>,crate::export::ShadowOutput,crate::export::MapOutput),
     Layers(Box<Layers>),
+    WorkBackground(Box<crate::camera_follow::WorkBackground>),
     Ground(Ground),
 }
 
@@ -281,12 +282,14 @@ impl Value {
                 d.output.maps.clone_from(maps);
             }
             Self::Layers(layers) => layers.write(&mut d.output),
+            Self::WorkBackground(background) => d.output_state.work_background.clone_from(background),
             Self::Ground(v) => v.write(&mut d.output.style),
         }
     }
 }
 
 pub struct State {
+    pub(crate) work_background: crate::camera_follow::WorkBackground,
     // Keep the user's overscan amount when temporarily fitting the frame.
     margin: Margin,
     fit_frame: bool,
@@ -300,6 +303,7 @@ pub struct State {
 impl Default for State {
     fn default() -> Self {
         Self {
+            work_background: Default::default(),
             margin: Margin::Standard,
             fit_frame: true,
             thirds: false,
@@ -334,6 +338,12 @@ impl Document {
     }
     pub(crate) fn set_background_color(&mut self,rgb:[u8;3]){
         self.change_output(Value::Color(self.output.background,self.output.use_plate),Value::Color(rgb,true));
+    }
+    pub(crate) fn edit_work_background(&mut self, edit: impl FnOnce(&mut crate::camera_follow::WorkBackground)) {
+        let before = self.output_state.work_background.clone();
+        let mut after = before.clone();
+        edit(&mut after);
+        self.change_output(Value::WorkBackground(Box::new(before)), Value::WorkBackground(Box::new(after)));
     }
     pub(crate) fn set_compositing(&mut self, stack: std::sync::Arc<crate::compositing::Stack>) {
         self.change_output(Value::Composite(self.output.compositing.clone()), Value::Composite(stack));
@@ -457,6 +467,46 @@ impl Document {
 mod tests {
     use super::Document;
 
+    #[test]
+    fn work_background_is_per_scene_undoable_and_excluded_from_output() -> anyhow::Result<()> {
+        use crate::camera_follow::{WorkBackground, WorkBackgroundMode as Mode};
+        let mut doc = Document::new(crate::scene::blank(), None);
+        let output = serde_json::to_value(&doc.output)?;
+        assert!(serde_json::to_value(doc.editor_view())?.get("background").is_none());
+        let path = std::env::temp_dir().join(format!("{}.m3we", crate::project::guid()?));
+        // The file is intentionally missing. It must be possible to save,
+        // open and render the project without the editor's reference movie.
+        let reference = WorkBackground {
+            mode: Mode::Reference, color: [22, 45, 62], offset: -14,
+            layer: Some(crate::export::PlateLayer {
+                path: path.with_extension("mp4"), x: 79, y: -3, scale: 1.2, opacity: 0.4,
+                flip: true, cover: true, ..Default::default()
+            }),
+        };
+        doc.edit_work_background(|b| *b = reference.clone());
+        assert!(doc.dirty());
+        let mut copy = doc.duplicate_scene()?;
+        copy.edit_work_background(|b| b.mode = Mode::Solid);
+        assert_eq!(doc.output_state.work_background, reference);
+        doc.edit_work_background(|b| b.mode = Mode::Output);
+        assert!(doc.output_state.work_background.reference().is_none());
+        assert_eq!(doc.output_state.work_background.layer, reference.layer);
+        doc.history(false);
+        assert_eq!(doc.output_state.work_background, reference);
+        doc.history(false);
+        assert_eq!(doc.output_state.work_background, WorkBackground::default());
+        assert!(!doc.dirty());
+        doc.history(true);
+        assert_eq!(serde_json::to_value(&doc.output)?, output);
+        doc.save(path.clone())?;
+        let reopened = Document::open(&path);
+        std::fs::remove_file(path)?;
+        let reopened = reopened?;
+        assert_eq!(reopened.output_state.work_background, reference);
+        assert!(reopened.output.plate.is_none() && !reopened.output.use_plate);
+        assert!(!reopened.dirty());
+        Ok(())
+    }
 
     #[test]
     fn wave_replace_remove_and_offset_are_undoable_as_separate_steps() {
