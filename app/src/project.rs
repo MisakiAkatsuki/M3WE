@@ -612,6 +612,10 @@ fn relocate_sources(doc: &mut Document, previous: &Path, current: &Path) -> Resu
             for path in actor.texture_links.values_mut(){relocate(path)}
         }
     }
+    // A missing tracing reference must never prevent loading or rendering a scene.
+    if let Some(layer) = doc.settings.editor_view.as_mut().and_then(|view| view.background.layer.as_mut()) {
+        relocate(&mut layer.path);
+    }
     let job = &mut doc.settings.job;
     for source in [&mut job.audio, &mut job.plate].into_iter().flatten() {
         relocate(source);

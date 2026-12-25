@@ -37,6 +37,7 @@ dialog.tool-panel>.notice>div{max-height:22dvh}
 .tool-panel label{display:flex;align-items:center;gap:6px}
 .tool-panel input[type=color]{width:45px;height:24px;border-radius:4px;border:1px solid var(--line);background:var(--base)}
 .tool-panel .number{width:68px}
+.work-background-mode>button{flex:1;min-width:0}
 .tool-panel .picker{max-height:24vh;overflow:auto;padding:4px 5px;border-radius:4px;background:var(--base);overscroll-behavior:contain}
 .tool-panel .picker label{min-height:25px;cursor:pointer;padding:0 4px}
 .tool-panel .picker label:hover{background:var(--layer)}

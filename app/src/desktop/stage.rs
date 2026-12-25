@@ -304,6 +304,22 @@ impl Editor {
         }else{Lens::Scene};
         let portrait=lens!=Lens::Scene && d.actor<poses.len();
         let work=d.output.reel.is_none()&&(portrait||(!comp&&!self.expression&&!d.using_output(playing)));
+        let custom_background=work && !portrait && !review && !self.starter
+            && d.output_state.work_background.mode!=crate::camera_follow::WorkBackgroundMode::Output;
+        if custom_background {
+            // A reference must not retime the output camera, halt playback or
+            // enter a capture. Retry outstanding paused seeks without waiting.
+            match self.work_preview.show(&self.tx,d,f,playing,display,gpu) {
+                Ok(false)=>self.recompose=true,
+                Ok(true)=>{},
+                Err(e)=>{
+                    self.work_preview.fail(d,display);
+                    self.messages.push(format!("{e:#}"));
+                }
+            }
+        } else {
+            self.work_preview.clear(display);
+        }
         let selected=if !playing{d.finder_camera().map(|i|d.camera_projection(&poses,f,i))}else{None};
         let mut camera=if portrait{d.expression_camera(&poses,output,lens==Lens::Body)}
             else if comp||self.expression{output}else{d.work_projection(&poses,selected.unwrap_or(output),playing)};
@@ -339,6 +355,7 @@ impl Editor {
         wire.light_surface = wire.lines_only() && r.light;
         gpu.prepare_wire(&d.scene.actors,&poses,wire)?;
         let extra=crate::render::present::View{
+            work_plate:custom_background.then(||self.work_preview.layout()),
             preview_hz:d.preview_hz,
             color:self.prefs.display_color,
             #[cfg(windows)]

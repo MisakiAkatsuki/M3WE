@@ -98,6 +98,7 @@ function Basics(){
     ]],
     [t('シーンとシーケンス','Scenes and sequences'),[
       [t('編集するシーンを選ぶ','Choose a scene'),t('プレビューの「シーン」でシーン名をクリックすると、シーンの切り替え、追加、複製、名前の変更ができます。カメラとライトはシーンごとに設定できます。','Choose Scene above the preview. Click the name to switch, add, duplicate or rename scenes. Each scene has its own cameras and lights.')],
+      [t('モーションをトレースする','Trace motion'),t('「表示」→「操作ビューの背景」で「画像・動画」を選び、位置や不透明度を調整できます。動画の「現在位置」を押すと、そのフレームから動画が始まります。トレース素材は書き出しに含まれません。「出力と同じ」で出力用の背景に戻せます。','Choose View → Work view background → Image or video. Adjust the position and opacity. For videos, choose Here to start at the current frame. Tracing media is excluded from exports. Choose Match output to see the scene background again.')],
       [t('シーンをつなぐ','Arrange scenes'),t('「シーケンス」で「プロジェクト」からシーンをトラックへドラッグします。区間の両端で長さを、中央で位置を変えられます。ダブルクリックで元のシーンを開けます。','Choose Sequence and drag a scene from Project to a track. Drag the ends to trim it or the middle to move it. Double-click to edit the source scene.')],
       [t('文字を入れる','Add text'),t('「トラック」で開始位置を選び、「テキスト」を押します。プロパティで文字と書体を設定し、プレビュー上で位置を調整できます。','In Tracks, move to the first frame of the title and choose Text. Enter the text and choose a font in Properties, then drag the title in the preview.')],
       [t('ディゾルブを調整','Adjust a dissolve'),t('カメラの切り替え位置やレイヤーの分割位置で「ディゾルブ」を選び、交差する線の端をドラッグします。0 F で瞬時に切り替わります。','Choose Dissolve at a camera cut or a layer split and drag the ends of the crossing lines. Use 0 F for an instant cut.')],

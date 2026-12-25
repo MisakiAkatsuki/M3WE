@@ -1,6 +1,6 @@
 //! Finish the audio timeline in the private MP4 created by Media Foundation.
 //! The Windows file sink does not emit edit lists. Only rewrite the trailing
-//! index of our own output. Never open user media here or relocate mdat.
+//! index of our own output. Input tracks are inspected read-only.
 use anyhow::{Context, Result, bail, ensure};
 use std::fs::OpenOptions;
 use std::io::{Read, Seek, SeekFrom, Write};
@@ -168,6 +168,38 @@ pub(super) fn finish(path: &Path, rate: u32, samples: u64) -> Result<()> {
     Ok(())
 }
 
+fn field(b: &[u8], at: usize, wide: bool) -> Result<u64> {
+    Ok(if wide { u64::from_be_bytes(b.get(at..at+8).context(INVALID)?.try_into()?) }
+       else { u32_at(b,at)? as u64 })
+}
+
+/// Duration (movie timescale) and media start (track timescale). A gap,
+/// multiple edits or a rate change must be left to the platform decoder.
+fn single_edit(b: &[u8], track: usize) -> Result<(u64,u64)> {
+    let list = find(b, find(b,track,b"edts")?, b"elst")?;
+    let long = wide(b, list)?;
+    let size = if long {8} else {4};
+    ensure!(u32_at(b,list)? as usize >= 20+size*2 && u32_at(b,list+12)? == 1, INVALID);
+    ensure!(u32_at(b,list+16+size*2)? == 0x10000, INVALID);
+    let duration = field(b,list+16,long)?;
+    let start = field(b,list+16+size,long)?;
+    ensure!(duration > 0 && start <= if long {i64::MAX as u64} else {i32::MAX as u64}, INVALID);
+    Ok((duration,start))
+}
+
+pub(super) fn video_edit(path: &Path) -> Result<(u64,u32)> {
+    let (_, b) = index(&mut std::fs::File::open(path)?, false)?;
+    for track in children(&b, 0)? {
+        if kind(&b,track) != b"trak" {continue;}
+        let media = find(&b,track,b"mdia")?;
+        let handler = find(&b,media,b"hdlr")?;
+        if b.get(handler+16..handler+20) != Some(b"vide") {continue;}
+        let (_,start) = single_edit(&b,track)?;
+        return Ok((start,timescale(&b,find(&b,media,b"mdhd")?)?));
+    }
+    bail!(INVALID)
+}
+
 /// The source reader can deliver complete AAC units including preroll and
 /// padding. Respect one unscaled positive edit only when the exact decoded
 /// sample count still equals the untrimmed track duration. Leave multi-edit
@@ -175,10 +207,6 @@ pub(super) fn finish(path: &Path, rate: u32, samples: u64) -> Result<()> {
 pub(super) fn play_range(path: &Path, rate: u32, decoded: usize) -> Result<std::ops::Range<usize>> {
     let (_, b) = index(&mut std::fs::File::open(path)?, false)?;
     let scale = timescale(&b, find(&b,0,b"mvhd")?)? as u128;
-    let field = |at, wide| -> Result<u64> {
-        Ok(if wide { u64::from_be_bytes(b.get(at..at+8).context(INVALID)?.try_into()?) }
-           else { u32_at(&b,at)? as u64 })
-    };
     for track in children(&b, 0)? {
         if kind(&b, track) != b"trak" { continue; }
         let media = find(&b, track, b"mdia")?;
@@ -187,15 +215,10 @@ pub(super) fn play_range(path: &Path, rate: u32, decoded: usize) -> Result<std::
         let desc = find(&b, media, b"mdhd")?;
         let long = wide(&b, desc)?;
         ensure!(timescale(&b,desc)? == rate, INVALID);
-        ensure!(field(desc + if long {32} else {24},long)? == decoded as u64, INVALID);
-        let edits = find(&b, track, b"edts")?;
-        let list = find(&b, edits, b"elst")?;
-        let long = wide(&b, list)?;
-        let size = if long {8} else {4};
-        ensure!(u32_at(&b,list)? as usize >= 20+size*2 && u32_at(&b,list+12)? == 1, INVALID);
-        ensure!(u32_at(&b,list+16+size*2)? == 0x10000, INVALID);
-        let duration = u128::from(field(list+16,long)?);
-        let start = usize::try_from(field(list+16+size,long)?)?;
+        ensure!(field(&b,desc + if long {32} else {24},long)? == decoded as u64, INVALID);
+        let (duration,start) = single_edit(&b,track)?;
+        let duration = u128::from(duration);
+        let start = usize::try_from(start)?;
         let count = usize::try_from((duration * u128::from(rate) + scale/2) / scale)?;
         ensure!(start < decoded && count > 0 && count <= decoded-start, INVALID);
         return Ok(start..start+count);

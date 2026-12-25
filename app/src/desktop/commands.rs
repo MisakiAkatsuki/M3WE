@@ -46,6 +46,7 @@ pub(super) enum Action {
     Samples{target:Target,left:f32,right:f32,width:usize,axes:Vec<usize>,speed:bool},
     Wave {left:f32,span:f32,width:usize},
     Viewport { rect:Rect,scale:Option<f32>,#[serde(default)] detached:bool },
+    ReferenceTarget { window:String,owner:Option<String> },
     Handles {command:super::handles::Control},
     Object{actor:usize,command:super::objects::Control},
     Parent{command:super::attachment::Control,target:Target,frame:u32,version:String},
@@ -130,6 +131,14 @@ impl Editor{
             return Ok(self.snapshot())
         }
         use Action::*;
+        if let ReferenceTarget{window,owner}=action{
+            if let Some(id)=owner.and_then(|key|key.parse().ok()){
+                self.work_preview.drop_targets.insert(window,id);
+            }else{
+                self.work_preview.drop_targets.remove(&window);
+            }
+            return Ok(Value::Null)
+        }
         if let PresetTrace{index,generation,actor,lane,duration,gain}=action{
             return self.preset_trace(index,generation,actor,lane,duration,gain)
         }
@@ -379,6 +388,7 @@ impl Editor{
                 let offset=self.d().output.offset;
                 return Ok(json!(self.audio.player.waveform(left,span,offset,width).levels()));
             }
+            ReferenceTarget{..}=>unreachable!(),
             Viewport{rect,scale,detached}=>{
                 if detached!=self.viewer_detached(){return Ok(Value::Null)}
                 ensure!(rect.valid(),"表示領域のサイズが不正です");
