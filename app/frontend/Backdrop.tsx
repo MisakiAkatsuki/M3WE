@@ -1,5 +1,5 @@
 import {useLayoutEffect,useState} from 'react'
-import {Panel} from './Panel'
+import {PreviewDialog,useDialogPreview} from './PreviewDialog'
 import {pane,panelLabel,t,send} from './store'
 import type {Layer,Workspace,Args} from './store'
 import {Btn,NumberBox,Menu,Switch} from './widgets'
@@ -10,18 +10,28 @@ function Placement({s,l,unit,patch,still=false,work=false}:{
   s:Workspace,l:Layer,unit:string,patch:(p:Args)=>void,still?:boolean,work?:boolean
 }){
   const b=work?s.backdrop.work:s.backdrop
+  const {frame,seek}=useDialogPreview()
   const percent=unit==='%'
   return <>
     <div className="pair">
-      {([['X','x'],['Y','y'],[t('倍率 %','Scale %'),'scale'],[t('不透明度 %','Opacity %'),'opacity']] as const).map(([title,k])=>{
-        const position=k==='x'||k==='y'
-        const ratio=position?(percent?100/Math.max(1,b.basis[Number(k==='y')]):1):100
-        const field=position?title+' '+unit:title
-        return <label key={k}>{field}<NumberBox label={field} v={l[k]*ratio} precision={position?percent?2:0:1}
-          min={position?percent?-1000:-1e6:k==='scale'?1:0} max={position?percent?1000:1e6:k==='opacity'?100:1e4}
-          onSet={n=>patch({[k]:position?Math.round(n/ratio):n/ratio})}/></label>
+      {(['x','y'] as const).map(k=>{
+        const ratio=percent?100/Math.max(1,b.basis[Number(k==='y')]):1
+        const field=k.toUpperCase()+' '+unit
+        return <label key={k}>{field}<NumberBox label={field} v={l[k]*ratio} precision={percent?2:0}
+          min={percent?-1000:-1e6} max={percent?1000:1e6} onSet={n=>patch({[k]:Math.round(n/ratio)})}/></label>
       })}
     </div>
+    {(['scale','opacity'] as const).map(k=>{
+      const field=k==='scale'?t('倍率 %','Scale %'):t('不透明度 %','Opacity %')
+      const min=k==='scale'?1:0, value=l[k]*100
+      const set=(n:number)=>patch({[k]:n/100})
+      return <label key={k} className="placement-slider">
+        <span>{field}</span>
+        <input aria-label={field} type="range" min={min} max={k==='scale'?300:100} step={1}
+          value={value} onChange={e=>set(+e.target.value)}/>
+        <NumberBox label={field} v={value} min={min} max={k==='scale'?10000:100} precision={1} onSet={set}/>
+      </label>
+    })}
     <div className="strip">
       <Switch value={l.cover?'fill':'fit'} options={[[ 'fit',t('全体表示','Fit')],['fill',t('枠いっぱい','Fill')]]} change={v=>patch({cover:v==='fill'})}/>
       <label><input type="checkbox" checked={l.flip} onChange={()=>patch({flip:!l.flip})}/>{t('左右反転','Flip')}</label>
@@ -31,9 +41,9 @@ function Placement({s,l,unit,patch,still=false,work=false}:{
     </div>
     {l.movie&&<div className="strip"><label>{t('開始','Start')}<NumberBox label={t('動画の開始','Movie start')} min={-1e6} max={1e6} v={b.offset} onSet={offset=>patch({offset})}/> F</label>
       <span className="spring"/>
-      <Btn tip={t('現在のフレームから動画を開始','Start video at the playhead')} onClick={()=>change(work?'referenceHere':'startHere')}>{t('現在位置','Here')}</Btn>
+      <Btn tip={t('現在のフレームから動画を開始','Start video at the playhead')} onClick={()=>patch({offset:frame})}>{t('現在位置','Here')}</Btn>
       <Btn tip={t('0 Fから動画を開始','Start video at frame 0')} disabled={!b.offset} onClick={()=>patch({offset:0})}>0 F</Btn>
-      <Btn tip={t('動画の開始位置に移動','Go to video start')} disabled={b.offset<0||b.offset>s.end} onClick={()=>work?send('seek',{frame:b.offset}):change('goToStart')}>{t('開始へ','Go to start')}</Btn>
+      <Btn tip={t('動画の開始位置に移動','Go to video start')} disabled={b.offset<0||b.offset>s.end} onClick={()=>seek(b.offset)}>{t('開始へ','Go to start')}</Btn>
     </div>}
   </>
 }
@@ -59,10 +69,8 @@ const solid=()=>t('単色','Solid color')
 const trace=()=>t('トレース用の画像・動画を開く…','Open tracing image or video…')
 const setMode=(mode:Mode)=>change('workMode',{mode})
 
-export async function openWorkBackground(s:Workspace,pick=false){
-  if(s.camera&&!await send('camera',{output:false},s.tab))return
-  pane.set('work-background')
-  if(pick)await change('openReference')
+export function openWorkBackground(s:Workspace,pick=false){
+  if(s.project.active!==0&&!s.dialogue&&!s.compositeOpen)pane.set(pick?'work-background-pick':'work-background')
 }
 
 export function BackgroundMenu({s}:{s:Workspace}){
@@ -75,14 +83,20 @@ export function BackgroundMenu({s}:{s:Workspace}){
   ]:[
     workTitle(),
     {label:same(),checked:w.mode==='output',run:()=>setMode('output')},
-    {label:solid(),checked:w.mode==='solid',run:()=>{void setMode('solid');pane.set('work-background')}},
+    {label:solid(),checked:w.mode==='solid',run:()=>pane.set('work-background-solid')},
     ...(w.layer?[{label:t('トレース用の画像・動画','Tracing image or video'),checked:w.mode==='reference',run:()=>setMode('reference')}]:[]),
     {label:w.layer?t('トレース素材を差し替え…','Replace tracing media…'):trace(),disabled:w.loading,run:()=>openWorkBackground(s,true)},
     {label:t('操作ビューの背景設定…','Work view background settings…'),run:()=>openWorkBackground(s)},'',output
   ]}>{t('背景','Background')}</Menu>
 }
 
-export function WorkBackdrop({s}:{s:Workspace}){
+function OutputSettings(){
+  const {commit}=useDialogPreview()
+  return <Btn tip={t('操作ビューの変更を確定して出力の背景設定を開く','Apply changes and open output background settings')}
+    onClick={()=>commit(()=>pane.set('backdrop'))}>{t('適用して出力の背景設定へ','Apply and open output settings…')}</Btn>
+}
+
+export function WorkBackdrop({s,initial}:{s:Workspace,initial?:'solid'|'pick'}){
   const [unit,choose]=useState('px')
   useLayoutEffect(()=>{
     const register=(owner:string|null)=>void send('referenceTarget',{window:panelLabel,owner},null)
@@ -93,16 +107,16 @@ export function WorkBackdrop({s}:{s:Workspace}){
   const l=b.layer
   const patch=(p:Args)=>change('placeReference',p)
   const use=(mode:Mode)=>mode==='reference'&&!l?change('openReference'):setMode(mode)
-  return <Panel title={workTitle()} width={360}>
+  return <PreviewDialog tool="work" s={s} title={workTitle()} initial={initial}
+    disabled={b.loading} video={b.mode==='reference'?l?.movie:b.mode==='output'&&s.backdrop.primary?.movie}>
     <Switch label={workTitle()} className="work-background-mode" value={b.mode} change={use} options={[
       ['output',same()],['solid',solid()],['reference',t('画像・動画','Image or video')]
     ]}/>
-    {s.camera&&<Btn tip={t('操作ビューに切り替える','Switch to work view')} onClick={()=>send('camera',{output:false})}>{t('操作ビューに切り替え','Switch to work view')}</Btn>}
     {b.loading&&<p role="status">{t('読み込み中…','Loading…')}</p>}
     {b.mode==='output'?<>
       <p>{t('出力カメラと同じ背景を表示します。','The work view uses the output camera’s background.')}</p>
-      {!s.camera&&<p>{t('トレース用の画像や動画をここにドロップできます。','Drop an image or video here to trace it.')}</p>}
-      <div className="strip"><Btn tip={outputSettings()} onClick={()=>pane.set('backdrop')}>{outputSettings()}</Btn></div>
+      <p>{t('トレース用の画像や動画をここにドロップできます。','Drop an image or video here to trace it.')}</p>
+      <div className="strip"><OutputSettings/></div>
     </>:<>
       <span className="faint">{t('画像コピーや書き出しには含まれません。','Excluded from copied frames and exports.')}</span>
       {b.mode==='reference'&&l&&<section>
@@ -121,7 +135,7 @@ export function WorkBackdrop({s}:{s:Workspace}){
         <label><input type="checkbox" checked={s.grid} onChange={()=>send('grid')}/>{t('床グリッド','Floor grid')}</label>
       </div></section>
     </>}
-  </Panel>
+  </PreviewDialog>
 }
 
 export function Backdrop({s}:{s:Workspace}){
@@ -143,7 +157,8 @@ export function Backdrop({s}:{s:Workspace}){
     </section>
   }
   const options=[t('なし','None'),t('カメラ','Camera'),t('カメラの複製','Duplicate view'),t('背景動画','Movie')]
-  return <Panel title={t('出力の背景','Output background')} width={360}>
+  return <PreviewDialog tool="background" s={s} title={t('出力の背景','Output background')} disabled={b.loading} video={b.primary?.movie}>
+    {b.loading&&<p role="status">{t('読み込み中…','Loading…')}</p>}
     <div className="strip">
       <label><input type="checkbox" checked={b.active} onChange={()=>change('toggle')}/>{t('背景を表示','Show background')}</label>
       <span className="spring"/>
@@ -156,5 +171,5 @@ export function Backdrop({s}:{s:Workspace}){
     <section><div className="strip"><span>{t('ステージのスクリーン','Stage screen')}</span><span className="spring"/>
       <Menu tip={t('映像ソース','Screen source')} items={options.map((label,mode)=>({label,checked:mode===b.screen,run:()=>change('screen',{mode})}))}>{options[b.screen]}</Menu>
     </div></section>
-  </Panel>
+  </PreviewDialog>
 }

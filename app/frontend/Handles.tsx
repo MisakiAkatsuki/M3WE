@@ -2,8 +2,7 @@ import {commandKey} from './platform'
 import {composing} from './typing'
 import {useEffect,useRef,useState} from 'react'
 import type {PointerEvent as PEvent} from 'react'
-import {createPortal} from 'react-dom'
-import {Panel} from './Panel'
+import {PreviewDialog} from './PreviewDialog'
 import {clock,send,t,scratch,equal,overlay,navigate,selectedMode} from './store'
 import type {Workspace,Target,Args} from './store'
 import {Btn,CommandStrip,Menu,divider} from './widgets'
@@ -215,11 +214,9 @@ function BoneFields({s,close}:{s:Workspace,close:()=>void}){
   const valid=(v:number|null)=>v==null||Number.isFinite(v)&&Math.abs(v)<=1e6
   const invalid=!values.every(valid)
   function set(i:number,value:string){write(a=>a.map((v,k)=>k===i?value:v))}
-  const apply=async()=>{
-    if(changed||invalid||!values.some(n=>n!=null))return
-    if(await pose('values',{values,guard:initial},initial.tab))close()
-  }
-  return createPortal(<Panel width={330} title={t('ボーンの数値入力','Bone values')+'  ·  '+initial.frame+' F'} close={close}>
+  return <PreviewDialog tool="bone" s={s} title={t('ボーンの数値入力','Bone values')+'  ·  '+initial.frame+' F'} close={close}
+    input={invalid?undefined:{kind:'bone',values}} disabled={changed||invalid||!values.some(n=>n!=null)}
+    submit={()=>pose('values',{values,guard:initial},initial.tab)} confirm={initial.manual?t('ポーズに反映','Apply to pose'):t('キー登録','Set keys')}>
     <div className="strip">
       <strong className="text">{s.actors[s.actor]?.name}</strong><span className="spring"/>
       <span>{t('選択 ','Selected ')}{initial.names.length}{t('本','')}</span>
@@ -237,21 +234,14 @@ function BoneFields({s,close}:{s:Workspace,close:()=>void}){
           <input type="text" className="number" inputMode="decimal" maxLength={20} placeholder="—"
             aria-label={s.labels[k]} aria-invalid={!valid(values[k])} title={s.labels[k]} value={row[k]}
             onKeyDown={e=>{if(composing(e))return
-              if(e.key==='Escape'){e.preventDefault();close()}
-              if(e.key==='Enter'){e.preventDefault();void apply()}
+              if(e.key==='Enter'){e.preventDefault();e.currentTarget.closest('dialog')?.querySelector<HTMLButtonElement>('.tool-actions .prominent')?.click()}
             }} onChange={e=>set(k,e.target.value)}/>
         </label>
       })}</div>
     </section>)}
     {changed?<p className="danger">{t('選択や時刻が変わりました。数値入力を開き直してください。','Selection or time changed. Reopen the editor.')}</p>:
       invalid?<p className="danger">{t('±1,000,000以内の数値で入力してください。','Enter values between −1,000,000 and 1,000,000.')}</p>:null}
-    <div className="strip"><span className="spring"/>
-      <button onClick={close}>{t('キャンセル','Cancel')}</button>
-      <button className="prominent" disabled={changed||invalid||!values.some(n=>n!=null)} onClick={apply}>
-        {initial.manual?t('ポーズに反映','Apply to pose'):t('キー登録','Set keys')}
-      </button>
-    </div>
-  </Panel>,document.body)
+  </PreviewDialog>
 }
 
 export function BoneControls({s}:{s:Workspace}){

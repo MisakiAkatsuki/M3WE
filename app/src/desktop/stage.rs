@@ -9,6 +9,8 @@ pub(super) enum ScrollMode { #[default] Auto, Pan, Zoom }
 #[derive(Default,Clone,Deserialize,Serialize)]
 #[serde(default,rename_all="camelCase")]
 pub(super) struct Prefs {
+    #[serde(skip)]
+    pub previewing:bool,
     pub scroll_mode:ScrollMode,
     pub theme:usize,
     pub layout:super::layout::Layout,
@@ -63,6 +65,7 @@ impl Prefs {
         Ok(crate::locations::profile()?.join("desk.json"))
     }
     pub fn save(&self)->Result<()>{
+        if self.previewing{return Ok(())}
         let path=Self::path()?;
         std::fs::create_dir_all(path.parent().unwrap())?;
         std::fs::write(path,serde_json::to_vec_pretty(self)?)?;
@@ -151,7 +154,7 @@ impl Editor {
         !self.composite.open(self.d()) && self.prefs.layout.detached.contains(&super::layout::Panel::View)
     }
 
-    pub(super) fn draw(&mut self, f:f32, playing:bool) -> Result<()> {
+    pub(super) fn draw_surface(&mut self, f:f32, playing:bool) -> Result<()> {
         // Compositing temporarily takes the camera into the main window. The
         // editing layout and its detached window remain intact when switching.
         let detached=self.viewer_detached();
@@ -169,9 +172,7 @@ impl Editor {
         }
         if !self.ensure_preview()? || self.residency.opening{return Ok(())}
         self.restore_springs();
-        let host=if self.display.is_none() && detached {
-            super::layout::Panel::View.window(&self.window).context("ビューワーが閉じられました")?
-        }else{self.window.clone()};
+        let host=if self.display.is_none(){self.preview_window()?}else{self.window.clone()};
         let d=&mut self.tabs[self.index];
         let gpu=self.gpu.as_mut().context("プレビューの準備が必要です")?;
         let display=match &mut self.display {
@@ -193,7 +194,7 @@ impl Editor {
         let size=self.target_image.unwrap_or_else(||crate::render::present::fit_preview(r.w,r.h,cap));
         let aspect=d.scene.width.max(1) as f32/d.scene.height.max(1) as f32;
         let comp=self.composite.open(d);
-        let margin=if !comp&&self.prefs.overscan{self.prefs.margin.scale()}else{1.0};
+        let margin=if self.dialog.is_none()&&!comp&&self.prefs.overscan{self.prefs.margin.scale()}else{1.0};
         let gate=(size.1 as f32).min(size.0 as f32/aspect)*margin;
         let mut projection=None;
         let f=if let Some(reel)=&d.output.reel{
@@ -320,7 +321,9 @@ impl Editor {
         } else {
             self.work_preview.clear(display);
         }
-        let selected=if !playing{d.finder_camera().map(|i|d.camera_projection(&poses,f,i))}else{None};
+        let selected=if self.dialog.as_ref().is_some_and(|p|p.tool==dialog::Tool::Camera){
+            Some(d.camera_projection(&poses,f,d.scene.rig.camera))
+        }else if !playing{d.finder_camera().map(|i|d.camera_projection(&poses,f,i))}else{None};
         let mut camera=if portrait{d.expression_camera(&poses,output,lens==Lens::Body)}
             else if comp||self.expression{output}else{d.work_projection(&poses,selected.unwrap_or(output),playing)};
         let hidden:Vec<_>=if portrait{(0..poses.len()).filter(|&i|i!=d.actor).collect()}
@@ -381,7 +384,7 @@ impl Editor {
             if !playing && self.bench.is_none(){
                 self.recompose|=self.handles.update(&self.window,d,camera,&poses,r,work&&!self.expression&&!review&&!self.starter);
             }
-            if playing && let Some(at)=display.latest_submit {self.rate.record(f,at);}
+            if playing && self.dialog.is_none() && let Some(at)=display.latest_submit {self.rate.record(f,at);}
             // The temporary ground adjustment and mesh overlay are not capture settings.
             if d.ground_preview_open(){
                 let transparent=gpu.style.transparent;

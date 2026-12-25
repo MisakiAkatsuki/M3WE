@@ -40,6 +40,12 @@ pub(super) struct WorkPreview {
 }
 
 impl WorkPreview {
+    pub(super) fn cancel_replacement(&mut self,tab:u64) {
+        if self.pending.as_ref().is_some_and(|item|item.tab==tab && item.before.is_some()){
+            self.pending=None;
+            self.ticket=self.ticket.wrapping_add(1);
+        }
+    }
     fn matches(&self, tab: u64, path: &Path) -> bool {
         self.source.as_ref().is_some_and(|(id,p)| *id == tab && p == path)
     }
@@ -126,6 +132,7 @@ impl Editor{
                 else {"トレース用の画像・動画は1つずつドロップしてください。"});
             return self.work_preview.load(&self.tx,&self.tabs[self.index],paths.into_iter().next().unwrap(),true);
         }
+        if self.dialog.is_some(){return Ok(())}
         self.queue_files(paths)
     }
 
@@ -200,7 +207,7 @@ impl Editor{
             "name":basename(&p.path),"visible":p.visible,"x":p.x,"y":p.y,"scale":p.scale,
             "cover":p.cover,"flip":p.flip,"opacity":p.opacity,"movie":false
         }));
-        json!({"primary":primary,"still":still,"top":j.still_on_top,"active":j.use_plate,"offset":j.plate_offset,
+        json!({"loading":self.dialog.as_ref().is_some_and(|p|p.pending),"primary":primary,"still":still,"top":j.still_on_top,"active":j.use_plate,"offset":j.plate_offset,
             "color":j.background,"screen":j.style.screen_mode,"work":work,
             "basis":[self.d().backdrop_basis(false),self.d().backdrop_basis(true)]})
     }
@@ -212,10 +219,14 @@ impl Editor{
         let d=&self.tabs[i];
         let tab=d.mcp_id;
         let job=BackdropRequest::new(d,path,still);
+        let session=self.dialog.as_ref().filter(|p|p.tool==dialog::Tool::Background);
+        ensure!(session.is_none_or(|p|!p.pending),"背景の読み込み中です");
+        let session=session.map(|p|p.id.clone());
         let tx=self.tx.clone();
         std::thread::Builder::new().name("M3WE plate".into()).spawn(move||{
-            let _=tx.send(Mail::Background{tab,ready:job.read()});
+            let _=tx.send(Mail::Background{tab,session,ready:job.read()});
         })?;
+        if let Some(p)=self.dialog.as_mut().filter(|p|p.tool==dialog::Tool::Background){p.pending=true;}
         Ok(())
     }
     pub(super) fn control_background(&mut self,c:Control)->Result<()>{

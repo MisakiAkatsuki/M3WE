@@ -2,7 +2,7 @@ import {useEffect,useState} from 'react'
 import {invoke} from '@tauri-apps/api/core'
 import {Btn,NumberBox,Switch} from './widgets'
 import type {MenuItem} from './widgets'
-import {Panel} from './Panel'
+import {Dialog} from './Panel'
 import {send,t,pane} from './store'
 import type {Workspace} from './store'
 import './adjust.css'
@@ -130,7 +130,7 @@ export function AdjustPanel({s,kind}:{s:Workspace,kind:string}){
     wait(false)
     if(ok&&!selection)pane.set(null)
   }
-  return <Panel title={title} width={layers||clean||selection?354:463}>
+  return <Dialog title={title} width={layers||clean||selection?370:463} footer={layers&&<button onClick={()=>pane.set(null)}>{t('閉じる','Close')}</button>}>
     {layers?<Corrections s={s}/>:<>
       {clean&&<p>{t('同じ値・補間・物理設定が続き、取り除いても動きが変わらないキーを削除します。','Remove redundant keys with unchanged values, easing and physics settings.')}</p>}
       {v&&(selection?<ExportChoice v={v} set={set}/>:<Fields kind={kind} v={v} set={set}/>)}
@@ -141,5 +141,5 @@ export function AdjustPanel({s,kind}:{s:Workspace,kind:string}){
           {clean?t('削除','Remove'):selection?t('保存先を選択…','Choose file…'):t('適用','Apply')}</button>
       </div>
     </>}
-  </Panel>
+  </Dialog>
 }

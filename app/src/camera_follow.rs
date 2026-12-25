@@ -256,7 +256,7 @@ impl Document {
     pub(crate) fn editor_view(&self) -> EditorView {
         EditorView {
             focus: self.target.clone(),
-            background: self.output_state.work_background.clone(),
+            background: self.committed_background().clone(),
             actor: self.actor,
             axis: self.axis,
             orbit: if self.fit_work_pending {
@@ -747,6 +747,12 @@ impl Document {
     // Blank fields are intentionally omitted. Avoid converting untouched
     // rotations through the editor's rounded display in degrees.
     pub(crate) fn apply_camera_fields(&mut self, fields: [Option<f32>; 8], projection: Option<bool>) -> anyhow::Result<()> {
+        if let Some(view) = self.camera_fields(fields, projection)? {
+            self.commit_camera(view, self.axis.min(7));
+        }
+        Ok(())
+    }
+    pub(crate) fn camera_fields(&self, fields: [Option<f32>; 8], projection: Option<bool>) -> anyhow::Result<Option<Camera>> {
         let mut view = crate::scene::local_view(&self.scene, self.frame as f32);
         let previous = (view.target, view.rotation, view.distance, view.fov, view.perspective);
         for (i, field) in fields.into_iter().enumerate() {
@@ -765,24 +771,26 @@ impl Document {
             }
         }
         if let Some(value) = projection { view.perspective = value; }
-        if (view.target, view.rotation, view.distance, view.fov, view.perspective) != previous {
-            self.commit_camera(view, self.axis.min(7));
-        }
-        Ok(())
+        Ok(((view.target, view.rotation, view.distance, view.fov, view.perspective) != previous).then_some(view))
     }
     pub(crate) fn commit_camera(&mut self, camera: Camera, axis: usize) {
         if self.target != Target::Camera {
             self.choose(Target::Camera);
         }
+        let Some(keys) = self.camera_field_keys(camera) else { return };
+        let before = self.snapshot();
+        Target::Camera.write(&mut self.scene, keys);
+        self.axis = axis;
+        self.sel = [self.frame].into();
+        self.commit_keys(before);
+        self.fit();
+    }
+    pub(crate) fn camera_field_keys(&self, camera: Camera) -> Option<crate::track::Keys> {
         let frame = self.frame;
         let mut keys = self.keys();
         keys.put_mode(frame, 6, camera.distance, self.insertion());
-        let crate::track::Keys::Camera(ref mut row) = keys else {
-            return;
-        };
-        let Ok(index) = row.binary_search_by_key(&frame, |k| k.frame) else {
-            return;
-        };
+        let crate::track::Keys::Camera(ref mut row) = keys else {return None};
+        let index = row.binary_search_by_key(&frame, |k| k.frame).ok()?;
         let k = &mut row[index];
         k.target = camera.target;
         k.rotation = camera.rotation;
@@ -797,12 +805,7 @@ impl Document {
             k.parent = prior.parent;
             k.mount = prior.mount;
         }
-        let before = self.snapshot();
-        Target::Camera.write(&mut self.scene, keys);
-        self.axis = axis;
-        self.sel = [frame].into();
-        self.commit_keys(before);
-        self.fit();
+        Some(keys)
     }
 }
 

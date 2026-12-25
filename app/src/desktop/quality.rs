@@ -122,8 +122,9 @@ impl Editor {
     }
     fn background_quality(&mut self,op:impl FnOnce()->Result<Prepared>+Send+'static)->Result<()>{
         let tx=self.tx.clone();
+        let session=self.dialog.as_ref().filter(|d|d.tool==dialog::Tool::Quality).map(|d|d.id.clone());
         std::thread::Builder::new().name("M3WE preview options".into()).spawn(move||{
-            let _=tx.send(Mail::Quality(super::uploads::safely(op).map(Box::new)));
+            let _=tx.send(Mail::Quality(session,super::uploads::safely(op).map(Box::new)));
         })?;
         self.live.pending=true;
         Ok(())
@@ -162,6 +163,46 @@ impl Editor {
         self.live.spring_updates=0;
         self.live.spring_status="";
         self.prefs.gpu_physics=enable;
+        Ok(())
+    }
+    pub(super) fn restore_display_settings(&mut self,saved:&stage::Prefs,live:(Device,bool,bool,bool))->Result<()>{
+        let (device,cpu,springs,rays)=live;
+        let device_changed=self.live.device!=device;
+        let quality_changed=self.prefs.quality!=saved.quality;
+        let pipeline_changed=quality_changed||device_changed||self.gpu.as_ref().is_some_and(|g|g.shared_toon!=self.d().output.shared_toon);
+        let reset=pipeline_changed || (self.live.cpu_skin,self.live.springs,self.live.rays)!=(cpu,springs,rays);
+        self.prefs.display_color=saved.display_color;
+        self.prefs.preview_cap=saved.preview_cap;
+        self.prefs.overlay=saved.overlay.clone();
+        self.prefs.quality=saved.quality;
+        self.prefs.cpu_skin=saved.cpu_skin;
+        self.prefs.gpu_physics=saved.gpu_physics;
+        self.prefs.model_occlusion=saved.model_occlusion;
+        self.prefs.preview_device=saved.preview_device;
+        if reset {
+            self.live.reset_support();
+            self.live.cpu_skin=cpu;
+            self.live.springs=springs;
+            self.live.rays=rays;
+            if let Some(gpu)=&mut self.gpu{gpu.reset_chains();gpu.reset_rays();}
+        }
+        if device_changed {
+            // Return to the original backend using the normal, asynchronous
+            // device switch. Stale jobs from a cancelled dialog are ignored.
+            self.live.device=device;
+            self.invalidate_preview(self.d().mcp_id,false);
+            self.display=None;
+            if let Some(m)=&mut self.monitor {m.surface=None;}
+            self.gpu=None;
+        }else if pipeline_changed {
+            if let Some(gpu)=&mut self.gpu{
+                if let Some(task)=gpu.msaa_change(saved.quality.msaa){gpu.accept_msaa(task.prepare());}
+                gpu.set_live_filter(saved.quality.filter);
+            }
+            if self.gpu.as_ref().is_some_and(|g|g.shared_toon!=self.d().output.shared_toon){
+                self.invalidate_preview(self.d().mcp_id,false);
+            }
+        }
         Ok(())
     }
     pub(super) fn quality_request(&mut self,change:Change)->Result<()>{
@@ -332,15 +373,13 @@ impl Editor {
                 ensure!(id==tab&&self.owner==Some(tab),"{unavailable}");
                 ensure!(self.gpu.as_mut().ok_or_else(renderer)?.accept_toon(update),"{unavailable}");
                 let d=self.dm();
-                if d.output.shared_toon!=dir{d.output.shared_toon=dir;d.mark();}
+                d.set_shared_toon(dir);
             }
             Prepared::Device(device,key,start,next)=>{
                 ensure!(self.residency.key(id)==key,"{unavailable}");
                 // Finish queued surface textures before DXGI releases its flip
                 // chain. A still-live buffer prevents Vulkan from taking this HWND.
-                let host=if self.viewer_detached(){
-                    super::layout::Panel::View.window(&self.window).context("ビューワーが閉じられました")?
-                }else{self.window.clone()};
+                let host=self.preview_window()?;
                 if let Some(renderer)=self.gpu.as_ref(){
                     renderer.finish_presenting();
                 }

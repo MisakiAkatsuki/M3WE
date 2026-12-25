@@ -549,7 +549,7 @@ impl Document {
         Ok(d)
     }
     fn scene_settings(&self, playback:(u32,u32), frame:u32)->project::Settings {
-        let mut job = self.output.clone();
+        let mut job = self.committed_output().clone();
         job.reel=None;
         job.physics = self.physics.clone();
             project::Settings {
@@ -561,6 +561,7 @@ impl Document {
                 editor_view: Some(self.editor_view()),
                 follow: {
                     let mut follow = self.follow.clone();
+                    follow.playback = self.committed_playback();
                     follow.start_in_camera_view = Some(self.starts_in_camera_view());
                     follow
                 },

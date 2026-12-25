@@ -1,6 +1,6 @@
 import {isMac} from './platform'
-import {DisplayOptions} from './Projector'
-import {Panel} from './Panel'
+import {DisplayOptions,Overlay} from './Projector'
+import {PreviewDialog,useDialogPreview} from './PreviewDialog'
 import {Btn,Menu,Switch,NumberBox} from './widgets'
 import {send,t,pane} from './store'
 import {physicsSection,usePreviewToggle} from './Physics'
@@ -39,10 +39,14 @@ type QualityPage='quality'|'quality-style'|'quality-gpu'
 export function isQualityPage(tool:string|null):tool is QualityPage{
   return tool==='quality'||tool==='quality-style'||tool==='quality-gpu'
 }
+function SolverLink(){
+  const {commit}=useDialogPreview()
+  return <Btn tip={t('物理パネルで計算のタイミングと固定範囲を設定','Set simulation timing and bake range in Physics')}
+    onClick={()=>commit(()=>{pane.set(null);enlarged.set(null);physicsSection.set('options')})}>{t('適用して物理設定へ','Apply and open Physics')}</Btn>
+}
 export function Quality({s,page}:{s:Workspace,page:QualityPage}){
   const q=s.quality,p=s.preview,a=q.support?.active
   const {pending,toggle}=usePreviewToggle(s)
-  const openSolver=()=>{pane.set(null);enlarged.set(null);physicsSection.set('options')}
   const lock=q.busy||!p.ready||!q.support
   const dxr=q.dxr,shadow=s.shadows==='dxr',shades=shadowTypes()
   const rays=(changes:Partial<Dxr>)=>update('dxr',{style:{...dxr,...changes}})
@@ -55,7 +59,8 @@ export function Quality({s,page}:{s:Workspace,page:QualityPage}){
   const sections:[string,string][]=[
     ['quality',t('画質と表示','Display')],['quality-style',t('スタイルと影','Style and shadows')],['quality-gpu',t('GPU・物理','GPU and physics')]
   ]
-  return <Panel title={t('プレビューの画質','Preview quality')} width={364}
+  return <PreviewDialog tool="quality" s={s} title={t('プレビューの画質','Preview quality')} disabled={q.busy||!!pending}
+    overlay={s.displayStats&&<Overlay s={s}/>} compare={page==='quality-style'}
     tabs={{prefix:'preview',options:sections,value:page,change:id=>pane.set(id)}}>
     <div className="quality-settings">
       {page==='quality'&&<>
@@ -183,7 +188,7 @@ export function Quality({s,page}:{s:Workspace,page:QualityPage}){
                 t('シーンの物理演算が無効です。「計算のタイミング」で有効にできます。','Scene physics is off. Choose when to run it in Simulation.')):
                 t('物理パネルで動きを固定すると、作品の保存や映像出力に反映されます。','Bake a range in Physics to save and export GPU motion.')}</p>}
               {q.springs&&!s.dialogue&&!s.library&&!s.shelf&&<div className="strip">
-                <Btn tip={t('物理パネルで計算のタイミングと固定範囲を設定','Set simulation timing and bake range in Physics')} onClick={openSolver}>{t('物理設定・固定範囲','Physics and bake range')}</Btn>
+                <SolverLink/>
               </div>}
               {q.rays&&<p>{!q.rayModels?t('モデル内の陰影に対応したモデルがありません。','No model supports this occlusion mode.'):
                 t('モデル内の陰影はプレビューにだけ反映されます。','Model occlusion applies to the preview only.')}</p>}
@@ -196,5 +201,5 @@ export function Quality({s,page}:{s:Workspace,page:QualityPage}){
         </section>}
       </>}
     </div>
-  </Panel>
+  </PreviewDialog>
 }

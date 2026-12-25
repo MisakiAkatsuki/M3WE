@@ -1,5 +1,5 @@
-import {composing,editingText} from './typing'
-import {useEffect,useLayoutEffect,useRef} from 'react'
+import {composing} from './typing'
+import {useLayoutEffect,useRef} from 'react'
 import type {KeyboardEvent as ReactKeyEvent,ReactNode} from 'react'
 import {Btn} from './widgets'
 import {atom,pane,t} from './store'
@@ -24,19 +24,21 @@ export function PanelTabs({label,prefix,value,options,change,className=''}:Tabs&
 }
 
 type ToolProps={
-  children:ReactNode,title:string,width?:number,close?:()=>void,tabs?:Tabs
+  children:ReactNode,title:string,width?:number,close?:()=>void,tabs?:Tabs,footer?:ReactNode,preview?:ReactNode,id?:string
 }
 const dismiss=()=>pane.set(null)
 
-function ToolContent({children,title,close=dismiss,tabs}:ToolProps){
+function ToolContent({children,title,close=dismiss,tabs,footer,preview}:ToolProps){
+  const content=<div className="tool-content" key={tabs?.value} role={tabs?'tabpanel':undefined}
+    id={tabs?tabs.prefix+'-options':undefined} aria-labelledby={tabs?tabs.prefix+'-'+tabs.value:undefined}>{children}</div>
   return <>
     <header>
       <strong className="text">{title}</strong><span className="spring"/>
       <Btn tip={t('閉じる  Esc','Close  Esc')} icon="close" onClick={close}/>
     </header>
     {tabs&&<PanelTabs label={title} {...tabs}/>}
-    <div className="tool-content" key={tabs?.value} role={tabs?'tabpanel':undefined}
-      id={tabs?tabs.prefix+'-options':undefined} aria-labelledby={tabs?tabs.prefix+'-'+tabs.value:undefined}>{children}</div>
+    {preview?<div className="tool-layout">{preview}{content}</div>:content}
+    {footer&&<div className="tool-actions">{footer}</div>}
   </>
 }
 
@@ -70,42 +72,19 @@ export function Dialog(props:ToolProps){
   const el=useRef<HTMLDialogElement>(null)
   useLayoutEffect(()=>{
     const view=el.current!
+    const previous=document.activeElement
     view.showModal()
     toolDialog.set(view)
     focusTool(view)
     return ()=>{
       view.close()
       if(toolDialog.get()===view)toolDialog.set(null)
+      if(previous instanceof HTMLElement&&previous.isConnected&&!document.querySelector('dialog[open]'))previous.focus({preventScroll:true})
     }
   },[])
-  return <dialog className="tool-panel" ref={el} role="dialog" aria-modal="true" aria-label={props.title}
+  return <dialog id={props.id} className={props.preview?'tool-panel with-preview':'tool-panel'} ref={el} role="dialog" aria-modal="true" aria-label={props.title}
     style={{width:props.width??328}} onCancel={e=>{e.preventDefault();(props.close??dismiss)()}}
     onKeyDown={dialogKeys}>
     <ToolContent {...props}/>
   </dialog>
-}
-
-// Live tools leave the scene available for picking and previewing changes.
-export function Panel(props:ToolProps){
-  const el=useRef<HTMLElement>(null)
-  const close=props.close??dismiss
-  useLayoutEffect(()=>{
-    const view=el.current!
-    const previous=document.activeElement
-    focusTool(view)
-    return ()=>{
-      if(view.contains(document.activeElement)&&previous instanceof HTMLElement&&previous.isConnected)previous.focus({preventScroll:true})
-    }
-  },[])
-  useEffect(()=>{
-    const escape=(e:KeyboardEvent)=>{
-      if(e.key==='Escape'&&!e.defaultPrevented&&!composing(e)&&!document.querySelector('.popup,dialog[open]')&&
-      !editingText(e.target))close()
-    }
-    addEventListener('keydown',escape)
-    return ()=>removeEventListener('keydown',escape)
-  },[close])
-  return <aside className="tool-panel" role="dialog" aria-label={props.title} style={{width:props.width??328}} ref={el} tabIndex={-1}>
-    <ToolContent {...props}/>
-  </aside>
 }

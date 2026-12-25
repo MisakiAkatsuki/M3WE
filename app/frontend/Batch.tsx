@@ -3,7 +3,7 @@ import {invoke} from '@tauri-apps/api/core'
 import {t,send,pane} from './store'
 import type {Workspace} from './store'
 import {Btn,NumberBox,Switch} from './widgets'
-import {Panel} from './Panel'
+import {Dialog} from './Panel'
 
 type Review={valid:boolean,text:string,eye?:number,eyes:[number,string][],id:string}
 export function Batch({s}:{s:Workspace}){
@@ -38,7 +38,7 @@ export function Batch({s}:{s:Workspace}){
   const field=(i:number,min=0,max=1e6)=><label>{labels[i]}<NumberBox label={labels[i]} v={fields[i]} min={min} max={max} onSet={v=>update(i,v)}/>{i!==5&&' F'}</label>
   let parts:[string,string][]=[['2',t('目','Eyes')],['3',t('口','Mouth')]]
   if(mode==='delete')parts=[['1',t('眉','Brows')],...parts]
-  return <Panel title={t('表情キーの一括編集','Batch edit morph keys')} width={378}>
+  return <Dialog title={t('表情キーの一括編集','Batch edit morph keys')} width={378}>
     <strong className="text">{s.actors[s.actor]?.name}</strong>
     <Switch options={[['blink',t('目ぱち','Blink')],['shift',t('移動','Shift')],['delete',t('削除','Remove')]]} value={mode} change={choose}/>
     {mode==='blink'?<label>{t('目のモーフ','Eye morph')}
@@ -72,5 +72,5 @@ export function Batch({s}:{s:Workspace}){
           {mode==='delete'?t('削除','Remove'):mode==='shift'?t('移動','Shift'):t('目ぱちを追加','Add blinks')}</button>
       </div>
     </section>
-  </Panel>
+  </Dialog>
 }

@@ -8,6 +8,7 @@ use serde_json::{json,Value};
 use std::{path::{Path,PathBuf}, sync::{Arc,mpsc, atomic::{AtomicBool,Ordering}}, time::{Instant,Duration}};
 use tauri::{Manager, Emitter, WebviewWindow};
 mod commands;
+mod dialog;
 mod sequence;
 mod composite;
 mod native_menu;
@@ -64,7 +65,7 @@ enum Mail {
     Review {tab:u64,ticket:crate::transfer::ReviewTicket,result:Result<crate::transfer::Plan>},
     Saved {id:u64,rev:u64,result:Result<()>},
     Audio {id:u64,ticket:u64,path:PathBuf,assign:bool,result:Result<crate::sound::Prepared>},
-    Background{tab:u64,ready:Result<crate::ui::output_tools::ReadyBackdrop>},
+    Background{tab:u64,session:Option<String>,ready:Result<crate::ui::output_tools::ReadyBackdrop>},
     WorkReference{ticket:u64,ready:Result<(PathBuf,crate::export::Plate)>},
     Captured(Result<capture::Ready>),
     Catalog(Result<library::ResultSet>),
@@ -74,7 +75,7 @@ enum Mail {
     Pmd(pmd::Response),
     FootChecked,
     Preview(uploads::Ready),
-    Quality(Result<Box<quality::Prepared>>),
+    Quality(Option<String>,Result<Box<quality::Prepared>>),
     InstallUpdate(updates::Shared, Reply),
     Shutdown,
     Quit,
@@ -253,6 +254,7 @@ struct Editor {
     shot:Option<capture::Shot>,
     capturing:u32,
     plate:crate::export::Plate,
+    dialog:Option<dialog::Preview>,
     work_preview:backdrop::WorkPreview,
     recompose:bool,
     bench:Option<bench::Session>,
@@ -297,7 +299,7 @@ struct Editor {
 impl Editor {
     fn new(window:WebviewWindow,prefs:stage::Prefs,tx:clock::Inbox)->Self{
         let live=quality::Live::from_prefs(&prefs);
-        Self{window,prefs,tx,plate:Default::default(),work_preview:Default::default(),sequence_player:Default::default(),recompose:false,bench:None,target_image:None,audio:Default::default(),saving:Default::default(),loading:Default::default(),models:Default::default(),ticket:0,shutdown:false,
+        Self{window,prefs,tx,dialog:None,plate:Default::default(),work_preview:Default::default(),sequence_player:Default::default(),recompose:false,bench:None,target_image:None,audio:Default::default(),saving:Default::default(),loading:Default::default(),models:Default::default(),ticket:0,shutdown:false,
              rate:Default::default(),monitor:None,
              handles:Default::default(),
              recovery:Default::default(),
@@ -380,6 +382,12 @@ impl Editor {
             }
             Mail::Screen(e)=>self.screen_event(e),
             Mail::Dock(panel)=>{
+                // A secondary window may contain the native preview or the
+                // editor that lent it the surface. Keep both until dismissal.
+                if let Some(p)=&self.dialog {
+                    if let Some(w)=self.window.get_webview_window(&p.window){let _=w.set_focus();}
+                    return;
+                }
                 if !self.prefs.layout.detached.contains(&panel){return}
                 if let Err(e)=self.edit_layout(layout::Change::Return{panel}){self.problem(e);}
                 self.send_state();
@@ -388,7 +396,12 @@ impl Editor {
                 if self.decision.is_some(){let _=self.window.set_focus();return}
                 if self.pmd.open(){self.problem(anyhow::anyhow!("PMDの編集画面を閉じてから素材を追加してください"));return;}
                 self.play=None;self.residency.play=None;self.sync_audio();
-                let result=if let Some(window)=drop_window {self.dropped_files(window,paths)} else {self.queue_files(paths)};
+                let result=if let Some(window)=drop_window {
+                    self.dropped_files(window,paths)
+                }else if let Some(p)=&self.dialog{
+                    if let Some(w)=self.window.get_webview_window(&p.window){let _=w.set_focus();}
+                    Err(anyhow::anyhow!(if self.prefs.english(){"Close the settings dialog before opening a file."}else{"設定画面を閉じてからファイルを開いてください。"}))
+                }else{self.queue_files(paths)};
                 if let Err(e)=result{self.problem(e);}
                 self.send_state();
             }
@@ -429,9 +442,19 @@ impl Editor {
             Mail::Client=>self.process_client(),
             Mail::Activity(label,busy)=>self.access.update_activity(label,busy),
             Mail::Preview(event)=>self.received_preview(event),
-            Mail::Quality(result)=>self.quality_ready(result),
+            Mail::Quality(session,result)=>{
+                if session.is_some()&&session.as_ref()!=self.dialog.as_ref().map(|p|&p.id){
+                    self.live.pending=false;
+                    self.live.preparing_springs=false;
+                    self.send_state();
+                }else{self.quality_ready(result);}
+            }
             Mail::WorkReference{ticket,ready}=>self.finish_reference(ticket,ready),
-            Mail::Background{tab,ready}=>{
+            Mail::Background{tab,session,ready}=>{
+                if let Some(ticket)=session {
+                    let Some(p)=self.dialog.as_mut().filter(|p|p.id==ticket) else{return};
+                    p.pending=false;
+                }
                 if let Some(i)=self.tabs.iter().position(|d|d.mcp_id==tab){
                     let active=i==self.index;
                     let outcome=ready.and_then(|r|self.tabs[i].accept_background(r,active.then_some(&mut self.plate)))
@@ -446,6 +469,10 @@ impl Editor {
                 let _=reply.send(self.install_update(service));
             }
             Mail::Quit=>{
+                if let Some(p)=&self.dialog{
+                    if let Some(w)=self.window.get_webview_window(&p.window){let _=w.set_focus();}
+                    return;
+                }
                 self.play=None;
                 self.residency.play=None;
                 self.sync_audio();
@@ -466,7 +493,7 @@ impl Editor {
                 self.check_bench();
                 if self.shutdown{break}
             }
-            let mut idle = if self.play.is_none() { self.prepare_playback_if_idle() } else { None };
+            let mut idle = if self.play.is_none() && self.dialog.is_none() { self.prepare_playback_if_idle() } else { None };
             if let Some(wait) = self.maintain_preview_memory() {
                 idle = Some(idle.map_or(wait, |other| other.min(wait)));
             }

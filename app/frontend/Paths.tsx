@@ -1,9 +1,9 @@
 import {composing} from './typing'
 import {useEffect,useRef,useState} from 'react'
 import type {PointerEvent} from 'react'
-import {send,equal,t} from './store'
+import {overlay,send,equal,t} from './store'
 import type {Workspace} from './store'
-import {Panel} from './Panel'
+import {PreviewDialog} from './PreviewDialog'
 import {Btn,Switch} from './widgets'
 import type {GuideData} from './Handles'
 type XY=[number,number]
@@ -13,6 +13,12 @@ export type PathOptions=Settings&{contact:Contact,info:string}
 export type PathData={past:number,points:[number,XY,boolean,boolean][],ghosts:[XY,XY,boolean,boolean][],numbers:boolean,protected:boolean}|null
 const tone=(past:boolean)=>past?'#75c9ff':'#ff948c'
 
+function PathPreview(){
+  const data=overlay.use()
+  if(!data?.path)return null
+  return <svg viewBox={'0 0 '+data.size.join(' ')}><PathDrawing data={data} interactive={false}/></svg>
+}
+
 export function PathsPanel({s}:{s:Workspace}){
   const {contact:c,info,...mode}=s.handles.path
   const {radius,tip,ghost,numbers}=mode
@@ -21,11 +27,14 @@ export function PathsPanel({s}:{s:Workspace}){
   const feet=s.rows.filter(({target:v})=>typeof v==='object'&&'Bone' in v&&v.Bone[0]===s.actor&&
     /^(?:[左右]?足ik|(?:left|right)(?:leg|foot)ik|(?:foot|leg)ik[rl])$/.test(v.Bone[1].normalize('NFKC').toLowerCase().replace(/[\s_\-.]/g,'')))
   const options=(n:number[])=>n.map(i=>[String(i),i===0?t('なし','None'):i+' F'] as [string,string])
-  return <Panel title={t('軌跡と足の接地','Motion paths and foot contact')} width={348}>
+  const [correction,enable]=useState(false)
+  const correct=!!(c.proposal&&correction&&c.ready)
+  return <PreviewDialog tool="paths" s={s} title={t('軌跡と足の接地','Motion paths and foot contact')}
+    overlay={<PathPreview/>} compare={false} disabled={!!c.busy}
+    submit={correct?()=>contact('apply'):undefined} confirm={correct?t('補正を適用','Apply correction'):'OK'}>
     <div className="strip">
       <strong className="text">{s.actors[s.actor]?.name||t('モデル未選択','No model')}</strong>
       <span className="spring"/>
-      {s.camera&&<Btn tip={t('操作ビューに切り替えます','Switch to the work view')} onClick={()=>send('camera',{output:false})}>{t('操作ビュー','Work view')}</Btn>}
     </div>
     <p>{info}</p>
     <section>
@@ -36,7 +45,7 @@ export function PathsPanel({s}:{s:Workspace}){
         <span className="spring"/>
         <label><input type="checkbox" checked={numbers} onChange={e=>update({numbers:e.target.checked})}/>{t('フレーム番号','Frame labels')}</label>
       </div>
-      {!!radius&&<p>{t('点をクリックしてキーを選択。移動できるボーンは点をドラッグして位置を調整できます。','Click a key to select it. Drag a movable bone’s key to adjust its position.')}</p>}
+      {!!radius&&<p>{t('設定後、操作ビューで点をクリックするとキーを選択できます。移動できるボーンはドラッグで調整できます。','After closing this dialog, click a point in the work view to select a key or drag a movable bone’s key.')}</p>}
     </section>
     <section>
       <strong className="section-title">{t('前後の姿勢　表示間隔','Ghost poses · frame offset')}</strong>
@@ -46,7 +55,7 @@ export function PathsPanel({s}:{s:Workspace}){
     <section>
       <div className="strip"><strong className="section-title">{t('足の接地','Foot contact')}</strong><span className="spring"/>{t('再生範囲','Playback')}　{s.range.join(' – ')} F</div>
       <div className="strip">
-        {feet.map(row=><Btn key={row.name} active={equal(row.target,s.target)} tip={row.name} onClick={()=>send('choose',{target:row.target})}>{row.name}</Btn>)}
+        {feet.map(row=><Btn key={row.name} active={equal(row.target,s.target)} tip={row.name} onClick={()=>{enable(false);void send('choose',{target:row.target})}}>{row.name}</Btn>)}
         <span className="spring"/>
         {c.busy?<Btn tip={t('結果を破棄します','Discard the pending result')} onClick={()=>contact('cancel')}>{t('中止','Cancel')}</Btn>:
         <Btn tip={t('最初のフレームからのずれを調べます','Measure drift from the first frame')} disabled={!c.ready} onClick={()=>contact('measure')}>{t('ずれを測定','Measure drift')}</Btn>}
@@ -59,11 +68,11 @@ export function PathsPanel({s}:{s:Workspace}){
       </svg>}
       {c.proposal&&<div className="strip">
         <span>{t('補正後','After')}　{c.proposal[0].toFixed(4)}　+{c.proposal[1]} {t('キー','keys')}</span>
-        <span className="spring"/><Btn disabled={!c.ready} tip={t('足の滑りを補正します。Ctrl+Z で取り消せます','Correct drift. Undo with Ctrl+Z')} onClick={()=>contact('apply')}>{t('補正を適用','Apply')}</Btn>
+        <span className="spring"/><label><input type="checkbox" disabled={!c.ready} checked={correct} onChange={e=>enable(e.target.checked)}/>{t('足の滑りを補正','Correct drift')}</label>
       </div>}
       {c.peak&&!c.proposal&&<p>{t('ずれを減らせる補正はありません。','No correction would reduce the drift.')}</p>}
     </section>
-  </Panel>
+  </PreviewDialog>
 }
 
 type Moving={ptr:number,stamp:number,x:number,y:number,frame:number}

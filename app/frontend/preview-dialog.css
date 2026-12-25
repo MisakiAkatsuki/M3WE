@@ -1,0 +1,55 @@
+/* The native preview is directly under the WebView, including on Metal.
+   Only the media rectangle is clear. The controls and backdrop stay opaque. */
+#root.preview-open .stage{background:var(--base)}
+#root.preview-open .stage>*{visibility:hidden}
+dialog.tool-panel.with-preview{
+  background:transparent;
+  box-shadow:0 10px 40px #0004,0 0 0 150vmax #060c145c;
+}
+dialog.tool-panel.with-preview::backdrop{background:transparent}
+.tool-layout{
+  display:grid;grid-template-columns:minmax(0,1fr) clamp(368px,42%,412px);
+  grid-template-rows:minmax(0,1fr);min-height:0;
+  height:min(398px,calc(100dvh - 124px))
+}
+.tool-layout:has([data-tool=quality],[data-tool=paths],[data-tool=background]){height:min(500px,calc(100dvh - 156px))}
+.tool-layout:has([data-tool=ground]){height:min(356px,calc(100dvh - 124px))}
+.tool-layout>.tool-content{
+  min-width:0;padding:16px 12px 16px 16px;background:var(--panel);
+  border-left:1px solid var(--line);gap:12px
+}
+.tool-layout .tool-content>section:first-child{border:0;padding:0}
+.tool-layout .strip{align-items:center}
+.tool-preview{display:flex;flex-direction:column;overflow:hidden;min-width:0;position:relative}
+.preview-heading,.preview-transport{
+  background:var(--panel);display:flex;align-items:center;flex:none;padding:10px 14px 0;gap:4px;min-height:34px
+}
+.preview-heading{font-weight:600}
+.preview-heading button{font-weight:400}
+.preview-frame{flex:1;display:grid;place-items:center;min-height:0;overflow:hidden;container-type:size;margin:0;border:14px solid var(--panel)}
+.preview-surface{position:relative;overflow:hidden;box-shadow:0 0 0 100vmax var(--panel);border-radius:var(--radius)}
+.preview-surface>svg{position:absolute;inset:0;width:100%;height:100%}
+.preview-transport{padding-top:0;padding-bottom:12px}
+.preview-transport input[type=range]{flex:1;min-width:36px;margin:0 4px}
+.preview-transport span{font-variant-numeric:tabular-nums;white-space:nowrap;min-width:5ch;text-align:right}
+.tool-panel .placement-slider{display:grid;grid-template-columns:92px minmax(0,1fr) auto;gap:8px}
+.placement-slider input[type=range]{width:100%;min-width:32px}
+.tool-panel .placement-slider .number{width:65px}
+.tool-panel .preview-heading>button{padding-inline:9px}
+.tool-panel .preview-heading>button[aria-pressed=true]{background:var(--chosen);color:var(--chosen-text)}
+.tool-panel.with-preview>.notice{margin:0;border-radius:0;background:var(--panel);border-top:1px solid var(--line)}
+@media(max-width:700px){
+  .tool-layout,.tool-layout:has([data-tool]){
+    grid-template-columns:minmax(0,1fr);grid-template-rows:clamp(135px,36dvh,298px) minmax(0,1fr);
+    height:min(704px,calc(100dvh - 130px))
+  }
+  .tool-layout>.tool-content{border-left:none;border-top:1px solid var(--line);padding:10px}
+  .preview-heading{padding:2px 10px;min-height:24px}
+  .preview-transport{padding:0 8px 4px}
+  .preview-frame{border-width:6px}
+}
+@media(max-height:400px){
+  .preview-heading,.preview-transport{min-height:24px;padding:2px 8px}
+  .preview-frame{border-width:4px}
+  .tool-layout,.tool-layout:has([data-tool]){grid-template-columns:minmax(0,1fr) minmax(280px,50%);grid-template-rows:minmax(0,1fr)}
+}

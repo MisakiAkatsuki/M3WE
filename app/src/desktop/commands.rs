@@ -13,6 +13,7 @@ pub(super) enum MotionPicker {
 #[derive(Deserialize)]
 #[serde(tag="op", rename_all="camelCase")]
 pub(super) enum Action {
+    Inspector{id:String,request:super::dialog::Request},
     Sequence{command:super::sequence::Command},
     Composite{control:super::composite::Control},
     Access{grant:String,#[serde(default)] confirmed:bool},
@@ -131,6 +132,22 @@ impl Editor{
             return Ok(self.snapshot())
         }
         use Action::*;
+        if let Inspector{id,request}=action{return self.inspect(id,request)}
+        if let Some(p)=&self.dialog{
+            use super::dialog::Tool;
+            use super::handles::Control;
+            let allowed=matches!(&action,State|Viewport{..}|Wave{..}|Samples{..}|ReferenceTarget{..}|FocusOptions{..}|ParentOptions{..}|CancelRender|RenderMonitor{..}) ||
+                match p.tool{
+                    Tool::Quality=>matches!(&action,Quality{..}|Look{..}|Screen{..}|Edges|HighShadow|Shadows{..}),
+                    Tool::Ground=>matches!(&action,Ground{..}),
+                    Tool::Work=>matches!(&action,Grid|Follow{action:nav::Action::Playback}|Background{..}),
+                    Tool::Background=>matches!(&action,Background{..}),
+                    Tool::Paths=>matches!(&action,Choose{..}|Handles{command:Control::Trajectory{..}|Control::Contact{..}}),
+                    Tool::Bone=>matches!(&action,Handles{command:Control::Values{..}}),
+                    Tool::Camera=>matches!(&action,CameraValues{..}),
+                };
+            ensure!(allowed,if self.prefs.english(){"Close the settings dialog first."}else{"先に設定画面を閉じてください。"});
+        }
         if let ReferenceTarget{window,owner}=action{
             if let Some(id)=owner.and_then(|key|key.parse().ok()){
                 self.work_preview.drop_targets.insert(window,id);
@@ -273,7 +290,7 @@ impl Editor{
                 self.sequence_edit(command)?;
                 if review{return Ok(self.snapshot())}
             }
-            Composite{..}|SaveDecision{..}|Access{..}|Quality{..}|Layout{..}|Screen{..}|Samples{..}|PresetTrace{..}=>unreachable!(),
+            Inspector{..}|Composite{..}|SaveDecision{..}|Access{..}|Quality{..}|Layout{..}|Screen{..}|Samples{..}|PresetTrace{..}=>unreachable!(),
             Pmd{command,revision}=>{
                 if matches!(command,super::pmd::Command::Open){
                     ensure!(self.loading.is_empty()&&self.change.reading.is_none()&&self.change.pending.is_none(),"素材の読み込みが終わるまでお待ちください");
@@ -394,6 +411,10 @@ impl Editor{
                 ensure!(rect.valid(),"表示領域のサイズが不正です");
                 let scale=scale.unwrap_or(1.).clamp(0.5,8.);
                 ensure!(scale.is_finite(),"表示倍率を確認してください");
+                if let Some(dialog)=&mut self.dialog{
+                    dialog.remember_stage(rect,scale);
+                    return Ok(Value::Null)
+                }
                 if self.rect==rect && self.handles.scale==scale && self.display.is_some(){return Ok(Value::Null);}
                 if self.display.is_none(){startup::mark("viewport");}
                 self.handles.scale=scale;
@@ -629,8 +650,9 @@ impl Editor{
                 let redo=matches!(action,Redo);
                 self.composite.draft=None;
                 let count=self.d().scene.actors.len();
+                let toon=self.d().output.shared_toon.clone();
                 if !self.dm().step_pending_pose(redo){self.dm().history(redo);}
-                if self.d().scene.actors.len()!=count{self.invalidate_preview(self.d().mcp_id,false);}
+                if self.d().scene.actors.len()!=count||self.d().output.shared_toon!=toon{self.invalidate_preview(self.d().mcp_id,false);}
                 self.refresh_audio();
             }
             Camera{output}=>{
