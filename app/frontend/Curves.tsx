@@ -81,7 +81,7 @@ export function EasePanel({s}:{s:Workspace}){
   const [saving,setSaving]=useState(false)
   if(!enabled||!s.interval||!s.graph.some(k=>k.f===s.interval![1]))return <div className="ins-content ease-panel">
     <div className="ins-title text">{s.title}</div>
-    <p className="empty">{s.curveBlock??t('キーが2つ以上あるボーン、カメラ、小物の移動・回転などを選択してください。','Select a bone, camera or accessory channel with two or more keys.')}</p>
+    <p className="empty">{s.curveBlock??t('キーが2つ以上ある項目を選んでください。ボーン、カメラ、アクセサリの移動や回転などを調整できます。','Select a channel with at least two keys, such as the position or rotation of a bone, camera or accessory.')}</p>
   </div>
   const [start,end]=s.interval
   const from=s.graph.find(k=>k.f===end)!.curves!

@@ -166,7 +166,7 @@ function Reading({s}:{s:Workspace}){
   }
   return <div className="reading">
     <label>{t('読み','Reading')}
-    <input ref={ref} aria-label={t('セリフの読み','Reading in kana')} placeholder={t('ひらがな・カタカナ　「、」で間　「ー」で伸ばす','Kana · 、 pause · ー hold')}
+    <input ref={ref} aria-label={t('セリフの読み','Reading in kana')} placeholder={t('ひらがな・カタカナで入力（「、」は休符、「ー」は長音）','Enter kana. Use 、 for a pause and ー to hold a sound.')}
       disabled={!s.actors[s.actor]?.morphs} value={text} onFocus={()=>{
         skip.current=false
         if(!q&&!focus.range)update({slot:null,range:region})
@@ -197,7 +197,7 @@ function Tapping({s}:{s:Workspace}){
     if(!q)return
     if(!taps){set([]);void send('listen',{start:q.start,end:q.end});return}
     const frame=Math.floor(clock.get().at)
-    if(frame<=(taps.at(-1)??q.start)||frame>=q.end){error(t('次の音の開始位置でタップしてください','Tap when the next sound starts.'));return}
+    if(frame<=(taps.at(-1)??q.start)||frame>=q.end){error(t('次の音が始まるタイミングでタップしてください。','Tap when the next sound starts.'));return}
     const frames=[...taps,frame]
     if(frames.length===q.notes.length-1)void finish(frames)
     else set(frames)

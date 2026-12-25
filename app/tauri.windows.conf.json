@@ -36,7 +36,7 @@
   "plugins": {
     "updater": {
       "endpoints": [
-        "https://github.com/MisakiAkatsuki/M3WE/releases/latest/download/latest.json"
+        "https://sunrisemoon.net/program/m3we/updates/latest.json"
       ],
       "requireSignedVersion": true,
       "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDE1NjJCRjk3RTM0NDYxRTMKUldUallVVGpsNzlpRllUV0c3eWl3bEZmMGtqcFpEYW4rNjdVRzJsZXRjeXpiT0tySngzOGpnSC8K",

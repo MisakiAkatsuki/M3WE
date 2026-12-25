@@ -113,7 +113,8 @@ impl Editor {
             && d.sheet_limits().is_none() && !d.control_row_active() {
             d.timeline.mode=crate::sheet::Mode::Graph;
         }
-        let notes=std::mem::take(&mut self.messages);
+        let notes=std::mem::take(&mut self.messages).into_iter()
+            .map(|note|feedback::display(note,self.prefs.english())).collect::<Vec<_>>();
         let d=self.d();
         let s=&d.scene;
         let actors:Vec<_>=s.actors.iter().enumerate().map(|(i,a)|json!({

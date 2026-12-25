@@ -61,7 +61,7 @@ impl Job {
                 let names=presets::list_in(root)?.into_iter().map(|p|p.name).collect();
                 let item=presets::distinguish_new_item(item,&names)?;
                 let saved=presets::write_item(root,&item,0)?;
-                message=Some(if en{format!("Registered “{}”.",saved.name)}else{format!("「{}」を登録しました",saved.name)});
+                message=Some(if en{format!("Saved the preset “{}”.",saved.name)}else{format!("プリセット「{}」を登録しました。",saved.name)});
                 highlight=Some(saved);
             }
             Self::Edit(previous,next)=>{previous.write_revision(&next)?;highlight=Some(next);}
@@ -283,7 +283,7 @@ impl Editor {
         let d=self.dm();
         ensure!(d.clip_state.conflict.is_none(),"前のクリップの配置を確認してください");
         if let Some(conflicts)=d.place_library_clip(clip,placement,false)?{
-            self.library.warning=Some(if self.prefs.english(){format!("Replace {conflicts} existing keys?")}else{format!("重なるキー {conflicts} 個を置き換えますか？")});
+            self.library.warning=Some(if self.prefs.english(){format!("Replace {conflicts} existing keys?")}else{format!("同じ位置にある {conflicts} 個のキーを置き換えますか？")});
         }else{
             self.library.warning=None;
             self.library.open=false;
@@ -482,9 +482,9 @@ impl Editor {
         let msg=self.dm().clip_action_inner(Shelf(cmd))?;
         if !msg.is_empty(){
             self.messages.push(if self.prefs.english(){match cmd{
-                Cmd::Store=>"Pose stored for this model".into(),
-                Cmd::Commit if self.d().draft.manual=>format!("Applied pose to {count} bones. Keys pending."),
-                Cmd::Commit=>format!("Keyed {count} bones at {at} F"),
+                Cmd::Store=>"Stored a temporary pose for this model.".into(),
+                Cmd::Commit if self.d().draft.manual=>format!("Applied the pose to {count} {}. Record the keys to keep the changes.",if count==1{"bone"}else{"bones"}),
+                Cmd::Commit=>format!("Recorded keys for {count} {} at frame {at}.",if count==1{"bone"}else{"bones"}),
                 _=>msg
             }}else{msg});
         }

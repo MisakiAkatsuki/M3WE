@@ -220,7 +220,7 @@ pub(super) fn reference(d:&mut Document,kind:Compare)->Result<()> {
         Store|Previous=>{
             let before=matches!(kind,Previous);
             let keys=if before {
-                let note=if d.english_ui{"The last edit did not change this track."}else{"直前の編集で変更したトラックを選択してください"};
+                let note=if d.english_ui{"Select a track that changed in the last edit."}else{"直前に編集したトラックを選択してください。"};
                 let edit=d.undo.last().and_then(|e|e.tracks()).context(note)?;
                 let (_,keys)=edit.channels.iter().find(|(t,_)|*t==d.target).context(note)?;
                 use crate::track::Keys;

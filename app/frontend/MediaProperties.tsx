@@ -53,7 +53,7 @@ function CameraProperties({shot:q}:{shot:Shot}){
       <div className="comp-params">
         <TransitionField frames={b.frames} max={b.max} change={n=>cut(b.start,b.start,n)}/>
         <span className="comp-note">{!b.max?t('同じカメラが続いています','Same camera on both sides'):b.frames?
-          t('前後の映像が徐々に切り替わります','Crossfade both camera images'):t('この位置でカメラが切り替わります','Instant cut')}</span>
+          t('前のカメラの映像から次のカメラの映像に徐々に切り替わります。','The two camera shots blend into each other.'):t('この位置で次のカメラに切り替わります。','The camera switches immediately at this frame.')}</span>
       </div>
     </div>)}
     {all.length===1&&<p className="comp-note">{t('切り替えたい位置に移動し、「トラック」タブの「カメラ切替」で次のカメラを選びます。','Move to the cut point, then choose another camera from Switch camera in the Tracks tab.')}</p>}

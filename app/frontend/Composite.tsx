@@ -36,7 +36,7 @@ function Toolbar({desk:d}:{desk:Desk}){
     <span className="spring"/>
     {d.testing&&<span className="comp-trial text" role="status">{t('プレビュー','Preview')} · {t(...names[d.testing])}</span>}
     <span className="comp-caption">{t('プリセット','Preset')}</span>
-    <Menu className="comp-preset" tip={t('ポインターか上下キーでプレビュー。選ぶと調整レイヤーを置き換えます','Hover or use arrow keys to preview. Choose to replace the layers.')}
+    <Menu className="comp-preset" tip={t('ポインターを合わせるか、上下キーで効果を確認できます。適用すると調整レイヤーが置き換わります。','Hover over a preset or use the arrow keys to preview it. Applying a preset replaces the adjustment layers.')}
       resetPreview={d.resetPreview} items={presetKeys.map(k=>({...d.presetItem(k),checked:preset===k}))}>
       <span className="text">{preset?t(...names[preset]):t('カスタム','Custom')}</span>
     </Menu>
@@ -52,7 +52,7 @@ function Overlay({desk:d}:{desk:Desk}){
       const r=e.currentTarget.getBoundingClientRect()
       void d.pick([(e.clientX-r.x)/r.width,(e.clientY-r.y)/r.height])
     }}>
-      <span className="comp-badge">{d.picker?t('適用先をクリック　Esc でキャンセル','Click the subject · Esc to cancel'):t('マスク　','Mask · ')+target}</span>
+      <span className="comp-badge">{d.picker?t('適用先をクリックしてください。Escでキャンセルできます。','Click a target or press Esc to cancel.'):t('マスク　','Mask · ')+target}</span>
     </div>
   }
   if(d.mode!=='split')return null
@@ -61,7 +61,7 @@ function Overlay({desk:d}:{desk:Desk}){
     {d.wipe>.12&&<span className="comp-badge before">{t('元の映像','Before')}</span>}
     {d.wipe<.88&&<span className="comp-badge after">{t('適用後','After')}</span>}
     <div className="comp-divider" role="slider" tabIndex={0} aria-valuenow={Math.round(d.wipe*100)} aria-valuemin={1} aria-valuemax={99}
-      aria-label={t('比較位置','Split position')} title={t('左右にドラッグ　ダブルクリックで中央','Drag left or right · Double-click to center')}
+      aria-label={t('比較位置','Split position')} title={t('境界線を左右にドラッグします。ダブルクリックすると中央に戻ります。','Drag the divider left or right. Double-click to center it.')}
       style={{left:(d.wipe*100)+'%'}} onDoubleClick={()=>set(.5)}
       onKeyDown={e=>{
         if(['ArrowLeft','ArrowRight','Home','End'].includes(e.key)){

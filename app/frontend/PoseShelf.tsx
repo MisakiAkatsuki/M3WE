@@ -52,7 +52,7 @@ export function PoseShelf({s}:{s:Workspace}){
       </div>
       <p className="faint">{!hasBones?t('シーンパネルかタイムラインでボーンを選んでください。','Select bones in the scene or timeline.'):
         paused&&!canStore?t('同じ名前があります。別の名前を入力してください。','This name is taken. Enter another name.'):
-        t('作品を閉じるまで保持します。次回も使う場合はプリセットに登録してください。','Kept until this project closes. Save a preset to use it again.')}</p>
+        t('一時ポーズは作品を閉じると消えます。次回も使う場合はプリセットに登録してください。','Temporary poses are cleared when you close the project. Save a preset to use the pose again.')}</p>
       <div className="scratch-bank">
         <strong>{t('保存したポーズ','Stored poses')}　{shelf.entries.length}</strong>
         <span className="spring"/>
@@ -85,7 +85,7 @@ export function PoseShelf({s}:{s:Workspace}){
         <Switch options={[[ 'all',t('全体','All')],['subset',t('選択のみ','Selection')]]} value={shelf.subset?'subset':'all'}
           change={v=>act('scope',{selected:v==='subset'})}/><span className="spring"/><span>{count(shelf.count)}</span>
       </div>}
-      {shelf.tween&&<p>{t('前後にキーがあるボーンだけを使います。','Uses bones with keys on both sides.')} {count(shelf.count)}</p>}
+      {shelf.tween&&<p>{t('現在位置の前後にキーがあるボーンだけが対象です。','Only bones with keys on both sides of the playhead are included.')} {count(shelf.count)}</p>}
       {(shelf.tween||current)&&<>
         <div className="scratch-bank"><span>{label}</span><span className="spring"/>
           <NumberBox label={label} precision={1} min={0} max={100} v={value/10} disabled={!ready} onSet={v=>weight(Math.round(v*10))}/> %</div>
@@ -100,7 +100,7 @@ export function PoseShelf({s}:{s:Workspace}){
           <span className="spring"/><Btn disabled={!ready} tip={endLabel} onClick={()=>weight(1000)}>{endLabel}</Btn>
         </div>
         <p className="faint">{!paused?t('停止中に調整できます。','Pause playback to adjust.'):!ready?t('一時ポーズに含まれるボーンを選んでください。','Select a bone included in this pose.'):
-          shelf.preview?t('プレビュー中。適用するまでキーは変わりません。','Preview only. Apply to update the pose.'):
+          shelf.preview?t('プレビューを表示しています。適用するまでキーは変わりません。','This is a preview. Keys remain unchanged until you apply the pose.'):
           t('強さを変えるとプレビューできます。','Set the influence to preview the pose.')}</p>
         <div className="scratch-bank">
           <Btn disabled={!shelf.preview||!paused} tip={t('プレビューを終了  Esc','End preview  Esc')} onClick={()=>act('stop')}>{t('元の姿勢','Reset')}</Btn>

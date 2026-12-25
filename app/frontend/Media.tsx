@@ -128,6 +128,6 @@ export function TitleOverlay({w,h}:{w:number,h:number}){
   }
   return <div className="title-bounds" style={{width,height,marginLeft:x*unit-w/2-width*anchor,marginTop:y*unit-h/2-height/2,
     transformOrigin:(anchor*100)+'% 50%',transform:'rotate('+at(body.rotation,frame)+'deg)'}}
-    title={t('ドラッグで移動　ダブルクリックで文字を編集','Drag to position · Double-click to edit text')}
+    title={t('ドラッグで位置を調整し、ダブルクリックで文字を編集できます。','Drag to reposition the text. Double-click to edit it.')}
     onPointerDown={move} onDoubleClick={e=>{e.stopPropagation();document.querySelector<HTMLTextAreaElement>('.title-body')?.select()}}/>
 }

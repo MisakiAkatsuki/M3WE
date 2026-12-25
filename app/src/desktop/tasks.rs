@@ -15,7 +15,7 @@ pub(super) fn notice(model:&crate::model::Model,en:bool,parent:&WebviewWindow)->
     let comment=if (en||primary.is_empty())&&!secondary.is_empty(){secondary}else{primary};
     let mut notice=comment.lines().take(16).collect::<Vec<_>>().join("\n").chars().take(720).collect::<String>();
     if comment.lines().count()>16 || comment.chars().count()>720{
-        notice.push_str(if en{"…\nOpen Asset information to read the full comment."}else{"…\n全文は読み込み後に「素材情報」で確認できます。"});
+        notice.push_str(if en{"…\nAfter importing the model, open Asset information to read the full comment."}else{"…\nモデルを読み込むと、「素材情報」でコメントの全文を確認できます。"});
     }
     if let Some(detail)=model.import_notice(en){
         if !notice.is_empty(){notice.push_str("\n\n")}

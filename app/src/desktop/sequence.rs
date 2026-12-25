@@ -52,7 +52,7 @@ impl Document{
     pub(super) fn include_scene(&mut self,mut next:Box<Document>,label:Option<String>)->Result<u32>{
         self.ensure_book();
         let b=self.book.as_mut().unwrap();
-        ensure!(b.meta.names.len()<assembly::MAX_SCENES,"シーンの数が上限に達しました");
+        ensure!(b.meta.names.len()<assembly::MAX_SCENES,"{}",if self.english_ui{format!("A project can have up to {} scenes.",assembly::MAX_SCENES)}else{format!("1 つの作品に追加できるシーンは {} 件までです。",assembly::MAX_SCENES)});
         let id=b.next_id;
         ensure!(id<=assembly::LIMIT,"シーンのIDが上限に達しました");
         let base=label.unwrap_or_else(||assembly::scene_name(id,self.english_ui));

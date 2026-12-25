@@ -158,7 +158,7 @@ export function RecordTools({s}:{s:Workspace}){
   }
   const tip=pending?t('キー登録のオプション','Keying options'):
     multiple?t('選択したボーンを登録','Key selected bones'):
-    choices.length?t('同時にキーを登録する行を選択','Choose additional tracks to key'):t('登録する行は選択中の1行のみ','Only the active track is available')
+    choices.length?t('同時にキーを登録する行を選択','Choose additional tracks to key'):t('現在は選択中の行だけにキーを登録できます。','You can set a key only on the selected track.')
   return <>
     <RecordButton s={s}/>
     {pending>0&&<Btn className="review-count key-action" tip={review} aria-haspopup="dialog"

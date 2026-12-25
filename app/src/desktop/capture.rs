@@ -95,8 +95,9 @@ impl Editor{
             let path=self.last_png.clone().context("この起動中に保存したPNGはありません")?;
             let reply=crate::locations::reveal_png(path);
             let window=self.window.clone();
+            let english=self.prefs.english();
             tauri::async_runtime::spawn(async move{
-                if let Ok(Err(e))=reply.await{let _=window.emit("problem",format!("{e:#}"));}
+                if let Ok(Err(e))=reply.await{let _=window.emit("problem",feedback::display(format!("{e:#}"),english));}
             });
             return Ok(())
         }
@@ -169,9 +170,9 @@ impl Editor{
                     }
                     Dest::Copy(sequence)=>{
                         frame_clipboard::write(&img,&bytes,sequence)?;
-                        (if en{"Frame copied"}else{"画像をコピーしました"},None)
+                        (if en{"Copied the frame to the clipboard."}else{"画像をクリップボードにコピーしました。"},None)
                     }
-                    Dest::Save(target)=>(if en{"Saved PNG"}else{"PNGを保存しました"},Some(target.write(&title,frame,&bytes)?)),
+                    Dest::Save(target)=>(if en{"Saved the PNG image."}else{"PNG 画像を保存しました。"},Some(target.write(&title,frame,&bytes)?)),
                 };
                 Ok(Ready{label:format!("{label}　{frame} F　{width} × {height}"),path})
             })();

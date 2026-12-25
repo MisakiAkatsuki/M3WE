@@ -57,7 +57,7 @@ export function Recovery({data}:{data:RecoveryState}){
     onKeyDown={e=>e.stopPropagation()} onCancel={e=>{e.preventDefault();void act('close')}}>
     <h2 id="history-title">{startup?t('前回の編集を復旧できます','Recover unsaved changes'):t('保存履歴と復旧','Save history and recovery')}</h2>
     {!rows.length?<p>{t('まだ保存履歴がありません。','No saved versions yet.')}</p>:<>
-      <p>{t('選んだ時点のコピーを別のタブで開けます。元の作品は変わりません。','Open a copy in a new tab. The original project stays unchanged.')}</p>
+      <p>{t('選んだ時点の作品を別のタブで開きます。元のファイルはそのまま残ります。','The selected version opens in a separate tab. The original file stays unchanged.')}</p>
       {projects.size>1&&<label>{t('作品','Project')}<select value={source} onChange={e=>{
         filter(e.target.value)
         select(rows.find(r=>!e.target.value||group(r)===e.target.value)?.id)
@@ -92,7 +92,7 @@ export function Recovery({data}:{data:RecoveryState}){
         })}
       </div>
       {chosen?.source&&<p className="version-source" title={chosen.source}>{chosen.source}</p>}
-      {startup&&<p>{t('後から「ファイル」→「保存履歴と復旧」でも開けます。','You can also reopen these versions from File → Save history and recovery.')}</p>}
+      {startup&&<p>{t('この画面を閉じた後も、「ファイル」→「保存履歴と復旧」から開けます。','You can also reopen these versions from File → Save history and recovery.')}</p>}
     </>}
     <div className="save-actions">
       <button data-close disabled={busy} onClick={()=>act(startup?'dismiss':'close')}>{startup?t('後で','Later'):t('閉じる','Close')}</button>

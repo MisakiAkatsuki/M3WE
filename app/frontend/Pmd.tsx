@@ -92,7 +92,7 @@ export function Pmd({s,d}:{s:Workspace,d:Draft}){
   const active=index>=0&&(index<count||!!local)
   const reset=()=>{modify(null);write({});edit(null);confirm('')}
   function open(i:number){
-    if((local||toon!=null)&&i!==index){alertMsg.set(t('適用するか、取り消してから次を選択してください。','Apply or revert before selecting another item.'));return}
+    if((local||toon!=null)&&i!==index){alertMsg.set(t('次の項目を選ぶ前に、編集中の変更を適用するか、取り消してください。','Apply or cancel the current edits before selecting another item.'));return}
     choose(i);confirm('')
   }
   function create(){
@@ -137,7 +137,7 @@ export function Pmd({s,d}:{s:Workspace,d:Draft}){
               <button disabled={pending} onClick={()=>run('selectToon',{index})}>{t('参照…','Browse…')}</button>
               <button disabled={pending} onClick={()=>run('shared',{index})}>{t('共通トゥーン','Shared toon')}</button>
               <button onClick={()=>edit('')}>{t('クリア','Clear')}</button>
-            </div><p>{t('PMDと同じフォルダーか、その中にある画像を指定します。','Select an image in the model folder or a subfolder.')}</p>
+            </div><p>{t('PMDと同じフォルダーか、そのサブフォルダーにある画像を選んでください。','Choose an image in the PMD folder or one of its subfolders.')}</p>
           </>:<PartFields d={d} value={current} change={modify}/>}
         </div>
       </div>
@@ -148,7 +148,7 @@ export function Pmd({s,d}:{s:Workspace,d:Draft}){
         <button disabled={!pending} className={pending?'prominent':''} onClick={apply}>{t('適用','Apply')}</button>
       </div>
       {ask?<div className="strip pmd-confirm">
-        {ask==='close'?t('複製していない編集を破棄しますか？','Discard unsaved edits?'):t('この項目を削除しますか？','Remove this item?')}
+        {ask==='close'?t('複製ファイルに保存していない変更を破棄しますか？','Discard changes that have not been saved to a copy?'):t('この項目を削除しますか？','Remove this item?')}
         <span className="spring"/><button onClick={()=>confirm('')}>{t('キャンセル','Cancel')}</button>
         <button onClick={async()=>{if(ask==='close')await run('close');else if(await run('delete',{index,joint})){reset();choose(Math.max(0,index-1))}}}>{ask==='close'?t('破棄','Discard'):t('削除','Delete')}</button>
       </div>:<div className="strip pmd-confirm">

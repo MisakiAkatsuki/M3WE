@@ -3,9 +3,12 @@ import {getVersion} from '@tauri-apps/api/app'
 import {invoke} from '@tauri-apps/api/core'
 import {listen} from '@tauri-apps/api/event'
 import {Dialog} from './Panel'
+import {isMac} from './platform'
 import {UpdateTransfer} from './update-transfer'
 import {atom,pane,t} from './store'
 import './updates.css'
+
+export const updatesSupported=isMac||navigator.userAgent.includes('Windows')
 
 export function versionLabel(v:string,compact=false){
   const found=/^(\d\d)\.(\d{3,4})\.(\d+)$/.exec(v)
@@ -14,6 +17,10 @@ export function versionLabel(v:string,compact=false){
   return compact?day+'.'+found[3]:t(day+'（ビルド'+found[3]+'）',day+' (build '+found[3]+')')
 }
 type Candidate={version:string,notes:string}
+function updateNotes(notes:string){
+  const sections=notes.trim().match(/^### 日本語\r?\n([\s\S]+?)\r?\n### English\r?\n([\s\S]+)$/)
+  return sections?t(sections[1].trim(),sections[2].trim()):notes
+}
 type Step='idle'|'checking'|'current'|'available'|'download'|'cancelling'|'ready'|'install'|'error'
 type View={step:Step,release?:Candidate,error?:string,bytes?:number,total?:number}
 type Settings={automatic:boolean,last:number,skip:string}
@@ -45,7 +52,9 @@ async function check(automatic=false){
     if(automatic&&(!preferences.get().automatic||preferences.get().skip===release?.version)&&pane.get()!=='updates'){
       view.set({step:'idle'})
     }else view.set(release?{step:'available',release}:{step:'current'})
-  }catch(error){view.set({step:'error',error:String(error)})}
+  }catch(error){
+    view.set(automatic&&pane.get()!=='updates'?{step:'idle'}:{step:'error',error:String(error)})
+  }
 }
 export function openUpdates(){
   pane.set('updates')
@@ -63,7 +72,8 @@ async function transfer(release:Candidate){
   view.set({step:'download',release,bytes:0})
   const error=await job.run((bytes,total)=>view.set({step:'download',release,bytes,total}))
   active=undefined
-  view.set(error?{step:'available',release,error}:{step:'ready',release})
+  if(error&&['source','signature','size','unpublished'].includes(error))view.set({step:'error',error})
+  else view.set(error?{step:'available',release,error}:{step:'ready',release})
 }
 function cancel(){
   const {step,release}=view.get()
@@ -76,22 +86,32 @@ async function apply(release:Candidate){
   view.set({step:'install',release})
   try{await command('install',release.version)}
   catch(error){
-    view.set({step:String(error)==='changed'?'available':'ready',release,error:String(error)})
+    const code=String(error)
+    if(['package','signature','location','rollback'].includes(code))view.set({step:'error',error:code})
+    else view.set({step:code==='changed'?'available':'ready',release,error:code})
   }
 }
 function describe(code:string){
   switch(code){
-    case 'unpublished':return t('現在、ダウンロードできる公開版はありません。','No public release is available yet.')
-    case 'unavailable':return t('この環境では更新を確認できません。','Updates are unavailable here.')
-    case 'config':return t('更新先の設定を確認できません。','The update service is not configured.')
-    case 'source':case 'signature':return t('配信元または署名を確認できないため、更新を中止しました。','The source or signature could not be verified. The update was stopped.')
-    case 'working':return t('再生、ファイルの読み書き、計算、AI連携が終わってからお試しください。','Finish playback, file transfers and rendering, and disconnect any AI session first.')
-    case 'unsaved':return t('すべての作品で未登録の変更を確認し、保存してから再起動してください。','Review pending changes and save all projects before restarting.')
-    case 'running':return t('ほかの M3WE と、M3WE を使用中の After Effects を閉じてください。','Close other copies of M3WE and any After Effects session using M3WE.')
+    case 'unpublished':return t('現在、この環境向けの更新ファイルは配信されていません。','No update is available for this platform yet.')
+    case 'unavailable':return t('この環境では更新を確認できません。','This installation cannot check for updates.')
+    case 'config':return t('更新の設定を読み込めません。M3WEを再起動して、もう一度お試しください。','M3WE could not load the update settings. Restart M3WE and try again.')
+    case 'source':return t('配信元の情報を確認できなかったため、更新を中止しました。','M3WE stopped the update because it could not verify the source.')
+    case 'signature':return t('更新ファイルの署名を確認できなかったため、インストールを中止しました。','M3WE could not verify the update signature. The update was not installed.')
+    case 'location':return t('M3WE.appを、書き込み権限のあるフォルダに移してから起動してください。','Move M3WE.app to a folder you can write to and open it from there.')
+    case 'size':return t('更新ファイルが容量の上限を超えたため、ダウンロードを中止しました。','The download stopped because the update exceeded the size limit.')
+    case 'package':return t('更新ファイルの内容かバージョンに問題があります。現在のM3WEはそのまま使えます。','M3WE could not verify the package or its version. You can keep using the current version.')
+    case 'rollback':return t('更新後のM3WEを起動できず、以前のバージョンにも戻せませんでした。M3WEを再インストールしてください。','M3WE could not start or restore the previous version. Reinstall M3WE.')
+    case 'working':return t('再生を止めて設定画面を閉じ、読み込みや書き出し、計算が終わってからお試しください。AI連携を使用中の場合は接続を解除してください。','Stop playback, close settings and wait for file operations and calculations to finish. Disconnect any active AI session, then try again.')
+    case 'busy':return t('別の処理が終わってから、もう一度お試しください。','Wait for the current task to finish, then try again.')
+    case 'unsaved':return t('未登録の変更を登録または破棄して、開いている作品をすべて保存してください。','Record or discard pending changes, then save all open projects.')
+    case 'running':return t('ほかに起動しているM3WEを終了してください。After EffectsでM3WEを使用している場合は、After Effectsも終了してください。','Quit other copies of M3WE. If After Effects is using M3WE, quit After Effects as well.')
     case 'cancelled':return t('ダウンロードを中止しました。','Download cancelled.')
-    case 'settings':return t('作業画面の設定を保存できません。空き容量と書き込み先をご確認ください。','Could not save your workspace. Check free space and write permissions.')
-    case 'install':return t('インストーラーを起動できません。現在のバージョンで作業を続けられます。','The installer could not start. You can keep using this version.')
-    case 'changed':return t('更新をもう一度ダウンロードしてください。','Download the update again.')
+    case 'settings':return t('作業画面の設定を保存できません。空き容量と保存先の書き込み権限を確認してください。','Could not save your workspace. Check free space and write permissions.')
+    case 'install':return isMac
+      ?t('アプリを更新できません。空き容量と書き込み権限を確認してください。','Could not update the app. Check free space and write permissions.')
+      :t('インストーラーを起動できません。現在のバージョンで作業を続けられます。','The installer could not start. You can keep using this version.')
+    case 'changed':return t('更新ファイルをもう一度ダウンロードしてください。','Download the update again.')
     default:return t('更新を取得できません。インターネット接続を確認し、もう一度お試しください。','Could not retrieve the update. Check your connection and try again.')
   }
 }
@@ -103,7 +123,7 @@ export function UpdateStatus(){
   },[])
   if(!state.release)return null
   return <button className="update-hint" onClick={openUpdates}>
-    {state.step==='cancelling'?t('中止中…','Cancelling…'):state.step==='ready'?t('再起動して更新','Restart to update'):state.step==='download'?t('更新を取得中…','Downloading…'):t('更新あり','Update available')}　{versionLabel(state.release.version,true)}
+    {state.step==='cancelling'?t('中止中…','Cancelling…'):state.step==='ready'?t('再起動して更新','Restart and update'):state.step==='download'?t('更新を取得中…','Downloading…'):t('更新あり','Update available')}　{versionLabel(state.release.version,true)}
   </button>
 }
 export function UpdatePanel(){
@@ -111,35 +131,38 @@ export function UpdatePanel(){
   const prefs=preferences.use()
   const [version,setVersion]=useState('')
   useEffect(()=>{void getVersion().then(setVersion).catch(()=>{})},[])
-  function close(){pane.set(null)}
+  function close(){if(view.get().step!=='install')pane.set(null)}
   function skip(){
     if(!release)return
     remember({skip:release.version})
     view.set({step:'idle'})
     close()
   }
-  return <Dialog title={t('M3WE の更新','M3WE updates')} width={446}>
+  return <Dialog title={t('M3WEの更新','M3WE updates')} width={446} close={close}>
     <div className="update-info">
       <strong>M3WE　{versionLabel(version)}</strong>
       <label><input type="checkbox" checked={prefs.automatic} onChange={e=>remember({automatic:e.target.checked})}/>{t('起動時に更新を確認','Check on startup')}</label>
     </div>
-    <p className="update-help">{t('自動確認は1日1回まで。インストールするタイミングは自分で選べます。','Automatic checks run at most once a day. You decide when to install.')}</p>
+    <p className="update-help">{prefs.automatic
+      ?t('前回の確認から24時間以上たっていれば、起動時に新しいバージョンがあるか確認します。','M3WE checks for updates at startup if at least 24 hours have passed since the last check.')
+      :t('「ヘルプ」→「更新を確認」で、いつでも新しいバージョンを確認できます。','Startup checks are off. You can still choose Help → Check for updates at any time.')}</p>
+    <p className="update-help">{t('「再起動して更新」を選ぶと、M3WE本体を更新します。After Effects用プラグインは個別に更新してください。','Select Restart and update to install the update. Update After Effects plug-ins separately.')}</p>
     <section className="update-detail" aria-live="polite">
       {step==='checking'&&<strong>{t('更新を確認中…','Checking for updates…')}</strong>}
       {step==='current'&&<strong>{t('最新のバージョンです。','You’re up to date.')}</strong>}
       {release&&<>
         <strong>{t('新しいバージョン','New version')}　{versionLabel(release.version)}</strong>
-        {release.notes&&<div className="update-notes" tabIndex={0}>{release.notes}</div>}
+        {release.notes&&<div className="update-notes" tabIndex={0}>{updateNotes(release.notes)}</div>}
         {step==='download'&&<><progress aria-label={t('ダウンロード','Download')} max={total||1} value={total?bytes:undefined}/>
           <span>{(bytes/1048576).toFixed(1)} MB{total?' / '+(total/1048576).toFixed(1)+' MB':''}</span></>}
-        {step==='ready'&&<p>{t('署名を確認しました。作品を保存してから、再起動して更新してください。','Signature verified. Save your work, then restart to install.')}</p>}
+        {step==='ready'&&<p>{t('更新ファイルを確認しました。再起動する前に作品を保存してください。','The update is ready. Save your work before restarting.')}</p>}
         {step==='cancelling'&&<p>{t('ダウンロードを中止しています…','Cancelling download…')}</p>}
-        {step==='install'&&<p>{t('インストーラーを起動中…','Starting the installer…')}</p>}
+        {step==='install'&&<p>{isMac?t('更新して再起動しています…','Updating and restarting…'):t('インストーラーを起動中…','Starting the installer…')}</p>}
       </>}
       {error&&<p role="status">{describe(error)}</p>}
     </section>
     <div className="strip update-actions">
-      {step==='available'&&release&&<><button onClick={skip}>{t('この版をスキップ','Skip this version')}</button>
+      {step==='available'&&release&&<><button onClick={skip}>{t('このバージョンをスキップ','Skip this version')}</button>
         <button onClick={close}>{t('後で','Later')}</button>
         <button className="primary" onClick={()=>void transfer(release)}>{t('ダウンロード','Download')}</button></>}
       {step==='download'&&<button onClick={()=>void cancel()}>{t('ダウンロードを中止','Cancel download')}</button>}

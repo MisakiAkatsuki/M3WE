@@ -44,14 +44,14 @@ impl AssetRow<'_> {
                 text
             }
             AssetInfo::Placement(i) => d.scene.actors[i].model.name.clone(),
-            AssetInfo::Motion => tr("読み込み時のファイル名です。同名の素材はまとめて表示します。",
-                "Imported file name. Identical names are listed once.").into(),
-            AssetInfo::Audio => tr("作品で使用中の音声", "Scene audio").into(),
+            AssetInfo::Motion => tr("読み込んだときのファイル名を表示しています。同じ名前の素材は 1 件にまとめています。",
+                "This is the filename used at import. Files with the same name are listed once.").into(),
+            AssetInfo::Audio => tr("このシーンの音声トラックで使用しています。", "This file is on the scene’s audio track.").into(),
             AssetInfo::Background { visible, screen } => match (visible, screen) {
-                (true, true) => tr("背景とスクリーンに使用", "Background and stage screen"),
-                (false, true) => tr("背景は非表示・スクリーンに使用", "Hidden background, used on the stage screen"),
-                (true, false) => tr("背景に表示", "Visible background"),
-                (false, false) => tr("背景は非表示", "Hidden background"),
+                (true, true) => tr("背景とステージのスクリーンに表示しています。", "This video appears in the background and on the stage screen."),
+                (false, true) => tr("ステージのスクリーンにだけ表示しています。", "This video appears only on the stage screen."),
+                (true, false) => tr("シーンの背景に表示しています。", "This file appears in the background of the scene."),
+                (false, false) => tr("この背景は非表示です。", "This background is hidden."),
             }.into(),
         }
     }

@@ -35,7 +35,7 @@ function Corrections({s}:{s:Workspace}){
   const sendLayer=(kind:string,index?:number,value?:number)=>send('correction',{actor:s.actor,version:s.version,kind,index,value},s.tab)
   return <>
     <b className="text">{s.actors[s.actor]?.name}</b>
-    <p>{t('自動キーを切ってボーンやモーフを調整します。現在の変更量だけを、元のキーに重ねて再生します。','Turn off Auto key and adjust a bone or morph. Apply just the offset on top of the original keys.')}</p>
+    <p>{t('「自動キー」をオフにし、ボーンの位置や回転、モーフの値を調整します。再生時には、元の動きに調整した分だけ変化が加わります。','Turn off Auto key and adjust a bone or morph. During playback, the correction is added to the original motion.')}</p>
     <div className="strip">
       <Btn tip={t('自動キーを切り替え','Toggle auto key')} active={!s.flags.manual} onClick={()=>send('autoKey')}>{t('自動キー','Auto key')}</Btn>
       <span className="spring"/>
@@ -71,7 +71,7 @@ function ExportChoice({v,set}:{v:Stats,set:(c:Settings)=>void}){
         value={v.local?'raw':'bake'} change={v=>set({local:v==='raw'})}/>}
     {!v.camera&&v.others.length>0&&<label title={v.others.join(' / ')}><input type="checkbox" checked={v.ik} onChange={e=>set({ik:e.target.checked})}/>
         {t('未割り当てのIKも含める','Include unmapped IK')}　{v.others.length}</label>}
-    {!v.camera&&v.omittedIk&&<p>{t('モデルに対応しないIKの一部は出力できません。','Some IK switches have no corresponding target.')}</p>}
+    {!v.camera&&v.omittedIk&&<p>{t('このモデルに対応するボーンがないIKの設定は書き出せません。','IK settings without a matching bone on this model cannot be exported.')}</p>}
     {!v.camera&&v.foreign&&<p>{t('外部親の設定はVMDに保存されません。','External parents are not stored in VMD files.')}</p>}
     {(v.skipped>0||v.missing>0||v.model&&v.scene>0)?<p>{t('対象外のキー','Excluded keys')}　{v.skipped+(v.camera?v.model:v.scene)}　{t('参照できないキー','Unavailable')}　{v.missing}</p>:null}
   </>
@@ -99,7 +99,7 @@ function Fields({v,kind,set}:{v:Stats,kind:string,set:(c:Settings)=>void}){
       </div>
       <div className="strip">
         <button onClick={()=>set({fields:undefined})}>{t('数値をリセット','Reset values')}</button>
-        {v.fields.length>=6&&<button onClick={uniform}>{t('位置XYZをXの倍率に揃える','Use X scale for XYZ')}</button>}
+        {v.fields.length>=6&&<button onClick={uniform}>{t('YとZの倍率もXに合わせる','Use the X scale for Y and Z')}</button>}
       </div>
     </>}
   </>
@@ -133,7 +133,7 @@ export function AdjustPanel({s,kind}:{s:Workspace,kind:string}){
   }
   return <Dialog title={title} width={layers||clean||selection?370:463} footer={layers&&<button onClick={()=>pane.set(null)}>{t('閉じる','Close')}</button>}>
     {layers?<Corrections s={s}/>:<>
-      {clean&&<p>{t('同じ値・補間・物理設定が続き、取り除いても動きが変わらないキーを削除します。','Remove redundant keys with unchanged values, easing and physics settings.')}</p>}
+      {clean&&<p>{t('値、補間、物理演算の設定が同じキーが続く場合に、削除しても動きが変わらないキーだけを取り除きます。','When consecutive keys have the same values, interpolation and physics settings, only keys that can be removed without changing the motion are deleted.')}</p>}
       {v&&(selection?<ExportChoice v={v} set={set}/>:<Fields kind={kind} v={v} set={set}/>)}
       {review?.error&&<p className="adjust-error" role="alert">{review.error}</p>}
       <div className="strip"><span className="spring"/>

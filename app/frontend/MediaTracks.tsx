@@ -98,7 +98,7 @@ export function MediaName({lane:r,label,clips,expand}:{lane:Lane,label:string,cl
     sortDrag(e,selector,start,n=>m.desk.order(a.id,m.desk.layers.findIndex(l=>l.id===ids[n])))
   }
   return <div className="track-row media-name" data-type={r.type} aria-current={active} data-layer={clips?r.layers[0]?.id:undefined}>
-    {a&&clips&&<span className="track-grip" title={t('ドラッグして重なり順を変更。上のトラックほど手前に表示','Drag to reorder. Higher tracks appear in front.')} onPointerDown={move}><Icon name="reorder" size={14}/></span>}
+    {a&&clips&&<span className="track-grip" title={t('ドラッグして重なり順を変えられます。上のトラックほど手前に表示されます。','Drag to reorder tracks. Higher tracks appear in front.')} onPointerDown={move}><Icon name="reorder" size={14}/></span>}
     {a?<Btn icon={r.open?'down':'right'} size={12} tip={r.open?t('キーを折りたたむ','Collapse keys'):t('プロパティとキーを表示','Reveal properties and keys')} onClick={()=>expand(r.layers[0].id)}/>:<i/>}
     <button onClick={choose} title={a?caption(a):label}>
       <Icon name={a?a.text?'title':'layers':'camera'} size={15}/><span className="text">{a?caption(a):label}</span>
@@ -149,7 +149,7 @@ export function MediaTools({change,scroll}:{change:(v:Mode)=>void,scroll:(base?:
         disabled={full||!l||f<=l.start||f>l.end} onClick={()=>l&&d.split(l,f)}>{t('分割','Split')}</Btn>
       <Btn icon="dissolve" active={!!duration}
         tip={cam||link?duration?t('ディゾルブを解除してカットに戻す','Restore hard cut'):t('境目にディゾルブを追加','Dissolve at the cut'):
-          t('カメラを切り替えるか、レイヤーを分割して境目を選択','Switch cameras or split a layer, then select the boundary')}
+          t('カメラの切り替え位置か、レイヤーを分割した境目を選んでください。','Select a camera cut or a split between layers.')}
         disabled={!cam&&!link} onClick={toggleJoin}>{t('ディゾルブ','Dissolve')}{duration>0?' '+duration+' F':''}</Btn>
       {selected&&<>{divider}
         {l&&<Btn icon="up" tip={t('前面へ（上に移動）','Bring forward')} disabled={d.above<0} onClick={()=>d.order(l.id,d.above)}/>}

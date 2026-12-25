@@ -56,12 +56,12 @@ export function AccessPanel({s}:{s:Workspace}){
       <b>{accessName(s.access)}</b><span className="spring"/>
       {s.access!=='off'&&<button disabled={busy} onClick={()=>change('off')}>{t('接続を停止','Stop access')}</button>}
     </div>
-    <p>{t('同じユーザー・同じ権限で動くローカルアプリから、開いている全作品に接続できます。次回起動時は停止状態に戻ります。','Local apps running as this user at the same privilege level may connect to all open projects. Access turns off on exit.')}</p>
+    <p>{t('このユーザーと同じ権限で動く、同じパソコン上のアプリが、開いているすべての作品にアクセスできます。M3WEを終了すると接続は解除されます。','Apps on this computer running under your account with the same privileges can access all open projects. Access ends when you quit M3WE.')}</p>
     <section>
       <label><input type="radio" name="access" checked={choice==='read'} onChange={()=>select('read')}/><strong>{accessName('read')}</strong></label>
-      <p>{t('作品名、トラック、キー、マーカー、現在のプレビュー画像を取得できます。','Read project names, tracks, keys, markers and the current preview image.')}</p>
+      <p>{t('接続したアプリは、作品名、トラック、キー、マーカー、現在のプレビュー画像を取得できます。','Connected apps can read project names, tracks, keys, markers and the current preview image.')}</p>
       <label><input type="radio" name="access" checked={choice==='edit'} onChange={()=>select('edit')}/><strong>{accessName('edit')}</strong></label>
-      <p>{t('参照に加え、タブの切替、再生、キーやマーカーの変更、元に戻す操作を許可します。ファイルの保存はできません。','Also allow tab switching, playback, editing keys or markers and undo. Clients cannot save files.')}</p>
+      <p>{t('参照に加え、タブの切り替え、再生、キーやマーカーの編集、取り消しを許可します。接続したアプリから作品を保存することはできません。','Connected apps can also switch tabs, control playback, edit keys and markers, and undo changes. They cannot save projects.')}</p>
     </section>
     <section>
       <strong>{t('接続コマンド','Client command')}</strong>

@@ -111,18 +111,18 @@ impl Paths {
     pub(crate) fn description(&self, d: &Document, playing: bool, preview: bool) -> String {
         let tr = |ja: &'static str, en: &'static str| if d.english_ui { en } else { ja };
         if self.radius == 0 && self.ghost == 0 {
-            return tr("操作ビューでボーンを選び、軌跡の範囲か残像の間隔を指定します。",
-                      "Select a bone in the work view and choose a path range or a ghost step.").into();
+            return tr("操作ビューでボーンを選び、軌跡を表示する範囲か、残像を表示する間隔を指定してください。",
+                      "Select a bone in the work view. Set the range of its path or the interval between ghost frames.").into();
         }
         if preview || d.using_output(playing) {
-            return tr("操作ビューに切り替えると表示されます。", "Switch to the work view to see guides.").into();
+            return tr("軌跡と残像は操作ビューで確認できます。", "Switch to the work view to see motion paths and ghost frames.").into();
         }
         let Some(actor) = d.scene.actors.get(d.actor)
             .filter(|a| a.accessory.is_empty() && !a.model.bones.is_empty()) else {
             return tr("ボーンがあるモデルを選択してください。", "Select a model with bones.").into();
         };
         if d.hidden_in_work_view(d.actor) {
-            return tr("操作ビューでモデルが非表示です。", "Model hidden in the work view.").into();
+            return tr("操作ビューでモデルを表示してください。", "Show the model in the work view.").into();
         }
         let mut lines = Vec::with_capacity(2);
         if self.radius > 0 {
@@ -136,7 +136,7 @@ impl Paths {
         }
         if self.ghost > 0 {
             let text = if playing {
-                tr("再生中は残像を非表示", "Ghosts hidden during playback").into()
+                tr("残像は再生を止めると表示されます。", "Pause playback to see ghost frames.").into()
             } else {
                 let past = tr("過去", "Past");
                 let future = tr("未来", "Future");
@@ -144,7 +144,7 @@ impl Paths {
                     [Some(a), Some(b)] => format!("{past} {a} F    {future} {b} F"),
                     [Some(a), None] => format!("{past} {a} F"),
                     [None, Some(b)] => format!("{future} {b} F"),
-                    [None, None] => tr("表示できる残像がありません", "No visible ghost frames").into(),
+                    [None, None] => tr("指定した間隔で表示できる残像がありません。", "There are no visible ghost frames at this interval.").into(),
                 }
             };
             lines.push(if self.radius == 0 { format!("{}  ·  {text}", actor.model.name) } else { text });

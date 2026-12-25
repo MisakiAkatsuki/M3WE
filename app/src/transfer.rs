@@ -698,9 +698,9 @@ impl ReviewTicket {
 impl Plan {
     pub(crate) fn unbound_hint(&self, english: bool) -> Option<&'static str> {
         (self.unbound > 0).then_some(if english {
-            "Unmatched keys are kept in .m3we. Use “Assign motion…” to map them later."
+            "Unassigned keys stay in the .m3we file. Choose Motion → Assign motion… to assign them later."
         } else {
-            "未割り当てのキーは .m3we に残ります。「モーションの割り当て…」で後から割り当てられます。"
+            "未割り当てのキーも .m3we に保存されます。「モーション」→「モーションの割り当て…」で後から割り当て先を選べます。"
         })
     }
 
@@ -711,12 +711,12 @@ impl Plan {
             (false, Strategy::Keep, _) => format!("重複 {n} 件は既存キーを維持"),
             (false, _, _) => format!("重複 {n} 件を上書き"),
             (true, _, 0) => "No overlaps".into(),
-            (true, Strategy::Keep, _) => format!("Keep {n} existing keys"),
-            (true, _, _) => format!("Overwrite {n} keys"),
+            (true, Strategy::Keep, _) => format!("Keep {n} existing {}", if n == 1 { "key" } else { "keys" }),
+            (true, _, _) => format!("Overwrite {n} {}", if n == 1 { "key" } else { "keys" }),
         };
         if removed != 0 {
             if english {
-                message.push_str(&format!(" · Delete {removed} other keys"));
+                message.push_str(&format!(" · Delete {removed} other {}", if removed == 1 { "key" } else { "keys" }));
             } else {
                 message.push_str(&format!("　ほか {removed} 件を削除"));
             }
@@ -1403,7 +1403,7 @@ impl Document {
                 s.invalidate_review();
             }
             Apply | Cancel => {
-                let mut result = "取り消しました".to_owned();
+                let mut result = if d.english_ui { "Operation cancelled." } else { "操作を取り消しました。" }.to_owned();
                 if action == Apply {
                     ensure!(!d.has_drafts(), "未登録の編集を登録するか破棄してください");
                     ensure!(
@@ -1416,17 +1416,22 @@ impl Document {
                         .take()
                         .context("読み込み内容を確認してください")?;
                     let local = d.transfer.queue.front().is_some_and(|src|src.from.is_some());
-                    let summary = if d.english_ui {
-                        let verb=if local {"Transferred"} else {"Imported"};
-                        format!("{verb} {}–{} F · {} keys", plan.first, plan.last, plan.count)
+                    let range = if plan.first == plan.last {
+                        format!("{} F", plan.first)
                     } else {
-                        let verb=if local {"転送"} else {"読み込み"};
-                        format!("{verb}　{}–{} F　{} キー", plan.first, plan.last, plan.count)
+                        format!("{}–{} F", plan.first, plan.last)
+                    };
+                    let summary = if d.english_ui {
+                        let action = if local { "Transfer" } else { "Import" };
+                        format!("{action} complete. Processed {} {} ({range}).", plan.count, if plan.count == 1 { "key" } else { "keys" })
+                    } else {
+                        let action = if local { "転送" } else { "読み込み" };
+                        format!("{action}が完了しました。{range} のキーを {} 個処理しました。", plan.count)
                     };
                     let summary = match (d.english_ui, plan.unbound) {
                         (_, 0) => summary,
-                        (true, n) => format!("{summary} · {n} unmatched → Assign motion…"),
-                        (false, n) => format!("{summary}　未割り当て {n} 本 →「モーションの割り当て…」"),
+                        (true, n) => format!("{summary} Use “Assign motion…” for {n} unassigned {}.", if n == 1 { "track" } else { "tracks" }),
+                        (false, n) => format!("{summary}未割り当てのトラック {n} 本は「モーションの割り当て…」で設定できます。"),
                     };
                     if plan.apply(d)? {
                         result = summary;
@@ -1434,8 +1439,8 @@ impl Document {
                             d.remember_motion(&path);
                         }
                     } else {
-                        result = if d.english_ui { "No keys changed" }
-                            else { "重複のみのため変更はありません" }.to_owned();
+                        result = if d.english_ui { "No keys changed." }
+                            else { "キーに変更はありませんでした。" }.to_owned();
                     }
                 }
                 d.transfer.queue.pop_front();

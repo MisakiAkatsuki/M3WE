@@ -38,12 +38,12 @@ fn review_folder(path:&Path,en:bool,parent:&WebviewWindow,choices:&mut relink::C
         let title=match (en,images) {
             (true,true)=>"Locate missing textures",
             (true,false)=>"Locate missing assets",
-            (false,true)=>"テクスチャの参照先をまとめて再指定",
-            (false,false)=>"素材の参照先をまとめて再指定",
+            (false,true)=>"見つからないテクスチャを検索",
+            (false,false)=>"見つからない素材を検索",
         };
-        let (select,skip,cancel)=if en{("Choose folder…","Skip","Cancel")}else{("フォルダーを選ぶ…","一括指定を省略","キャンセル")};
-        let prompt=if en{format!("{n} missing paths\n{names}\n\nChoose the folder where the assets were moved? Existing links are kept.")}
-            else{format!("見つからない参照先が {n} 件あります。\n{names}\n\n移動先のフォルダーからまとめて探しますか？ 見つかっている素材は変更しません。")};
+        let (select,skip,cancel)=if en{("Choose folder…","Skip","Cancel")}else{("フォルダーを選ぶ…","スキップ","キャンセル")};
+        let prompt=if en{format!("Missing files: {n}\n{names}\n\nSearch for these files in another folder? Files that are already linked will stay as they are.")}
+            else{format!("{n} 件のファイルが見つかりません。\n{names}\n\n別のフォルダーからまとめて探しますか？ 見つかっているファイルの参照先は変わりません。")};
         match MessageDialog::new().set_parent(parent).set_title(title).set_description(prompt)
             .set_buttons(MessageButtons::YesNoCancelCustom(select.into(),skip.into(),cancel.into())).show(){
             // The native Windows message box returns button IDs even
@@ -59,8 +59,8 @@ fn review_folder(path:&Path,en:bool,parent:&WebviewWindow,choices:&mut relink::C
         let plan=list.plan(&root)?;
         let found=plan.links.len();
         if found==0{
-            let reason=if en{"No unambiguous matches. Try a folder that preserves the original subfolders."}
-                else{"一致する素材が見つからないか、同名の候補が重複しています。移動前の階層が残っているフォルダーを選んでください。"};
+            let reason=if en{"No matching files were found, or several files had the same name. Choose a folder that still has the original subfolders."}
+                else{"一致するファイルがないか、同じ名前のファイルが複数あります。移動前と同じフォルダー構成が残っている場所を選んでください。"};
             MessageDialog::new().set_parent(parent).set_title(title).set_description(reason).show();
             continue;
         }
@@ -68,12 +68,12 @@ fn review_folder(path:&Path,en:bool,parent:&WebviewWindow,choices:&mut relink::C
             let relative=new.strip_prefix(&root).unwrap_or(new);
             format!("{} → {}",project::repair::label(old).unwrap_or(""),relative.display())
         }).collect::<Vec<_>>().join("\n");
-        let more=if found>6{format!("\n… +{}",found-6)}else{String::new()};
+        let more=if found<=6{String::new()}else if en{format!("\n… and {} more",found-6)}else{format!("\nほか {} 件",found-6)};
         let root=root.display();
-        let prompt=if en{format!("Reconnect {found} of {n} paths under {root}?\n\n{examples}{more}\n\nSaving the project will store the new paths.")}
-            else{format!("{n} 件中 {found} 件を次のフォルダーに再接続しますか？\n{root}\n\n{examples}{more}\n\n作品を保存すると新しい参照先が記録されます。")};
-        let apply=if en{"Reconnect"}else{"再接続"};
-        let change=if en{"Choose again"}else{"選び直す"};
+        let prompt=if en{format!("Relink {found} of {n} missing files to this folder?\n{root}\n\n{examples}{more}\n\nSave the project to keep the new file locations.")}
+            else{format!("{n} 件のうち {found} 件が見つかりました。参照先を次のフォルダーに変更しますか？\n{root}\n\n{examples}{more}\n\n新しい参照先は、作品を保存したときに記録されます。")};
+        let apply=if en{"Relink"}else{"参照先を変更"};
+        let change=if en{"Choose another folder"}else{"フォルダーを選び直す"};
         let response=MessageDialog::new().set_parent(parent).set_title(title).set_description(prompt)
             .set_buttons(MessageButtons::OkCancelCustom(apply.into(),change.into())).show();
         if response==MessageDialogResult::Ok||response==MessageDialogResult::Custom(apply.into()){
@@ -91,12 +91,12 @@ pub(super) fn resolve_project(path:&Path,en:bool,parent:&WebviewWindow,mut resul
         let ext=&missing.extension;
         let exts:&[&str]=if project::extension(path)=="m3we"&&matches!(ext.as_str(),"pmx"|"pmd"){&["pmx","pmd"]}else{&[ext]};
         let reason=if missing.legacy_model {
-            if en {"This project uses a model from an earlier release. Choose a replacement PMX or PMD?\n\nKeys are retained. The pose may change if bone or morph names differ. You will be prompted to save a copy."}
-            else {"旧版の内蔵モデルが使われています。代わりの PMX・PMD モデルを選びますか？\n\nキーは残りますが、ボーンやモーフの名前が違うと動きが変わります。保存時に新しいファイル名を指定できます。"}.to_string()
-        } else if en{format!("Locate a missing file for “{}”?\n\n{}",missing.name,missing.reference)}
-            else{format!("「{}」の参照先が見つかりません。ファイルを選び直しますか？\n\n{}",missing.name,missing.reference)};
+            if en {"This project uses a built-in model from an earlier version. Choose a PMX or PMD model to replace it?\n\nThe keys will be kept. Different bone or morph names may change the motion. Save the project under a new name to keep the original."}
+            else {"この作品では旧版の内蔵モデルを使っています。代わりの PMX または PMD モデルを選びますか？\n\nキーは残りますが、ボーンやモーフの名前が異なると動きが変わることがあります。元の作品を残すには、別の名前で保存してください。"}.to_string()
+        } else if en{format!("The file for “{}” is missing. Locate it now?\n\n{}",missing.name,missing.reference)}
+            else{format!("「{}」のファイルが見つかりません。参照先を選び直しますか？\n\n{}",missing.name,missing.reference)};
         if !confirm(parent,&reason){return Err(Cancelled.into())}
-        let title=if missing.legacy_model && en {"Choose a replacement model"} else {missing.name.as_str()};
+        let title=if missing.legacy_model {if en{"Choose a replacement model"}else{"代わりのモデルを選択"}} else {missing.name.as_str()};
         let selected=rfd::FileDialog::new().set_parent(parent).set_title(title)
             .set_directory(path.parent().context("作品のフォルダーが見つかりません")?)
             .add_filter(exts.join(" / "),exts).pick_file().ok_or(Cancelled)?;
@@ -121,7 +121,7 @@ fn confirm(parent:&WebviewWindow,reason:&str)->bool{
 
 pub(super) fn open_vac(path:&Path,en:bool,parent:&WebviewWindow)->Result<crate::motion::Actor>{
     if let Some(external)=crate::vac::external(path)?{
-        let title=if en{"Load an X file outside the VAC folder?"}else{"VACと別のフォルダーにあるXファイルを読み込みますか？"};
+        let title=if en{"The VAC file refers to an X file in another folder. Load this file?"}else{"この VAC ファイルは別のフォルダーにある X ファイルを参照しています。次のファイルを読み込みますか？"};
         if !confirm(parent,&format!("{title}\n\n{}",external.display())){return Err(Cancelled.into())}
         return crate::vac::load_approved(path,|p|p==external.as_path());
     }

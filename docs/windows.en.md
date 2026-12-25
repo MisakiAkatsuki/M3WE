@@ -6,7 +6,7 @@
 
 Use Windows 11 x64 with a graphics adapter and driver that support Vulkan or DirectX 12. A display of at least 1920 × 1080 is recommended. Setup needs an internet connection if it has to install the WebView2 Runtime.
 
-1. Download `M3WE_YYYYMMDD.build_x64-setup.exe` from [Releases](https://github.com/MisakiAkatsuki/M3WE/releases). Only published builds appear there.
+1. Get the Windows x64 installer. To add After Effects plug-ins during setup, use the combined installer.
 2. Run the installer under the Windows account you use for editing.
 3. Open M3WE from the Start menu. Use **View** to change the language or theme. Both follow your system settings by default.
 
@@ -39,7 +39,7 @@ Quit After Effects, run the installer for the plug-in you need and select the ho
 
 Open **Help → Check for updates…** to see the installed version. **20261225 (build 2)** means the second build numbered on December 25, 2026, Japan time. Windows may show it as `26.1225.2`.
 
-- Startup checks run at most once every 24 hours. Clear **Check on startup** to turn them off. **Later** dismisses a notice. **Skip this version** stops automatic notifications for that build.
+- M3WE checks for updates when it starts if at least 24 hours have passed since the last check. Clear **Check on startup** to turn them off. **Later** dismisses a notice. **Skip this version** stops automatic notifications for that build.
 - Select **Download**. After M3WE verifies the update signature, save every project and close other copies of M3WE and any linked After Effects sessions. Choose **Restart and update**.
 - Update each plug-in with its own installer. To uninstall, select the editor or the appropriate plug-in in **Settings → Apps → Installed apps**. Keep separate copies of your projects and source assets.
 
@@ -49,6 +49,6 @@ Open **Help → Check for updates…** to see the installed version. **20261225 
 
 **Hair moves differently in the render.** Starting a simulation mid-shot can change the result. Bake the motion and save the project before rendering. Contact between hair and clothing, as well as shadows, can vary across solvers, GPUs and applications.
 
-**The update did not install.** Updates require a published release. After cancelling a download, select **Download** to retry. If verification fails, keep using your current build and discard the unverified file. If the app no longer starts, reinstall the same or a newer build from Releases.
+**The update did not install.** Updates require a published release. After cancelling a download, select **Download** to retry. If verification fails, keep using your current build and discard the unverified file. If the app no longer starts, reinstall the same or a newer build from the M3WE download page.
 
 When [reporting a problem](https://github.com/MisakiAkatsuki/M3WE/issues/new/choose), include the build, Windows version, GPU and steps to reproduce it. Remove personal details, local paths and any assets you do not have permission to share.

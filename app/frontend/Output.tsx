@@ -203,25 +203,25 @@ export function Output({s,tool}:{s:Workspace,tool:string}){
   }
   const transparency=format==='prores4444'||(!settings.background&&['png','exr','tga','tiff'].includes(format))
   const cap=width*scale>8192||height*scale>8192||width*height*scale*scale>33554432
-  const invalid=sequence&&!s.project.cuts.length?t('シーケンスにシーンを追加してください','Add a scene to the sequence'):
+  const invalid=sequence&&!s.project.cuts.length?t('シーケンスにシーンを追加してください。','Add a scene to the sequence.'):
     jsx&&!transfer.camera&&!transfer.lights&&!transfer.selected&&(!transfer.models||!candidates.some(a=>a.bones))?
-    t('書き出す項目を選択してください','Choose data to export'):
-    ae&&Math.min(width,height)<4?t('幅・高さは4以上にしてください','Minimum size is 4 × 4'):
-    !jsx&&cap?t('補正後の画像が大きすぎます','Image exceeds render size limit'):
-    !still&&end<start?t('終了位置が開始より前です','End precedes start'):
-    format.startsWith('prores')&&(width%2||height%2||Math.min(width,height)<16)?t('ProRes の幅と高さは16以上の偶数で指定してください','Use even ProRes dimensions of at least 16 pixels'):
-    format==='mp4'&&(width%2||height%2||width<64||height<64||width>4096||height>4096||width*height>4096*2304)?t('MP4の幅と高さは64〜4096の偶数で指定してください','Use even MP4 dimensions from 64 to 4096'):''
+    t('書き出す項目を選んでください。','Select at least one item to export.'):
+    ae&&Math.min(width,height)<4?t('幅と高さはそれぞれ4 px以上にしてください。','Set the width and height to at least 4 px each.'):
+    !jsx&&cap?t('補正後の画像がサイズの上限を超えます。幅か高さを小さくしてください。','The adjusted image exceeds the size limit. Reduce the width or height.'):
+    !still&&end<start?t('終了フレームには開始フレーム以上の値を指定してください。','Set the end frame to the start frame or later.'):
+    format.startsWith('prores')&&(width%2||height%2||Math.min(width,height)<16)?t('ProResの幅と高さには、16 px以上の偶数を指定してください。','ProRes requires even dimensions of at least 16 px.'):
+    format==='mp4'&&(width%2||height%2||width<64||height<64||width>4096||height>4096||width*height>4096*2304)?t('MP4の幅と高さには、64〜4096 pxの偶数を指定してください。','MP4 requires even dimensions between 64 and 4096 px.'):''
   const filename=basename??(project.replace(/\.(m3we|pmm)$/i,'')+(still?'_'+String(start).padStart(6,'0'):mode==='sequence'||(ae&&!jsx)?'-output':''))
   const job={...settings,aeScene:ae||settings.aeScene,aeData:ae?transfer:undefined,
     transparent:transparency&&settings.transparent,destination:{directory:o.directory??'',name:filename}}
   const target=useRenderTarget(s.tab,job,!invalid&&!busy&&!done)
   const folder=mode==='sequence'||(ae&&!jsx)||(format==='avi'&&!!target?.folder)
   const ext=jsx?'jsx':nameFor(format)
-  const reason=invalid||(s.flags.pending?t('未登録の編集を登録するか、取り消してください','Record or discard pending edits first.'):
-    !o.directory?t('保存先を選択してください','Choose a destination folder.'):target?.error)
+  const reason=invalid||(s.flags.pending?t('未登録の変更を登録または破棄してください。','Record or discard pending changes first.'):
+    !o.directory?t('保存先のフォルダーを選んでください。','Choose a destination folder.'):target?.error)
   const [request,requested]=useState<{key:string,exact:boolean}>()
   const sampling=!!o.active?.preview
-  const previewBlocked=invalid||(s.flags.pending?t('未登録の編集を登録するか、取り消してください','Record or discard pending edits first.'):'')
+  const previewBlocked=invalid||(s.flags.pending?t('未登録の変更を登録または破棄してください。','Record or discard pending changes first.'):'')
   // Sample a single frame. Nothing in this path chooses a filename, writes
   // a file or applies project settings. Keep the full job for exact comparisons.
   const proxyRatio=Math.min(1,960/Math.max(width,height))
@@ -306,7 +306,7 @@ export function Output({s,tool}:{s:Workspace,tool:string}){
         </div>:<span role="status">{previewBlocked||
           (loading?t('プレビューを準備中…','Preparing preview…'):t('プレビューを作成できませんでした。','Preview unavailable.'))}</span>}
       </div>
-      {sampleMap==='position'&&<p className="faint">{t('表示用に各軸の −20 ～ 20 を色に変換しています。','Preview maps −20 to 20 on each axis to color.')}</p>}
+      {sampleMap==='position'&&<p className="faint">{t('プレビューでは、各軸の−20から20までの値を色で表示します。','The preview maps values from −20 to 20 on each axis to colors.')}</p>}
         {sampleMap==='uv'&&<p className="faint">{t('プレビューではUVを0～1で繰り返して表示します。','UV preview repeats over 0–1.')}</p>}
       {!still&&<div className="strip proof-time">
         <Btn icon="left" disabled={where===0} tip={t('前のコマ','Previous frame')} onClick={()=>at(where-1)}/>
@@ -322,7 +322,7 @@ export function Output({s,tool}:{s:Workspace,tool:string}){
         {proof?.delta!==undefined&&<span>{t('平均差','Mean difference')} {proof.delta.toFixed(2)}</span>}
         <span className="spring"/>
         {sampling?<Btn tip={t('プレビューの作成を中止','Stop preview')} onClick={()=>send('cancelRender')}>{t('中止','Stop')}</Btn>:
-          <Btn disabled={!proof||!request?.exact} tip={t('出力画質の画像と同じサイズの画像で比較','Compare another image of the same size at full quality')}
+          <Btn disabled={!proof||!request?.exact} tip={t('出力画質のプレビューを同じ解像度の別の画像と比較','Compare the full-quality preview with another image of the same resolution')}
             onClick={()=>send('compareRender')}>{t('比較…','Compare…')}</Btn>}
       </div>
     </>}
@@ -371,7 +371,7 @@ export function Output({s,tool}:{s:Workspace,tool:string}){
               run:()=>update(movie?{video:f}:{image:f})}))}>{labelFor(format)}</Menu>}
           {!still&&<Menu tip={t('フレームレート','Frame rate')} items={[24,25,30,50,60].map(n=>({label:n+' fps',checked:fps===n,run:()=>{at(null);update({fps:n})}}))}>{fps} fps</Menu>}
         </div></div>
-        {format.startsWith('prores')&&navigator.userAgent.includes('Windows')&&<p className="faint">{t('FFmpeg（prores_ks）が必要です。PATH または M3WE_FFMPEG で場所を指定します。','Requires FFmpeg with prores_ks on PATH or via M3WE_FFMPEG.')}</p>}
+        {format.startsWith('prores')&&navigator.userAgent.includes('Windows')&&<p className="faint">{t('WindowsでProResを書き出すには、prores_ksに対応したFFmpegが必要です。FFmpegのフォルダーをPATHに追加するか、環境変数M3WE_FFMPEGに実行ファイルのパスを指定してください。','ProRes export on Windows requires FFmpeg with the prores_ks encoder. Add the FFmpeg folder to PATH or set M3WE_FFMPEG to the executable path.')}</p>}
         <div className="render-row"><span>{t('解像度','Resolution')}</span><div className="render-size">
           <Menu tip={t('解像度','Resolution')} items={[
             ...[s.size,...dimensions.filter(([w,h])=>w!==s.size[0]||h!==s.size[1])].map(([w,h],i)=>({
@@ -410,8 +410,8 @@ export function Output({s,tool}:{s:Workspace,tool:string}){
           {t('ボーンのヌル','Bone null')}　{(transfer.selected??picked)![1]}</label>
           {transfer.selected&&picked&&JSON.stringify(transfer.selected)!==JSON.stringify(picked)&&
             <Btn tip={actorLabel(picked[0])+' / '+picked[1]} onClick={()=>aeSet({selected:picked})}>{t('選択中のボーン','Use selection')}</Btn>}</div>}
-        <p className="faint">{jsx?t('映像は描画しません。','No images are rendered. '):t('連番とJSXを同じフォルダーに保存します。','Images and JSX share a folder. ')}
-          {t('AEの「ファイル」→「スクリプト」からJSXを実行するとコンポジションが作成されます。','Run the JSX from File → Scripts in AE to create the composition.')}</p>
+        <p className="faint">{jsx?t('JSXファイルだけを保存します。映像は書き出しません。','Only the JSX file is saved. No footage is rendered.'):t('画像連番とJSXファイルを同じフォルダーに保存します。','The image sequence and JSX file are saved in the same folder.')}
+          {t('After Effectsで「ファイル」→「スクリプト」からJSXファイルを実行すると、コンポジションが作成されます。','In After Effects, run the JSX file from File → Scripts to create the composition.')}</p>
       </section>}
       {!jsx&&<>
         <section className="render-group render-image-options">
@@ -442,7 +442,7 @@ export function Output({s,tool}:{s:Workspace,tool:string}){
           <Btn tip={t('作品の出力サイズに設定','Set scene output size')} disabled={s.size[0]===width&&s.size[1]===height}
             onClick={()=>send('outputSize',{width,height})}>{t('解像度を作品に適用','Apply size to scene')}</Btn>
           <span className="spring"/>
-          <Btn tip={t('書き出し条件とマットを初期化。作品の素材は保持します','Reset export options and matte choices. Keep scene assets.')} onClick={resetOutput}>{t('初期値に戻す','Reset')}</Btn>
+          <Btn tip={t('書き出しとマットの設定を初期値に戻します。作品の素材は残ります。','Reset the export and matte settings. The project keeps all its assets.')} onClick={resetOutput}>{t('初期値に戻す','Reset')}</Btn>
         </div>
       </details>
       </>:<section className="render-passes">
@@ -481,7 +481,7 @@ export function Output({s,tool}:{s:Workspace,tool:string}){
               ...models.map(a=>({label:actorLabel(a.index),checked:sh.caster===a.index,run:()=>shadows({caster:a.index})}))]}>
             {sh.caster===null?t('すべて','All'):actorLabel(sh.caster)}</Menu></div>}
         <div className="strip"><span>{t('ステージに含めるモデル','Stage geometry')}</span><span className="spring"/>
-          <Menu tip={t('アクセサリは自動で含みます。ステージとして扱うPMX・PMDを選択','Props are included. Choose PMX or PMD stage models.')}
+          <Menu tip={t('アクセサリは自動的に含まれます。ステージとして扱うPMX・PMDモデルを選んでください。','Accessories are included automatically. Select the PMX and PMD models to treat as stages.')}
             disabled={!candidates.length} items={candidates.map(({index:i})=>({label:actorLabel(i),checked:sh.stages.includes(i),
               run:()=>shadows({stages:sh.stages.includes(i)?sh.stages.filter(n=>n!==i):[...sh.stages,i]})}))}>
             {t('ステージ指定','Stage models')}{sh.stages.length?' '+sh.stages.length:''}</Menu></div>
@@ -492,7 +492,7 @@ export function Output({s,tool}:{s:Workspace,tool:string}){
           <div className="strip"><span>{t('本体の映像','Beauty pass')}</span><span className="spring"/>
             <Switch value={sh.clean?'clean':'normal'} options={[[ 'normal',t('通常','Normal')],['clean',t('影なし','No shadows')]]}
               change={v=>shadows({clean:v==='clean'})}/></div>
-          <p className="faint">{t('影が濃いほど白くなるPNGです。モデルの影には自分の髪や服から受ける影も含みます。','Darker shadows appear whiter in each PNG. Model masks include self-shadows.')}</p>
+          <p className="faint">{t('影が濃い部分ほど白いマットをPNGで書き出します。モデルが受ける影には、そのモデルの髪や服が落とす影も含まれます。','The PNG matte is brighter where shadows are darker. Shadows on a model include those cast by its own hair and clothing.')}</p>
           {s.shadows==='off'&&<p className="problem">{t('影が無効です。ビューワーの「見た目」で影の方式を選んでください。','Choose a shadow mode in the viewer’s Look menu.')}</p>}
         </>}
       </details>
@@ -510,7 +510,7 @@ export function Output({s,tool}:{s:Workspace,tool:string}){
             <NumberBox label={t('近点','Near')} min={0} max={maps.far-0.01} precision={2} v={maps.near} onSet={near=>update({maps:{...maps,near}})}/>
             <span className="spring"/><span>{t('遠点（黒）','Far · black')}</span>
             <NumberBox label={t('遠点','Far')} min={maps.near+0.01} max={10000} precision={2} v={maps.far} onSet={far=>update({maps:{...maps,far}})}/></div>
-          <p className="faint">{t('近点・遠点は白黒PNGとプレビューに使用します。EXRにはカメラからの奥行きをそのまま記録します。','Near and far affect PNG and preview only. EXR stores camera-space Z.')}</p>
+          <p className="faint">{t('近点と遠点は、白黒のPNGとプレビューの明るさを決めます。EXRにはカメラからの奥行きをそのまま記録します。','The near and far limits control the grayscale PNG and preview. EXR stores the original depth from the camera.')}</p>
         </>}
       </details>
       {(JSON.stringify(maps)!==JSON.stringify(o.maps)||JSON.stringify(sh)!==JSON.stringify(o.shadowMattes)||JSON.stringify(mattes)!==JSON.stringify(o.mattes))&&

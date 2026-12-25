@@ -311,9 +311,9 @@ impl Document {
     pub(crate) fn pending_playback_hint(&self) -> String {
         let n = self.draft_count();
         if self.english_ui {
-            format!("Choose “Key all ({n})” or “Discard all” before playing.")
+            format!("Open “Pending {n}” and record or discard the changes before playback.")
         } else {
-            format!("未登録の変更が{n}件あります。「全{n}件を登録」か「すべて破棄」で再生できます。")
+            format!("「未登録 {n}」を開き、残す変更をキーに登録し、不要な変更を破棄してから再生してください。")
         }
     }
     fn can_step_draft(&self, redo: bool) -> bool {
@@ -783,7 +783,7 @@ impl Document {
         &mut self, frame: u32, version: &str, targets: Vec<Target>, record: bool,
     ) -> anyhow::Result<()> {
         let stale = if self.english_ui { "The edits have changed. Reopen the list." }
-            else { "未登録の内容が変わりました。一覧を開き直してください" };
+            else { "未登録の内容が変わりました。一覧を開き直してください。" };
         anyhow::ensure!(self.has_drafts() && self.frame == frame && self.version.to_string() == version, stale);
         let count = targets.len();
         let selected: BTreeSet<_> = targets.into_iter().collect();
@@ -863,8 +863,8 @@ impl Document {
             .collect::<Vec<_>>();
         anyhow::ensure!(
             self.has_drafts() && !pending.is_empty(),
-            "{}", if self.english_ui { "No pending bones on this model." }
-            else { "このモデルに未登録のボーンはありません" }
+            "{}", if self.english_ui { "This model has no pending bone edits." }
+            else { "このモデルに未登録のボーンはありません。" }
         );
         let count = pending.len();
         if record {

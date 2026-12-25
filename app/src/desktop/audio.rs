@@ -113,7 +113,8 @@ impl Editor{
         if let Err(e)=a.player.sync_native(d,playing,self.play.as_ref().and_then(|p|p.until),a.audition,a.mute){
             a.mute=true;
             let _=a.player.sync_native(d,None,None,false,true);
-            let _=self.window.emit("problem",format!("音声をミュートしました。{e:#}"));
+            let message=if d.english_ui{"Audio playback failed. The sound has been muted."}else{"音声を再生できなかったため、ミュートに切り替えました。"};
+            let _=self.window.emit("problem",format!("{message}\n{e:#}"));
         }
     }
     pub(super) fn control_audio(&mut self,control:Control)->Result<()>{
@@ -123,7 +124,7 @@ impl Editor{
                 self.residency.play=None;
                 self.sync_audio();
                 if let Some(path)=self.picker(self.d(),"audio")
-                    .add_filter("Audio",&["wav","mp3","flac","m4a","aac","wma","ogg","opus"])
+                    .add_filter(if self.prefs.english(){"Audio files"}else{"音声ファイル"},&["wav","mp3","flac","m4a","aac","wma","ogg","opus"])
                     .pick_file(){self.picked("audio",&path);self.prepare_audio(path,true)?;}
             }
             Control::Mute=>self.audio.mute=!self.audio.mute,

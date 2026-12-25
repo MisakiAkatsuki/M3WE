@@ -247,9 +247,9 @@ impl Editor {
                 }
                 self.recovery.warned = true;
                 self.messages.push(if self.prefs.english() {
-                    format!("Recovery history is unavailable. Save your project manually. {e}")
+                    format!("Save history is unavailable. Save your project manually.\n{e}")
                 } else {
-                    format!("保存履歴を利用できません。手動で作品を保存してください。{e}")
+                    format!("保存履歴を利用できません。作品を手動で保存してください。\n{e}")
                 });
             }
         }

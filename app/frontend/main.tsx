@@ -9,7 +9,7 @@ import {createPortal} from 'react-dom'
 import {toolDialog} from './Panel'
 import {usePlatformMenu} from './platformMenu'
 import {Guide} from './Guide'
-import {UpdatePanel,UpdateStatus,openUpdates} from './Updates'
+import {UpdatePanel,UpdateStatus,openUpdates,updatesSupported} from './Updates'
 import {chord,navigationEntries,keysFor} from './navigation'
 import {shortcutName,shortcutSearch} from './platform'
 import {AdjustPanel,adjustItems} from './Adjust'
@@ -279,7 +279,7 @@ function statusMenus(s:Workspace,change:(m:Mode)=>void,timelineLarge:boolean,mod
       {label:t('M3WEの使い方','M3WE help'),shortcut:'F1',run:()=>pane.set('help-guide')},
       shortcuts,
       '',
-      ...(!detached&&navigator.userAgent.includes('Windows')?[{label:t('更新を確認…','Check for updates…'),run:openUpdates}]:[]),
+      ...(!detached&&updatesSupported?[{label:t('更新を確認…','Check for updates…'),run:openUpdates}]:[]),
       {label:t('M3WEについて','About M3WE'),run:()=>pane.set('help-about')}
     ]]
   ]
@@ -528,7 +528,7 @@ function Editor({s}:{s:Workspace}){
     timeline:<Timeline key={s.tab} s={s} mode={mode} change={change}/>
   }
   if(detached==='view'&&s.compositeOpen)content.view=<div className="comp-detached">
-    <p>{t('コンポジットはメイン画面に表示しています','Compositing is open in the main window.')}</p>
+    <p>{t('コンポジットはメインウィンドウで編集できます。','Open the main window to edit the composite.')}</p>
     <Btn icon="arrowBack" tip={t('編集画面に戻る','Return to editing')} onClick={()=>toggleComposite(s,false)}>
       {t('編集画面に戻る','Return to editing')}
     </Btn>
@@ -569,7 +569,7 @@ function Editor({s}:{s:Workspace}){
     </MediaProvider>
     <footer>
       <Staged s={s}/>
-      {navigator.userAgent.includes('Windows')&&<UpdateStatus/>}
+      {updatesSupported&&<UpdateStatus/>}
       {s.bake&&<BakeStatus task={s.bake}/>}
       {!!s.busy.opens&&!s.modelAdd&&<Btn tip={t('読み込みを中止','Stop opening files')} onClick={()=>send('cancelOpen')}>{t('読み込み中　中止','Opening · Stop')}</Btn>}
       {!!(s.busy.writes.length||s.busy.capturing)&&<strong>{t('保存中…','Saving…')}</strong>}

@@ -8,8 +8,8 @@ import type {MenuItem} from './widgets'
 const limit=1_000_000
 const minimum=(s:Workspace)=>Math.max(1,s.lastKey)
 const boundsHint=(s:Workspace)=>s.lastKey>0
-  ?t('最後のキーより前には設定できません。','Cannot end before the last key. ')+t('最短 ','Minimum ')+s.lastKey+' F'
-  :t('最終フレームには 1 以上を指定してください','The last frame must be at least 1 F.')
+  ?t('最終フレームは最後のキーより前には設定できません。','The scene cannot end before the last key.')+t('最短 ','Minimum ')+s.lastKey+' F'
+  :t('最終フレームには1以上の値を指定してください。','Set the last frame to 1 or higher.')
 
 function resize(s:Workspace,end:number){
   if(end<minimum(s)){alertMsg.set(boundsHint(s));return}
@@ -27,7 +27,7 @@ export function SceneEnd({s}:{s:Workspace}){
   const drag=useRef<{id:number,x:number,base:number,moved:boolean}|null>(null)
   const min=minimum(s)
   const label=t('最終フレーム','Last frame')
-  const help=t('クリックで入力、左右ドラッグで変更。Shiftで微調整','Click to type, drag to adjust. Hold Shift for precision.')
+  const help=t('クリックして数値を入力するか、左右にドラッグして変更します。Shiftを押しながらドラッグすると微調整できます。','Click to type a value or drag horizontally to change it. Hold Shift while dragging for finer control.')
   const cancel=()=>{drag.current=null;show(null)}
   useEffect(()=>{
     if(draft===null)return
