@@ -51,19 +51,28 @@ function RecordingTargets({s,anchor,actions,close}:{
     const el=dialog.current!
     const place=()=>{
       const box=anchor.getBoundingClientRect()
-      const above=box.top-10,below=innerHeight-box.bottom-10
+      const above=Math.min(innerHeight,box.top)-10,below=innerHeight-Math.max(0,box.bottom)-10
       const up=above>below
       el.style.maxHeight=Math.max(0,up?above:below)+'px'
       el.style.left=Math.max(4,Math.min(box.left,innerWidth-el.offsetWidth-4))+'px'
-      el.style.top=up?'auto':box.bottom+4+'px'
-      el.style.bottom=up?innerHeight-box.top+4+'px':'auto'
+      el.style.top=up?'auto':Math.max(4,box.bottom+4)+'px'
+      el.style.bottom=up?Math.max(4,innerHeight-box.top+4)+'px':'auto'
     }
     el.showModal()
     place()
     const initial=input.current??el.querySelector<HTMLInputElement>('.record-choices input')
     initial?.focus({preventScroll:true})
-    addEventListener('resize',place)
-    return ()=>{removeEventListener('resize',place);el.close()}
+    // Dock layout and command-strip scroll buttons settle after a window resize.
+    // Reposition on layout changes, never on every playback tick.
+    let frame=0
+    const observer=new ResizeObserver(()=>{
+      cancelAnimationFrame(frame)
+      frame=requestAnimationFrame(place)
+    })
+    for(const node of [document.documentElement,anchor.closest('.tl-main'),anchor.closest('.command-window')]){
+      if(node)observer.observe(node)
+    }
+    return ()=>{observer.disconnect();cancelAnimationFrame(frame);el.close()}
   },[anchor])
   const title=t('同時にキーを登録','Set keys on multiple tracks')
   return createPortal(<dialog ref={dialog} className="record-picker" role="dialog" aria-label={title}
