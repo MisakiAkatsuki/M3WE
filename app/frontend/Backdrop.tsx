@@ -156,7 +156,7 @@ export function Backdrop({s}:{s:Workspace}){
       </>}
     </section>
   }
-  const options=[t('なし','None'),t('カメラ','Camera'),t('カメラの複製','Duplicate view'),t('背景動画','Movie')]
+  const options=[t('なし','None'),t('カメラ（全画面）','Camera (full frame)'),t('カメラ（4:3）','Camera (4:3)'),t('背景動画','Movie')]
   return <PreviewDialog tool="background" s={s} title={t('出力の背景','Output background')} disabled={b.loading} video={b.primary?.movie}>
     {b.loading&&<p role="status">{t('読み込み中…','Loading…')}</p>}
     <div className="strip">
