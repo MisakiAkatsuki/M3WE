@@ -52,11 +52,15 @@ pub(crate) fn data(d:&Document)->Value {
         json!({"slot":slot,"active":r.layer!=Some(false),"start":r.start,"end":r.end,"text":r.text,
             "gain":r.gain,"mapping":r.mapping,"blends":r.blends,"notes":notes,"parts":parts,"envelope":envelope})
     }).collect::<Vec<_>>();
-    let scores=d.lyrics.score.iter().map(|s|json!({"name":s.name,"count":s.notes.len(),
-        "origin":s.notes.first().map(|n|n.start),"end":s.notes.last().map(|n|n.end)})).collect::<Vec<_>>();
+    let scores=d.lyrics.score.iter().filter_map(|s|{
+        let (origin,end)=ScoreOrigin::Song.note_range(s,0)?;
+        Some(json!({"name":s.name,"count":s.notes.len(),"origin":origin,"end":end}))
+    }).collect::<Vec<_>>();
     let names=d.new_lyric_mapping().unwrap_or_default();
     json!({"tracks":tracks,"defaults":names,"blends":d.mouth_blends(None,&names),
-        "scores":scores,"stars":profile.map(|p|&p.favorites)})
+        "scores":scores,"scoreVersion":d.lyrics.score_version,
+        "scoreFile":d.lyrics.score_path.as_ref().and_then(|p|p.file_name()).map(|n|n.to_string_lossy()),
+        "stars":profile.map(|p|&p.favorites)})
 }
 
 pub(crate) fn edit(d:&mut Document,slot:Option<usize>,op:Control,defaults:[u8;2])->Result<()> {
@@ -79,7 +83,7 @@ pub(crate) fn edit(d:&mut Document,slot:Option<usize>,op:Control,defaults:[u8;2]
         }
         Score{part,start,song}=>{
             ensure!(slot.is_none()&&(-1_000_000..=1_000_000).contains(&start),"譜面の配置位置を確認してください");
-            let mut notes=place_score(d.lyrics.score.get(part).context("VSQのパートを選んでください")?,
+            let mut notes=place_score(d.lyrics.score.get(part).context("歌唱トラックを選んでください")?,
                 start,if song{ScoreOrigin::Song}else{ScoreOrigin::FirstNote})?;
             for n in &mut notes{n.ease=defaults;}
             let mapping=d.score_mapping(&notes)?;

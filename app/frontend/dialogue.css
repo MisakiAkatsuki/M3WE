@@ -17,6 +17,10 @@
 .phrase-timing strong{color:var(--text)}
 .phrase-seconds{font-size:var(--small);font-variant-numeric:tabular-nums;white-space:nowrap}
 .speech-score{border-top:1px solid var(--line)}
+.speech-score .score-file{overflow:hidden;white-space:nowrap;text-overflow:ellipsis;font-weight:600}
+.speech-score select{min-width:0}
+.speech-score .number{width:64px}
+.speech-score .faint,.speech-score .caution{font-size:var(--small);font-variant-numeric:tabular-nums}
 .speech-score .strip{padding:2px 0}
 .speech-score button{width:100%;margin-top:6px}
 .mouth>.switch{flex:none;margin:8px 9px 0}
