@@ -301,7 +301,7 @@ impl Editor {
         let live=quality::Live::from_prefs(&prefs);
         Self{window,prefs,tx,dialog:None,plate:Default::default(),work_preview:Default::default(),sequence_player:Default::default(),recompose:false,bench:None,target_image:None,audio:Default::default(),saving:Default::default(),loading:Default::default(),models:Default::default(),ticket:0,shutdown:false,
              rate:Default::default(),monitor:None,
-             handles:Default::default(),
+             handles:handles::Handles::initial(),
              recovery:Default::default(),
              access:Default::default(),
              decision:None,after_write:None,

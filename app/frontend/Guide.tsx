@@ -6,7 +6,7 @@ import {SearchBox,Switch} from './widgets'
 import type {Entry} from './widgets'
 import {pane,send,t} from './store'
 import type {Workspace} from './store'
-import {shortcutName,shortcutSearch} from './platform'
+import {platformLabel,shortcutName,shortcutSearch} from './platform'
 import './guide.css'
 
 
@@ -91,6 +91,9 @@ function Basics(){
       [t('再生の開始位置と停止後の動作','Playback start and stop'),t('「再生」→「現在位置を再生の起点にする」をオンにすると、範囲内では現在位置から再生できます。範囲外と末尾では先頭から再生します。「停止した位置を保持」をオフにすると、停止時に再生前の位置に戻ります。','Enable Playback → Start at playhead to start inside the range. At the end or outside the range, playback starts at the beginning of the range. Turn off Stay at stop position to restore the previous playhead position when you stop.')],
       [t('シーンの長さを変える','Change scene length'),t('「最終フレーム」をドラッグするか、クリックして数値を入力します。Shift＋N で現在のフレームを末尾にできます。','Drag Last frame or click it to type a value. Press Shift+N to end the scene at the playhead.')],
       [t('キーを登録・選択','Set and select keys'),t('目盛りをクリックし、ボーンを動かして Enter で登録します。複数のキーを選ぶには、空いている場所からドラッグして囲みます。','Click the ruler, pose a bone and press Enter to set a key. Drag from an empty area to select several keys.')],
+      [t('操作ビューでボーンを選ぶ','Pick bones in the work view'),platformLabel(t('「ボーン選択」で関節の印や線をクリックします。Shift＋クリックで選択を追加・解除でき、ドラッグで囲むとまとめて選べます。重なった場所は繰り返しクリックするか、Alt＋クリックで名前を選べます。','In Select bones mode, click a joint or link. Shift+click toggles a bone. Drag a box to select several. Click repeatedly to cycle through overlapping bones or Alt+click to pick by name.'))],
+      [t('ボーンの見分け方','Bone markers'),t('移動できるボーンは四角、IKで連動する関節は黄色の丸で表示されます。選択したボーンはオレンジになります。','Squares mark movable bones. Yellow circles mark joints in an IK chain. Selected bones are orange.')],
+      [t('ボーンの表示と操作','Show and pose bones'),t('「すべて」では補助ボーンや末端も選べます。「操作用ボーンのみ」に切り替えると、補助ボーンは選択からも外れます。選択後に「移動」「回転」で軸を表示できます。操作ビューの何もない場所をダブルクリックすると、選択を保ったままボーンと軸の表示が切り替わります。','All includes helper bones and end points. Controls only hides and deselects helpers. Choose Move or Rotate to show the axes. Double-click the background to switch between the skeleton and the axes without losing the selection.')],
       [t('ボーンを絞り込む','Filter bones'),t('シーンパネルで表示枠を選ぶと、キー一覧の行を絞り込めます。「枠内選択」で枠内のボーンをまとめて選べます。','Choose a display frame in the Scene panel to filter the key list. Use Select to pick all bones in that frame.')],
       [t('補間を調整','Adjust easing'),t('キーを選び、F3 でグラフを開きます。「補間」で曲線を調整し、もう一度 F3 を押すとキー一覧に戻ります。','Select keys and press F3 to open the graph. Edit the curve in the interpolation panel, then press F3 to return to Keys.')],
       [t('口パクを作る','Edit lip sync'),t('「表情編集」で空いている範囲をドラッグし、読みを入力します。音を選ぶと、口の開きや閉じ方を調整できます。','In Expressions, drag across an empty range and enter the phonetic reading. Select a sound to adjust how the mouth opens and closes.')],

@@ -61,6 +61,12 @@ export function Scene({s}:{s:Workspace}){
   useEffect(()=>{
     if(!intent||intent===lastIntent.current)return
     lastIntent.current=intent
+    if(intent.action==='pickedBone'){
+      toggle(true)
+      if(chosen<0){search('');set('all')}
+      else{point(null);requestAnimationFrame(()=>reveal(chosen))}
+      return
+    }
     if(intent.action!=='find'&&intent.action!=='morphs')return
     toggle(true)
     if(!s.dialogue){

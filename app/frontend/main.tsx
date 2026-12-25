@@ -491,6 +491,10 @@ function Editor({s}:{s:Workspace}){
         else if(clock.get().playing)void send('play')
         else if(s.compositeOpen)void toggleComposite(s,false)
         else if(!s.dialogue&&s.time.span)void send('choose',{target:s.events.active??s.target,frames:[]})
+        else if(!s.dialogue&&!s.camera&&s.handles.bones&&s.handles.picked.length>1){
+          e.preventDefault()
+          void send('handles',{command:{cmd:'select',mode:'clear'}})
+        }
         return
       }
       if((key==='Enter'||key==='Space')&&e.target instanceof HTMLElement&&

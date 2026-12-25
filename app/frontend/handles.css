@@ -5,9 +5,15 @@
 .rig-line.rig-1{stroke:#ffc060;stroke-width:1.6}
 .rig-line.rig-2{stroke:#93deffcc;stroke-dasharray:4 2}
 .point-hint{padding:2px 7px;pointer-events:none;max-width:156px;overflow-wrap:anywhere}
-.joint-choice{display:grid;grid-auto-rows:max-content;grid-template-columns:minmax(0,1fr);max-height:120px;max-width:160px;padding:4px;overflow:auto;z-index:4}
-.joint-choice>button{justify-content:start}
+.point-hint strong{font-weight:600}
+.point-hint>div{font-size:var(--small);color:var(--soft);white-space:nowrap}
 .stage .edit-bar{top:12px;left:50%;transform:translateX(-50%);width:max-content;max-width:calc(100% - 116px);padding:3px;white-space:nowrap}
+.stage .pose-primary{left:56px;transform:none;max-width:max(88px,calc(50% - 100px))}
+.stage .pose-secondary{left:auto;right:12px;transform:none;max-width:max(88px,calc(50% - 56px))}
+@container dock (width<460px){
+  .stage .pose-primary{left:48px;max-width:max(82px,calc(50% - 72px))}
+  .stage .pose-secondary{right:6px;max-width:max(82px,calc(50% - 30px))}
+}
 .edit-bar :is(.command-strip,.command-area,.edit-commands){background:transparent}
 .edit-bar .edit-commands{padding:0;gap:2px}
 .edit-commands>span{font-size:var(--small);color:var(--soft);padding:0 4px}

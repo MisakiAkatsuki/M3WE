@@ -655,6 +655,16 @@ impl Default for Material {
     }
 }
 
+/// Model-defined end of the on-screen bone. This is independent of the
+/// transform parent (e.g. two arm bones can share one parent).
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub enum BoneTail {
+    #[default]
+    None,
+    Joint(usize),
+    Offset(Vec3),
+}
+
 #[derive(Clone, Debug, Default)]
 pub struct Bone {
     pub name: String,
@@ -671,6 +681,9 @@ pub struct Bone {
     pub layer: i32,
     pub after_physics: bool,
     pub movable: bool,
+    pub display_tail: BoneTail,
+    pub auxiliary: bool,
+    pub ik_link: bool,
     pub ik: Option<usize>,
     pub pmm_parent: bool,
 }
@@ -978,6 +991,9 @@ fn validate(model: &mut Model) -> Result<()> {
             "IK 設定が不正です"
         );
         model.bones[chain.target].ik = Some(i);
+        for &link in &chain.links {
+            model.bones[link].ik_link = true;
+        }
         if !model.pmx {
             model.bones[chain.target].pmm_parent = true;
         }
@@ -1179,6 +1195,14 @@ impl Binary<'_> {
                 inherit_rotation: matches!(kind, 5 | 9),
                 ratio: if kind == 5 { 1. } else { ref_id as f32 / 100. },
                 movable: matches!(kind, 1 | 2),
+                // PMD uses 0 for no tail. The twist follower (9) stores
+                // its rotation source here, not a drawing destination.
+                display_tail: if kind != 9 && tail != 0 && tail != u16::MAX as usize {
+                    BoneTail::Joint(tail)
+                } else {
+                    BoneTail::None
+                },
+                auxiliary: matches!(kind, 3 | 6 | 7 | 9),
                 pmm_parent: matches!(kind, 1 | 2),
                 ..Default::default()
             });
@@ -1589,7 +1613,14 @@ impl Binary<'_> {
             let parent = self.index(bi)?;
             let layer = self.u32()? as i32;
             let flags = self.u16()?;
-            self.take(if flags & 1 != 0 { bi as usize } else { 12 })?;
+            let display_tail = if flags & 1 != 0 {
+                match self.index(bi)? {
+                    i if i >= 0 => BoneTail::Joint(i as usize),
+                    _ => BoneTail::None,
+                }
+            } else {
+                BoneTail::Offset(self.v3()?)
+            };
             let (grant, ratio) = if flags & 0x300 != 0 {
                 let i = self.index(bi)?;
                 ((i >= 0).then_some(i as usize), self.f32()?)
@@ -1644,6 +1675,10 @@ impl Binary<'_> {
                 layer,
                 ik: None,
                 movable: flags & 4 != 0,
+                display_tail,
+                // PMX distinguishes visibility and user manipulation.
+                auxiliary: flags & 0x18 != 0x18,
+                ik_link: false,
                 pmm_parent: flags & 0x1c == 0x1c || flags & 0x20 != 0,
                 after_physics: flags & 0x1000 != 0,
                 local_grant: flags & 0x80 != 0,

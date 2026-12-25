@@ -2,6 +2,7 @@
 //! Work in the same display coordinates as the projected skeleton handles.
 use super::*;
 use crate::edit::Document;
+use glam::Vec3;
 
 pub(crate) fn visible(d: &Document, i: usize) -> bool {
     if d.hidden_in_work_view(i) {
@@ -21,6 +22,17 @@ pub(crate) fn visible(d: &Document, i: usize) -> bool {
         .is_none_or(|k| k.visible)
 }
 
+/// PMX offsets are relative to the posed bone, not the model origin.
+/// A missing destination still leaves a selectable joint.
+pub(crate) fn display_tip(pose: &crate::scene::Pose, i: usize, tail: crate::model::BoneTail) -> Option<Vec3> {
+    use crate::model::BoneTail;
+    match tail {
+        BoneTail::Joint(j) if j != i => pose.joints.get(j).copied(),
+        BoneTail::Offset(v) if v != Vec3::ZERO => Some(*pose.joints.get(i)? + *pose.orientations.get(i)? * v),
+        _ => None,
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Hierarchy {
     Parent,
@@ -30,6 +42,34 @@ pub enum Hierarchy {
     Branch,
     Opposite,
     Both,
+}
+
+/// Never leave invisible helpers in a multi-bone transform when narrowing
+/// the filter. For a lone end point use the closest controllable ancestor.
+pub(crate) fn restrict_to_controls(d: &mut Document) -> anyhow::Result<()> {
+    let Target::Bone(actor, active) = &d.target else { return Ok(()) };
+    let Some(a) = d.scene.actors.get(*actor) else { return Ok(()) };
+    let bones = &a.model.bones;
+    let mut keep = d.picked_bones();
+    let before = keep.len();
+    for bone in bones.iter().filter(|b| b.auxiliary) {
+        keep.remove(&bone.name);
+    }
+    if keep.len() == before { return Ok(()) }
+    if keep.is_empty() {
+        let mut current = bones.iter().find(|b| b.name == *active);
+        while let Some(bone) = current.filter(|b| b.auxiliary) {
+            current = bone.parent.and_then(|p| bones.get(p));
+        }
+        let Some(control) = current.or_else(|| a.model.root_bone().filter(|b| !b.auxiliary))
+            .or_else(|| bones.iter().find(|b| !b.auxiliary)) else {
+                anyhow::bail!(if d.english_ui { "This model has no control bones." }
+                    else { "このモデルには操作用ボーンがありません" });
+            };
+        keep.insert(control.name.clone());
+    }
+    d.apply_rows(keep);
+    Ok(())
 }
 
 fn bone_selection(d: &Document) -> Vec<usize> {
@@ -257,6 +297,24 @@ mod child_bone_tests {
         track::Target,
     };
 
+    #[test]
+    fn bone_display_uses_posed_destination_or_rotated_offset() {
+        use super::display_tip;
+        use crate::model::BoneTail::{Joint, Offset};
+        use glam::{Quat, Vec3};
+        let pose = scene::Pose {
+            joints: vec![Vec3::X, Vec3::Z],
+            orientations: vec![Quat::from_rotation_z(std::f32::consts::FRAC_PI_2)],
+            ..Default::default()
+        };
+        assert_eq!(display_tip(&pose, 0, Joint(1)), Some(Vec3::Z));
+        let tip = display_tip(&pose, 0, Offset(Vec3::X)).unwrap();
+        assert!(tip.abs_diff_eq(Vec3::X + Vec3::Y, 1e-5));
+        for tail in [Joint(0), Joint(99), Offset(Vec3::ZERO), crate::model::BoneTail::None] {
+            assert_eq!(display_tip(&pose, 0, tail), None);
+        }
+    }
+
     fn document(bones: Vec<Bone>) -> Document {
         let mut source = scene::blank();
         source.actors.push(Actor {
@@ -270,6 +328,22 @@ mod child_bone_tests {
         let mut d = Document::new(source, None);
         d.choose(Target::Bone(0, "左腕".into()));
         d
+    }
+
+    #[test]
+    fn control_filter_excludes_helpers_and_follows_end_points_to_their_parent() -> anyhow::Result<()> {
+        let mut d = document(vec![
+            Bone { name: "左腕".into(), ..Default::default() },
+            Bone { name: "右腕".into(), ..Default::default() },
+            Bone { name: "左腕先".into(), parent: Some(0), auxiliary: true, ..Default::default() },
+        ]);
+        d.apply_rows(["左腕", "右腕", "左腕先"].map(String::from).into());
+        super::restrict_to_controls(&mut d)?;
+        assert_eq!(d.picked_bones(), ["左腕".to_owned(), "右腕".to_owned()].into());
+        d.choose_scene_row(Target::Bone(0, "左腕先".into()));
+        super::restrict_to_controls(&mut d)?;
+        assert_eq!(d.picked_bones(), ["左腕".to_owned()].into());
+        Ok(())
     }
 
     #[test]

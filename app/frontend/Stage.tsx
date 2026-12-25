@@ -79,6 +79,7 @@ export function Stage({s,composite,showScope}:{s:Workspace,showScope?:boolean,co
   const [surface,{w,h}]=useBounds<HTMLDivElement>()
   const light=isLight.use()
   const [tool,toolSet]=useState<'pointer'|'orbit'|'pan'|'zoom'>('pointer')
+  useEffect(()=>{if(s.handles.bones)toolSet('pointer')},[s.handles.bones])
   const [guide,setGuide]=useState(0)
   const ratio=s.size[0]/Math.max(1,s.size[1])
   const gh=Math.min(h,w/ratio)*s.drawing.gate
@@ -225,7 +226,7 @@ s.dialogue?<><Icon name="morph"/><strong className="text">{s.actors[s.actor]?.na
       {s.project.active!==0&&!s.dialogue&&s.library?.preview==null&&<div className="view-tools floating">{objects.map(([k,label])=><Btn key={k} icon={k} tip={k==='pointer'?label:label+'\n'+motionHint} active={k===tool} onClick={()=>toolSet(k)}/>)}
         <Btn icon="focus" tip={t('モデル全体を表示','Frame model')} onClick={()=>send('fit')}/>
       </div>}
-      <ToolsBar s={s} pointer={()=>toolSet("pointer")}/>
+      <ToolsBar s={s} width={w} interactive={tool==='pointer'} pointer={()=>toolSet("pointer")}/>
       <div className="stage-info">
         <div className="stage-label">{s.project.active===0?t('シーケンス','Sequence'):s.library?.preview!=null?t('プリセット','Preset'):s.dialogue&&s.faceLens!==2?t('表情確認','Expression preview'):s.camera||s.dialogue?<LensName s={s}/>:s.lens} <span>{s.size[0]} × {s.size[1]}</span>
           {s.displayStats&&!s.startScreen&&<Overlay s={s}/>}</div>
