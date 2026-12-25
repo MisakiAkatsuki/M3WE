@@ -101,7 +101,7 @@ export function ClipToolbar({s,change}:{s:Workspace,change:(m:Mode)=>void}){
       onKeyDown={e=>{if(composing(e))return;if(e.key==='Enter')e.currentTarget.blur();if(e.key==='Escape'){e.currentTarget.value=c.name;e.currentTarget.blur()}}}
       onBlur={e=>{if(e.target.value!==c.name)void commandClip('rename',c,{name:e.target.value})}}/>
     {c.layer&&c.end>c.start&&<Btn active={blendID===c.id}
-      tip={t('隣接するクリップの動きをつなぎます。隣のクリップがない部分は元の動きと混ぜます。','Blend adjacent clips or fade into the original motion where there is no neighbor.')}
+      tip={t('隣り合うクリップの動きを滑らかにつなぎます。隣にクリップがない場合は、元のモーションとつなぎます。','Motion blends between adjacent clips. Where there is no adjacent clip, it blends with the underlying motion.')}
       onClick={()=>openBlend(blendID===c.id?'':c.id)}>{t('ブレンド','Blend')}{c.blend.head+c.blend.tail>0?' '+c.blend.head+' / '+c.blend.tail+' F':''}</Btn>}
     {c.layer&&c.end>c.start&&blendID===c.id?<MotionBlend c={c} clips={s.clips.entries}/>:<>
       <span>{t('開始','Start')}</span><NumberBox label={t('開始位置を移動','Move clip')} v={c.start} min={0} max={1e6-c.end+c.start} onSet={n=>set(n,n+c.end-c.start)}/>

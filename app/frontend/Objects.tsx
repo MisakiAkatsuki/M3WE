@@ -137,7 +137,7 @@ function Visibility({s,o,accessory}:{s:Workspace,o:Info,accessory:boolean}){
         <label title={t('この位置から先の表示をキーに登録','Key visibility at this frame')}><input type="checkbox" disabled={!acting} checked={o.visible}
           onChange={()=>item(s,'visible')}/>{t('ここから表示','Visible from here')}</label>
         {accessory&&<label><input type="checkbox" checked={o.cast} disabled={!acting} onChange={()=>item(s,'cast')}/>{t('影を落とす','Cast shadows')}</label>}
-        <label title={t('すべての表示キーに優先します','Overrides all visibility keys')}><input type="checkbox" checked={!o.all}
+        <label title={t('この設定は、すべての表示キーより優先されます。','This setting overrides all visibility keys.')}><input type="checkbox" checked={!o.all}
           onChange={()=>item(s,'hiddenAll')}/>{t('常に隠す','Always hide')}</label>
       </div>
       {!!o.ik.length&&<details className="ik-list">
@@ -170,7 +170,7 @@ export function ObjectPanel({s,o}:{s:Workspace,o:Info}){
       <details open>
         <summary>{t('操作ビューのみ','Work view only')}</summary>
         <div className="asset-grid">
-          <label title={t('選ぶたびに、そのモデルだけを操作ビューに表示します。出力は変わりません。','Show only the selected model in the work view. Output stays unchanged.')}>
+          <label title={t('操作ビューには選択中のモデルだけが表示されます。書き出す映像には影響しません。','Only the selected model appears in the work view. Exports are unchanged.')}>
             <input type="checkbox" checked={o.soloSelection} onChange={()=>item(s,'soloSelection')}/>{t('選択に合わせて単独表示','Solo follows selection')}</label>
           <div className="asset-line">
             <Btn tip={t('このモデルだけを一時的に表示','Temporarily hide others')} onClick={()=>item(s,'hide',{solo:true,index:s.actor})}>{t('単独表示','Solo')}</Btn>
@@ -193,7 +193,7 @@ export function ObjectPanel({s,o}:{s:Workspace,o:Info}){
           </div>
           {detach==null?<button onClick={()=>ask(o.version)}>{t('作品から外す…','Remove from scene…')}</button>:<>
             <strong>{a.name}</strong>
-            <div>{t('このモデルと関連するキーを作品から外し、編集履歴を消去します。元のモデルファイルは残ります。','Removes this object and its keys and clears the undo history. The source file stays intact.')}</div>
+            <div>{t('このモデルと関連するキーを作品から削除します。これまでの編集を取り消せなくなります。元のモデルファイルは残ります。','This removes the model and its keys from the project and clears the undo history. The model file stays on disk.')}</div>
             <div className="asset-line">
               <button onClick={()=>ask(null)}>{t('キャンセル','Cancel')}</button>
               <button className="danger" onClick={async()=>{if(await item(s,'detach',{version:detach}))ask(null)}}>{t('作品から外す','Remove')}</button>

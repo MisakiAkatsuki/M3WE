@@ -55,11 +55,11 @@ impl Editor{
     pub(super) fn prepare_save(&mut self,goal:Goal)->Result<()>{
         let en=self.prefs.english();
         ensure!(self.decision.is_none()&&self.after_write.is_none(),
-            if en{"Finish the pending save first."}else{"現在の保存操作を完了してください"});
+            if en{"Finish saving the current project first."}else{"先に作品の保存を完了してください。"});
         if goal==Goal::Quit{
             if self.bench.is_some(){return self.finish_quit()}
-            ensure!(!self.pmd.dirty(),if en{"Finish the PMD copy before closing."}else{"PMDの複製を保存するか、編集画面で変更を破棄してください"});
-            ensure!(!self.pending_writes(),if en{"A file is still being written."}else{"保存または書き出しの完了後に閉じてください"});
+            ensure!(!self.pmd.dirty(),if en{"Save a copy of the PMD file or discard your changes in the PMD editor before quitting."}else{"終了する前に、PMD の複製を保存するか、PMD の編集画面で変更を破棄してください。"});
+            ensure!(!self.pending_writes(),if en{"Wait for the save or export to finish before quitting."}else{"保存または書き出しが終わるまで、M3WE を終了できません。"});
         }
         let mut changes=BTreeMap::new();
         for (idx,d) in self.tabs.iter().enumerate(){
@@ -71,7 +71,7 @@ impl Editor{
                 _=>{}
             }
             ensure!(!self.saving.contains_key(&d.mcp_id),
-                if en{"Wait for the current save to finish."}else{"この作品の保存が終わるまでお待ちください"});
+                if en{"Wait for the current save to finish."}else{"この作品の保存が終わるまでお待ちください。"});
             if !matches!(goal,Goal::Close(_))||dirty{changes.insert(d.mcp_id,Stamp::read(d));}
         }
         let ids=self.tabs.iter().map(|d|d.mcp_id).collect();
@@ -128,8 +128,8 @@ impl Editor{
         // No change made during a write is dismissed implicitly.
         let clean=|d:&Document|state.ignored.get(&d.mcp_id).map_or_else(
             ||!d.dirty()&&d.draft_count()==0,|stamp|stamp==&Stamp::read(d));
-        let changed=if self.prefs.english(){"New edits were made while saving. The project remains open."}
-            else{"保存中に作品が変わったため、閉じずに編集を続けられる状態にしました。"};
+        let changed=if self.prefs.english(){"The project changed while it was being saved. It is still open so you can save the latest changes."}
+            else{"保存中に新しい変更があったため、作品を開いたままにしています。変更を残すには、もう一度保存してください。"};
         match state.goal{
             Goal::Quit=>{
                 ensure!(state.ids.iter().copied().eq(self.tabs.iter().map(|d|d.mcp_id))&&self.tabs.iter().all(clean)

@@ -20,7 +20,7 @@ impl Editor {
     pub(super) fn start_preview(&mut self,span:Option<(u32,u32)>)->Result<()>{
         if span.is_none(){self.review_source=None}
         let d=self.d();
-        ensure!(!d.has_drafts(),"未登録の編集があります。キーを登録するか、変更を取り消してください");
+        ensure!(!d.has_drafts(),"{}",d.pending_playback_hint());
         if let Some((a,b))=span{ensure!(a<=b&&b<=d.scene.end,"再生範囲が作品の長さを超えています");}
         if self.owner!=Some(d.mcp_id)||self.shot.is_none(){
             ensure!(self.residency.failure.is_none(),"プレビューを再開してください");

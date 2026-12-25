@@ -35,7 +35,7 @@ export function Playback({s,jump}:{s:Workspace,jump?:(forward:boolean)=>void}){
   const rate=(hz:number,speed:number)=>send('rate',{hz,speed})
   const step=(n:number)=>send('seek',{frame:clamp(Math.floor(tick.at)+n,0,s.end)})
   return <div className="transport strip">
-    <div className="frame-readouts"><Time/>{divider}{s.project.active===0?<span className="sequence-end" title={t('シーンの並びと長さから自動で決まります','Determined by the scene cuts')}><span>{t('最終フレーム','Last frame')}　</span>{s.end} F</span>:<SceneEnd key={s.tab} s={s}/>}</div>
+    <div className="frame-readouts"><Time/>{divider}{s.project.active===0?<span className="sequence-end" title={t('シーケンスの長さは、並べたシーンの順序と各区間の長さから自動で決まります。','The order and duration of the cuts determine the sequence length.')}><span>{t('最終フレーム','Last frame')}　</span>{s.end} F</span>:<SceneEnd key={s.tab} s={s}/>}</div>
     <div className="buttons">
       <Btn tip={t('再生範囲の先頭  Home','Range start  Home')} icon="first" solid onClick={()=>send('seek',{frame:s.range[0]})}/>
       <Btn tip={s.project.active===0&&!jump?t('前の区間  J','Previous cut  J'):t('前のキー  J','Previous key  J')} icon="prev" onClick={()=>jump?jump(false):send('jump',{forward:false})}/>
@@ -137,7 +137,7 @@ export function Stage({s,composite,showScope}:{s:Workspace,showScope?:boolean,co
   useLayoutEffect(()=>{
     if(pad.current&&navigateView)return navigation(pad.current,s.prefs.scrollMode,(op,args)=>send(op,args,s.tab))
   },[navigateView,s.prefs.scrollMode,s.tab])
-  const motionHint=t('ピンチでズーム、2本指で移動、Option／Alt＋2本指で回転。Shift＋ホイールでも移動できます。','Pinch to zoom, scroll with two fingers to pan, Option/Alt + scroll to orbit. Shift + wheel also pans.')
+  const motionHint=t('ピンチで拡大・縮小し、2本指でドラッグすると移動します。Alt＋2本指ドラッグで回転し、Shift＋ホイールでも移動できます。','Pinch to zoom, drag with two fingers to pan, or use Alt+two-finger drag to orbit. Shift+wheel also pans.')
   const objects:[typeof tool,string][]=[['pointer',t('選択','Select')],['orbit',t('視点を回転  右ドラッグ','Orbit  Right drag')],['pan',t('平行移動  中ドラッグ','Pan  Middle drag')],['zoom',t('ズーム  Ctrl＋右ドラッグ','Zoom  Ctrl + right drag')]]
   const sizes=[t('三分割','Thirds'),t('中央','Center'),t('セーフエリア','Safe areas')]
   const styles=looks(),shades=shadowTypes(),dxrUnavailable=!s.quality.dxrAvailable
@@ -161,7 +161,7 @@ export function Stage({s,composite,showScope}:{s:Workspace,showScope?:boolean,co
 s.dialogue?<><Icon name="morph"/><strong className="text">{s.actors[s.actor]?.name}</strong>{divider}
         {[t('顔 10°','Face 10°'),t('全身','Full body'),t('出力カメラ','Output camera')].map((label,lens)=>
           <Btn tip={label} key={lens} active={s.faceLens===lens} onClick={()=>send('expression',{open:true,lens})}>{label}</Btn>)}
-        {s.faceLens<2&&<Btn icon="light" tip={t('表情確認用の正面ライトを切り替えます。出力には影響しません','Toggle front light for review only')} active={!s.prefs.sceneFaceLight} onClick={()=>send('faceLight')}>{t('正面ライト','Front light')}</Btn>}
+        {s.faceLens<2&&<Btn icon="light" tip={t('顔を正面から照らす確認用のライトを切り替えます。書き出す映像には影響しません。','Toggle a front light to check facial expressions. It does not affect exports.')} active={!s.prefs.sceneFaceLight} onClick={()=>send('faceLight')}>{t('正面ライト','Front light')}</Btn>}
       </>:<>
       <CameraViews s={s}/>
       {divider}
@@ -186,7 +186,7 @@ s.dialogue?<><Icon name="morph"/><strong className="text">{s.actors[s.actor]?.na
         {label:t('高解像度のセルフ影（4096 px）','High-resolution self shadows (4096 px)'),checked:s.drawing.high,disabled:s.shadows==='dxr',run:()=>send('highShadow')},
         {label:t('地面に落ちる影…','Ground shadow settings…'),run:()=>pane.set('ground')}
       ]}><Icon name="image"/><span className="look-title">{t('見た目','Look')}</span><span>{look}</span></Menu>
-      {fallback&&<Btn tip={t('DXR が使えないため、通常の描画でプレビューしています。描画方式を変更','DXR is unavailable. Showing rasterized preview. Change renderer')} onClick={()=>pane.set('quality-gpu')}>{t('DXR 未使用','DXR inactive')}</Btn>}
+      {fallback&&<Btn tip={t('DXRを使用できないため、通常の描画でプレビューしています。クリックすると描画方式を変更できます。','DXR is unavailable. The preview uses standard rendering. Click to change the renderer.')} onClick={()=>pane.set('quality-gpu')}>{t('DXR 未使用','DXR inactive')}</Btn>}
       <Menu className="viewer-guides" tip={t('ガイド','Guides')} icon="grid" items={[
         {label:t('操作ビューの床グリッド','Work view grid'),checked:s.grid,run:()=>send('grid')},'',
         ...sizes.map((label,n)=>({label,checked:!!(guide&(1<<n)),run:()=>setGuide(guide^(1<<n))})), '',

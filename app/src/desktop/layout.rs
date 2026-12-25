@@ -190,7 +190,8 @@ impl Editor {
         for p in self.prefs.layout.detached.clone(){
             if let Err(e)=self.open_panel(p,&self.prefs.layout){
                 self.prefs.layout.detached.remove(&p);
-                self.messages.push(format!("パネルをメインウィンドウに戻しました。{e}"));
+                let msg=if self.prefs.english(){"The panel could not open in a separate window. It is back in the main window."}else{"パネルを別のウィンドウで開けなかったため、メインウィンドウに戻しました。"};
+                self.messages.push(format!("{msg}\n{e}"));
             }
         }
     }
@@ -311,7 +312,10 @@ impl Editor {
             self.panel_names.remove(&p);
         }
         self.prefs.layout=next;
-        if !persisted && let Err(e)=self.prefs.save(){self.messages.push(format!("この配置を次回用に保存できません。{e}"));}
+        if !persisted && let Err(e)=self.prefs.save(){
+            let msg=if self.prefs.english(){"Could not save the panel layout for the next time you open M3WE."}else{"次回の起動時に使うパネルの配置を保存できませんでした。"};
+            self.messages.push(format!("{msg}\n{e}"));
+        }
         Ok(())
     }
 }

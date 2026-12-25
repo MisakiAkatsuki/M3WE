@@ -38,7 +38,7 @@ function Review({s,data}:{s:Workspace,data:VmdOptions}){
   }
   return <Dialog title={t('モーションの書き出し　VMD','Export motion · VMD')} width={478}>
     <strong className="text" title={data.name}>{data.name}</strong>
-    <p>{t('モデルに割り当てていないトラックも選んで書き出せます。作品のキーは変わりません。',
+    <p>{t('モデルに割り当てていないトラックも選んで書き出せます。作品のキーは変更されません。',
       'Choose which unmatched tracks to include. Keys in the project stay unchanged.')}</p>
     <div className="strip">
       <SearchBox label={t('トラックを検索','Find tracks')} placeholder={t('名前で検索','Filter by name')} value={query} change={filter}/>
@@ -56,9 +56,9 @@ function Review({s,data}:{s:Workspace,data:VmdOptions}){
     </div>
     <div className="strip"><span>{t('未割り当て','Unmatched')}　{checked.length} / {rows.length}</span>
       <span className="spring"/><span>{t('元のキー','Source keys')}　{total.toLocaleString()}</span></div>
-    {unavailable>0&&<p className="caution">{t('VMDに保存できない名前を除外しました。','Tracks with unsupported names are excluded.')} ({unavailable})</p>}
-    {data.layers&&<p>{t('クリップ、セリフ、補正は適用後の動きをキーに変換します。','Clips, dialogue and corrections will be baked into the exported motion.')}</p>}
-    {outdated&&<p className="caution">{t('編集中の作品やキーが変わりました。書き出しを開き直してください。','The active project or its keys changed. Reopen the export.')}</p>}
+    {unavailable>0&&<p className="caution">{t('VMD形式で保存できない名前のトラックは、書き出し対象から外しました。','Tracks whose names cannot be stored in VMD were excluded.')} ({unavailable})</p>}
+    {data.layers&&<p>{t('クリップ、セリフ、補正を反映した動きをキーに変換して書き出します。','The exported keys include motion from clips, dialogue and corrections.')}</p>}
+    {outdated&&<p className="caution">{t('対象の作品かキーが変わりました。VMDの書き出し画面を開き直してください。','The project or its keys changed. Reopen the VMD export dialog.')}</p>}
     <div className="strip"><span className="spring"/>
       <Btn tip={t('書き出さずに閉じる','Close without exporting')} onClick={()=>pane.set(null)}>{t('キャンセル','Cancel')}</Btn>
       <button className="prominent" disabled={saving||!!s.output.active||outdated||(!total&&!data.layers)} onClick={save}>{t('保存先を指定…','Save as…')}</button>

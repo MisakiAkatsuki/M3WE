@@ -53,7 +53,7 @@ function Selector({s,relation:r}:{s:Workspace,relation:Relation}){
     <select value={at?.[0]??''} aria-label={t('親ボーン','Parent bone')} onChange={e=>pick(+e.target.value)}>
       {list.map(([i,name])=><option key={i} value={i}>{name}</option>)}
       {!list.length&&<option value="">{t('該当するボーンなし','No matches')}</option>}
-    </select></>:<span className="faint">{t('親にできる別のモデルがありません','No other model is available')}</span>}
+    </select></>:<span className="faint">{t('親に指定できるモデルがほかにありません。','No other model can be used as a parent.')}</span>}
     <label><input type="checkbox" checked={keep} onChange={e=>toggle(e.target.checked)}/>{t('現在の位置と角度を保つ','Keep world transform')}</label>
     {camera&&<label><input type="checkbox" checked={orient} onChange={e=>turn(e.target.checked)}/>{t('ボーンの回転にも追従','Follow rotation')}</label>}
     <div className="asset-line">

@@ -116,7 +116,8 @@ impl Editor{
             let mut info=crate::pmm_out::omissions(d);
             if let Some(t)=crate::pmm_out::encoding_notice(d){info.push(t)}
             if !info.is_empty(){
-                let title=if en{"Some settings cannot be saved in PMM"}else{"PMMに保存できない項目があります"};
+                let title=if en{"Some settings cannot be saved in PMM"}else{"PMM にそのまま保存できない項目があります"};
+                info.push(if en{"\nContinue exporting to PMM?"}else{"\nこのまま PMM に書き出しますか？"}.into());
                 if rfd::MessageDialog::new().set_parent(&self.window).set_title(title).set_description(info.join("\n"))
                     .set_buttons(rfd::MessageButtons::OkCancel).show()!=rfd::MessageDialogResult::Ok{return Ok(())}
             }
@@ -138,9 +139,9 @@ impl Editor{
         };
         let Some(mut path)=dialog.save_file()else{return Ok(())};
         if path.extension().is_none(){path.set_extension(ext);}
-        ensure!(project::extension(&path)==ext,".{ext} を指定してください");
+        ensure!(project::extension(&path)==ext,"{}",if en{format!("Use the .{ext} extension for this file.")}else{format!("ファイル名の末尾に .{ext} を付けてください。")});
         let path=project::local(&path,true)?;
-        ensure!(!path.try_exists()?,"保存先は使用中です。新しい名前を指定してください");
+        ensure!(!path.try_exists()?,if en{"A file or folder with that name already exists. Choose a different name."}else{"同じ名前のファイルまたはフォルダーがあります。別の名前を指定してください。"});
         let camera=if matches!(action,Cmd::CameraVmd|Cmd::SaveSelection){CameraSnapshot::new(d,matches!(action,Cmd::SaveSelection))?}else{None};
         let data=if camera.is_some(){None}
             else if prepared.is_some(){prepared}
@@ -270,18 +271,18 @@ impl Editor{
     fn render_path(&self,dest:&Destination,folder:bool,ext:&str)->Result<PathBuf>{
         let en=self.prefs.english();
         let dir=self.render_dir().filter(|d|d.to_str()==Some(&dest.directory))
-            .context(if en{"Choose a destination folder."}else{"保存先のフォルダーを選択してください"})?;
+            .context(if en{"Choose a destination folder."}else{"保存先のフォルダーを選択してください。"})?;
         let name=&dest.name;
         let base=name.split('.').next().unwrap_or("").trim().to_ascii_uppercase();
         ensure!(!name.trim().is_empty()&&!name.ends_with([' ','.'])
             && !name.chars().any(|c|c.is_control()||r#"\/:*?"<>|"#.contains(c))
             && !matches!(base.as_str(),"CON"|"PRN"|"AUX"|"NUL"|"CONIN$"|"CONOUT$")
             && !(base.len()==4&&(base.starts_with("COM")||base.starts_with("LPT"))&&base.as_bytes()[3].is_ascii_digit()),
-            "{}",if en{"Choose a valid name without path separators."}else{"ファイルやフォルダーに使える名前を入力してください"});
+            "{}",if en{"Enter a valid file or folder name. Avoid reserved names, slashes and trailing spaces or periods."}else{"使用できるファイル名またはフォルダー名を入力してください。予約名やスラッシュ、末尾の空白やピリオドは使えません。"});
         let leaf=if folder||name.to_ascii_lowercase().ends_with(&format!(".{ext}")){name.clone()}else{format!("{name}.{ext}")};
         let path=dir.join(leaf);
-        ensure!(path.parent()==Some(dir),"保存先を確認してください");
-        ensure!(!path.try_exists()?,"{}",if en{"That name is in use. Choose another name."}else{"同じ名前が使われています。別の名前を入力してください"});
+        ensure!(path.parent()==Some(dir),if en{"Choose a file or folder inside the destination folder."}else{"選択した保存先の中にファイルまたはフォルダーを作成してください。"});
+        ensure!(!path.try_exists()?,"{}",if en{"A file or folder with that name already exists. Choose a different name."}else{"同じ名前のファイルまたはフォルダーがあります。別の名前を指定してください。"});
         crate::project::local(&path,true)
     }
     pub(super) fn render_target(&self,settings:&Settings)->Result<Value>{
@@ -289,7 +290,7 @@ impl Editor{
         let folder=j.uses_folder(&self.d().scene);
         let ext=if j.script_only(){"jsx"}else{j.format.ext()};
         let error=settings.destination.as_ref().and_then(|dest|self.render_path(dest,folder,ext).err());
-        Ok(json!({"folder":folder,"ext":ext,"error":error.map(|e|format!("{e:#}"))}))
+        Ok(json!({"folder":folder,"ext":ext,"error":error.map(|e|feedback::display(format!("{e:#}"),self.prefs.english()))}))
     }
 
     pub(super) fn output_snapshot(&self)->Value{
@@ -395,7 +396,7 @@ impl Editor{
                 if let Some(path)=done.path{
                     self.prefs.export_dir=path.parent().map(Path::to_owned);
                     if let Err(e)=self.prefs.save(){self.messages.push(format!("{e:#}"))}
-                    let text=if self.prefs.english(){"Export complete"}else{"書き出し完了"};
+                    let text=if self.prefs.english(){"Export finished."}else{"書き出しが完了しました。"};
                     if let Some(mode)=&task.mode{
                         self.last_render=Some(json!({"id":task.id,"owner":task.owner.to_string(),"path":path,
                             "name":task.name,"mode":mode,"total":task.total,"settings":task.settings}));
@@ -411,7 +412,7 @@ impl Editor{
                 }
             }
             Err(_) if task.snapshot && task.cancel.load(Ordering::Relaxed)=>{},
-            Err(_) if task.cancel.load(Ordering::Relaxed)=>self.messages.push(if self.prefs.english(){"Cancelled".into()}else{"中止しました".into()}),
+            Err(_) if task.cancel.load(Ordering::Relaxed)=>self.messages.push(if self.prefs.english(){"Export cancelled.".into()}else{"書き出しを中止しました。".into()}),
             Err(e)=>self.messages.push(format!("{e:#}")),
             _=>{}
         }

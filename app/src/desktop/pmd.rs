@@ -96,7 +96,7 @@ impl Editor{
             SelectToon{index}=>{
                 let root=d.path.parent().context("PMDフォルダーがありません")?;
                 let Some(file)=rfd::FileDialog::new().set_parent(&self.window).set_directory(root)
-                    .add_filter("Toon",&["bmp","png","jpg","tga","dds"]).pick_file() else{return Ok(())};
+                    .add_filter(if en{"Toon textures"}else{"トゥーン画像"},&["bmp","png","jpg","tga","dds"]).pick_file() else{return Ok(())};
                 let path=crate::project::local(&file,false)?;
                 let relative=path.strip_prefix(root).context("PMDと同じフォルダーか、その中にあるファイルを選んでください")?;
                 d.set_toon(index,relative.to_string_lossy().into_owned())?;
@@ -106,7 +106,7 @@ impl Editor{
                 let root=d.path.parent().context("PMDフォルダーがありません")?;
                 let stem=d.path.file_stem().unwrap_or_default().to_string_lossy();
                 let Some(path)=rfd::FileDialog::new().set_parent(&self.window)
-                    .set_title(if en{"Save a PMD copy in the model folder"}else{"モデルと同じフォルダーに別名で保存"})
+                    .set_title(if en{"Save a PMD copy in the model folder"}else{"モデルと同じフォルダーに PMD のコピーを保存"})
                     .set_directory(root).set_file_name(format!("{stem}_copy.pmd"))
                     .add_filter("PMD",&["pmd"]).save_file() else{return Ok(())};
                 let tag=p.revision;

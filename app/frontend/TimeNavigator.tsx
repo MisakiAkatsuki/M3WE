@@ -62,8 +62,8 @@ export function TimeOverview({start,end,last,minSpan,windowTo}:WindowProps){
   const movable=enabled&&span<last-1e-6
   const label=t('表示範囲','Visible range')
   const bounds=Math.round(start)+' – '+Math.round(Math.min(last,end))+' F'
-  const panTip=movable?t('ドラッグで左右に移動。ダブルクリックで全体表示','Drag to scroll. Double-click to show the full timeline.'):
-    enabled?t('全体を表示中。帯の端をドラッグすると拡大できます','Full timeline. Drag either end to zoom in.'):t('全体を表示中','Showing the entire timeline')
+  const panTip=movable?t('帯を左右にドラッグして表示範囲を移動できます。ダブルクリックすると全体表示に戻ります。','Drag the bar to scroll through the timeline. Double-click to show the full timeline.'):
+    enabled?t('現在はタイムライン全体を表示しています。帯の端を内側にドラッグすると拡大できます。','The entire timeline is visible. Drag either end of the bar inward to zoom in.'):t('全体を表示中','Showing the entire timeline')
   const leftTip=t('表示範囲の開始を調整','Adjust the start of the view')
   const rightTip=t('表示範囲の終了を調整','Adjust the end of the view')
   useLayoutEffect(()=>{

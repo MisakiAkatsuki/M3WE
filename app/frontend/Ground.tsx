@@ -35,7 +35,7 @@ export function GroundPanel({s}:{s:Workspace}){
     </div>
     {slider(t('明るさ','Brightness'),g.brightness,2,.01,brightness=>update({brightness}))}
     {slider(t('不透明度 %','Opacity %'),Math.round(g.opacity*100),100,1,value=>update({opacity:value/100}))}
-    {s.shadows==='off'?<p>{t('影の方式が「影なし」のため、現在は影が表示されません。','Shadow mode is off. No shadows are visible.')}</p>:
+    {s.shadows==='off'?<p>{t('地面に影を表示するには、影の方式を「影なし」以外に変更してください。','Choose a shadow mode other than Off to show shadows on the ground.')}</p>:
       floor&&<p>{t('「接地影」では地面の影を常に表示します。','Ground shadow mode always shows the floor shadow.')}</p>}
   </PreviewDialog>
 }

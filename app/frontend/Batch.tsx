@@ -60,7 +60,7 @@ export function Batch({s}:{s:Workspace}){
       <div className="pair">{field(3,6)}{field(4,6)}{field(5,-2147483648,2147483647)}
         <Btn tip={t('別のシードで配置を確認','Preview another seed')} onClick={()=>update(5,(fields[5]+1)|0)}>{t('別の配置','Reseed')}</Btn>
       </div>
-      <p>{t('2 Fで閉じ、3 Fで開きます。登録済みの動きと重なる箇所は飛ばします。','Close in 2 frames and open in 3. Existing eye keys are protected.')}</p>
+      <p>{t('まぶたを2フレームで閉じ、3フレームで開きます。登録済みのまばたきと重なる区間はスキップします。','The eyes close over two frames and open over three. Intervals with existing blink keys are skipped.')}</p>
     </section>:mode==='shift'?<section><div className="strip">{field(2,-1e6)}<span className="spring"/>
       {[-1,1].map(n=><button key={n} onClick={()=>update(2,fields[2]+n||n)}>{n>0?'+1':'−1'} F</button>)}
     </div></section>:null}

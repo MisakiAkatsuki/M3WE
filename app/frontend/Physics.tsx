@@ -74,14 +74,14 @@ function Force({s,kind}:{s:Workspace,kind:'gravity'|'wind'}){
   return <>
     <div className="force-scope">
       <strong>{!frames.length?t('シーン全体','Entire scene'):at+' F'}</strong>
-      <span>{!frames.length?t('時間で変えるには先にキーを登録','Set a key to animate'):
-        keyed?t('このキーを編集','Edit this key'):t('変更するとキーを追加','Changes add a key')}</span>
+      <span>{!frames.length?t('時間に合わせて変化させるには、最初にキーを登録してください。','Set a key to start animating this setting.'):
+        keyed?t('このフレームのキーを編集します。','Changes update the key at this frame.'):t('値を変えるとキーが追加されます。','Changing a value adds a key.')}</span>
     </div>
     <div className="force-row">
       <Btn tip={t('前のキー','Previous key')} disabled={!frames.some(k=>k<at)} icon="prev" onClick={()=>cmd('seek',{next:false})}/>
       <Btn tip={t('次のキー','Next key')} disabled={!frames.some(k=>k>at)} icon="next" onClick={()=>cmd('seek',{next:true})}/>
       <Btn className="key-action" tip={t('現在のフレームにキーを登録','Set key on the current frame')} icon="diamond" solid={keyed} onClick={()=>cmd('key',{remove:false})}>{at} F</Btn>
-      <Btn disabled={!keyed||fixed} tip={fixed?t('MMDのキー操作では0 Fを保護します','MMD key controls protect frame 0'):t('現在のキーを削除','Remove key')} onClick={()=>cmd('key',{remove:true})}>{t('削除','Delete')}</Btn>
+      <Btn disabled={!keyed||fixed} tip={fixed?t('MMDのキー設定では0 Fのキーを削除できません。','MMD key bindings protect the key at frame 0 from deletion.'):t('現在のキーを削除','Remove key')} onClick={()=>cmd('key',{remove:true})}>{t('削除','Delete')}</Btn>
     </div>
     <div className="force-stack">
       <Strength label={wind?t('強さ','Strength'):t('加速度','Acceleration')} n={power} slide={wind?100:20} max={wind?100:1000} set={v=>request(s,kind,wind?{strength:v}:{power:v})}/>
@@ -132,7 +132,7 @@ function Bodies({s}:{s:Workspace}){
       {trace&&<Btn tip={t('物理演算後のボーンの姿勢をキーに記録','Record the simulated pose')} onClick={()=>request(s,'trace')}>{t('姿勢を記録','Record pose')}</Btn>}
     </div>
     <details><summary>{t('物理キーの一括変更','Batch edit physics keys')}</summary><div className="force-stack">
-      <Btn disabled={!bodies.length} tip={t('このモデルの全区間から、物理演算がオンのキーだけを選択','Select keys with physics enabled across the entire model timeline')} onClick={async()=>{
+      <Btn disabled={!bodies.length} tip={t('このモデルの全フレームから、物理演算がオンのキーだけを選びます。','Select keys with physics enabled across the entire timeline of this model.')} onClick={async()=>{
         if(await request(s,'selectEnabled')&&doc.get()?.tab===s.tab){
           select("0");selectedMode.set('list');navigate('boneKeys')
         }
@@ -174,7 +174,7 @@ function Solver({s}:{s:Workspace}){
       <Switch label={t('計算方法','Solver')} options={[['0',t('MMD互換','MMD')],['1',t('伸びを抑える','Reduced stretch')]]} value={s.modern?'1':'0'}
         change={v=>send('physics',{mode:s.physics,modern:v==='1'})}/>
       <p className="solver-hint">{s.modern
-        ?t('髪や衣装が伸びにくくなります。MMD互換とは揺れ方が変わります。','Limits stretching in hair and clothing. The motion can differ from MMD.')
+        ?t('髪や衣装の伸びを抑えます。「MMD互換」とは揺れ方が異なります。','This reduces stretching in hair and clothing. The motion differs from MMD compatible mode.')
         :t('髪や衣装が伸びすぎるときは「伸びを抑える」を試してください。','If hair or clothing stretches too far, try Reduced stretch.')}</p>
       <div className="force-inline frequency"><span>{t('計算頻度','Frequency')}</span>
         <Switch options={[30,60,120].map(n=>[String(n),n+' Hz'])} value={String(hz)} change={v=>options({hz:Number(v)})}/>
@@ -192,10 +192,10 @@ function Solver({s}:{s:Workspace}){
           disabled={locked||!!pending||q.busy||s.forces.physicsKeys||!q.deform||!q.accelerated||q.springs&&!q.gpuBake}
           onChange={e=>{set('');void toggle('springs',e.target.checked)}}/>
           {t('髪と衣装のGPU物理演算','GPU hair and clothing physics')}</label>
-        {pending?.kind==='springs'?<span>{t('GPUを準備中…','Preparing GPU…')}</span>:s.forces.physicsKeys?<span>{t('物理キーがあるため通常の計算を使います。','Physics keys require the regular solver.')}</span>:
+        {pending?.kind==='springs'?<span>{t('GPUを準備中…','Preparing GPU…')}</span>:s.forces.physicsKeys?<span>{t('物理キーがあるため、CPUで物理演算を行います。','Physics keys are present, so this scene uses CPU physics.')}</span>:
           q.springStatus==='next'?<span>{t('次の再生からGPUを使います。','GPU physics starts on the next playback.')}</span>:
-          q.springs&&!gpu?<span>{t('このシーンでは通常の物理演算を使います。','This scene uses the regular physics solver.')}</span>:
-          gpu&&<span>{t('固定した範囲の動きを作品に保存し、書き出しにも使います。','Baked frames are saved in the project and used for export.')}</span>}
+          q.springs&&!gpu?<span>{t('このシーンの物理演算にはCPUを使います。','This scene uses CPU physics.')}</span>:
+          gpu&&<span>{t('固定した範囲の動きは作品に保存され、書き出す映像にも反映されます。','Baked motion is saved with the project and included in exports.')}</span>}
         <div className="force-row"><span>{t('範囲','Range')}</span><span className="spring"/>
           <Btn tip={t('再生範囲に合わせる','Use playback range')} disabled={locked} onClick={()=>range(...s.range)}>{t('再生範囲','Playback')}</Btn>
           <Btn tip={t('全区間に合わせる','Use entire scene')} disabled={locked} onClick={()=>range(0,s.end)}>{t('全区間','All')}</Btn></div>

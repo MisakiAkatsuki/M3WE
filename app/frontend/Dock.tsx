@@ -107,8 +107,8 @@ export function LayoutList({s}:{s:Workspace}){
       <span className="spring"/>
       <button disabled={busy} onClick={()=>{setRows(rows.filter((_,i)=>i!==index));select(Math.min(index,rows.length-2))}}>
         {t('一覧から削除','Remove from list')}</button>
-    </div>:<p className="faint">{t('今の配置を保存して、後から名前で呼び出せます。','Save this layout to recall it by name.')}</p>}
-    {invalid&&<p className="caution">{t('名前が空欄か、同じ名前があります。','Check for empty or duplicate names.')}</p>}
+    </div>:<p className="faint">{t('現在のパネル配置に名前を付けて保存すると、後から同じ配置に戻せます。','Save the current panel layout by name so you can restore it later.')}</p>}
+    {invalid&&<p className="caution">{t('まだ使われていない名前を入力してください。','Enter a name that is not already in use.')}</p>}
     <section>
       <div className="strip">
         <button onClick={close} disabled={busy}>{t('キャンセル','Cancel')}</button>
@@ -149,7 +149,7 @@ export function LayoutMenu({s}:{s:Workspace}){
   return <>{l.detached.map(panel=><button key={panel} className="focus-panel" disabled={s.compositeOpen} onClick={()=>dispatch('focus',{panel})}
     title={t('別ウィンドウを表示','Show window')+'　'+name(panel,s)}>{name(panel,s)}</button>)}
     {large&&<Btn className="restore-panel" icon="full" disabled={s.compositeOpen} tip={t('最大化を解除  Esc','Restore layout  Esc')} onClick={()=>enlarged.set(null)}><span>{t('元の大きさに戻す','Restore size')}</span></Btn>}
-    <Menu className="layout-switch" icon="layout" disabled={s.compositeOpen} tip={s.compositeOpen?t('編集画面でレイアウトを変更できます','Layout is available in the Edit workspace'):t('パネルの配置と別ウィンドウ','Panel layout and windows')} items={items}><span>{t('レイアウト','Layout')}</span></Menu></>
+    <Menu className="layout-switch" icon="layout" disabled={s.compositeOpen} tip={s.compositeOpen?t('レイアウトは「編集」画面で変更できます。','Switch to Edit to change the layout.'):t('パネルの配置と別ウィンドウ','Panel layout and windows')} items={items}><span>{t('レイアウト','Layout')}</span></Menu></>
 }
 
 export function Grip({panel}:{panel:Panel}){
@@ -195,7 +195,7 @@ export function Grip({panel}:{panel:Panel}){
   const large=enlarged.use()
   const title=detached?t('パネルの配置と復帰','Panel layout and docking')
     :large?t('パネルの配置とサイズの復元','Panel layout and sizing')
-    :t('端で分割、中央で交換、画面外で別ウィンドウ','Drag to an edge to split, the center to swap, or outside to detach')
+    :t('端にドラッグすると分割し、中央にドラッグすると入れ替えます。画面の外にドラッグすると別ウィンドウで開きます。','Drag to an edge to split the space, to the center to swap panels, or outside the window to detach the panel.')
   return <><button type="button" title={title} aria-label={title} className="grip" aria-haspopup="menu" aria-expanded={!!popup}
     onPointerDown={e=>{
       if(e.button!==0)return
@@ -247,8 +247,8 @@ export function EdgeGrip({panel}:{panel:'preview'|'effects'|'layers'}){
   const clear=()=>{start.current=null;mark(null)}
   const menu=(el:HTMLElement)=>{const r=el.getBoundingClientRect();show({x:r.left,y:r.bottom+2})}
   const title=both?t('ドラッグでプレビューの位置を変更','Drag to position preview'):
-    vertical?t('上下にドラッグで移動。クリックで配置を選択','Drag up or down, or click to choose a position'):
-      t('左右にドラッグで移動。クリックで配置を選択','Drag left or right, or click to choose a position')
+    vertical?t('上下にドラッグするか、クリックして配置を選んでください。','Drag up or down, or click to choose a position.'):
+      t('左右にドラッグするか、クリックして配置を選んでください。','Drag left or right, or click to choose a position.')
   return <><button className="grip" aria-label={title} title={title} aria-haspopup="menu" aria-expanded={!!popup}
     onPointerDown={e=>{
       if(e.button!==0)return
@@ -289,7 +289,7 @@ class PanelBoundary extends Component<{children:ReactNode,panel:Panel},{error:st
       <div className="heading">{name(this.props.panel,doc.get()!)}</div>
       <div className="ins-content" style={{padding:12,overflowWrap:'anywhere'}} role="alert">
         <strong>{t('パネルを表示できませんでした','Could not display this panel')}</strong>
-        <p>{t('パネルを開き直しても、作品に反映済みの変更は残ります。','Changes applied to the project are kept when you reopen the panel.')}</p>
+        <p>{t('パネルを開き直してください。作品に反映した変更は残っています。','Reopen the panel. Changes already applied to the project are preserved.')}</p>
         <button onClick={()=>this.setState({error:null})}>{t('開き直す','Reopen panel')}</button>
         <p className="faint">{this.state.error}</p>
       </div>

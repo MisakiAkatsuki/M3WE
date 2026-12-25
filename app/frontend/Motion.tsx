@@ -29,7 +29,7 @@ export function Motion({s,m}:{s:Workspace,m:Staging}){
       <strong className="text" title={m.name}>{m.name}</strong></div>
     <div className="strip"><span>{(m.selection??m.range)[0]} – {(m.selection??m.range)[1]} F</span><span className="spring"/>{m.count} {t('キー','keys')}</div>
     {m.duplicates>0&&<p>{t('ファイル内の重複','Duplicates in file')}　{m.duplicates}</p>}
-    {m.extra>0&&<p>{t('末尾の追加データは読み込めません','Unrecognized trailing data')}　{m.extra} B</p>}
+    {m.extra>0&&<p>{t('ファイル末尾の追加データは読み込めません。','Extra data at the end of the file could not be read.')}　{m.extra} B</p>}
     {m.model&&<section>
       <div className="strip"><strong>{local?t('転送先','To'):t('対象モデル','Target models')}　{m.targets.length}</strong><span className="spring"/>
         {canUseCurrent&&<Btn tip={t('選択中のモデルだけに適用','Use selected model')} onClick={()=>transfer('current')}>{t('選択中','Current')}</Btn>}
@@ -53,12 +53,12 @@ export function Motion({s,m}:{s:Workspace,m:Staging}){
         {m.selection&&<button onClick={()=>transfer('original')}>{t('元の位置','Original')}</button>}
       </div>}
       {p?<><p>{p.first} – {p.last} F　{p.count} {t('キー','keys')}　{p.conflict}</p>
-        {p.keep&&<p>{t('未割り当てキーとの重複があるため、既存のキーを優先しています。','Existing keys are protected because unmatched keys overlap.')}</p>}
+        {p.keep&&<p>{t('未割り当てのキーと重なる箇所では、既存のキーを優先します。','Where unassigned keys overlap existing keys, the existing keys take priority.')}</p>}
         {p.hint&&<p>{p.unbound}　{p.hint}</p>}</>
-      :<p>{m.busy?t('重複を確認中…','Checking overlaps…'):missing?(local?t('転送先のモデルを選んでください。','Select the receiving models.'):t('適用先を選んでください。','Select a target.')):t('設定を確認してください。','Check the settings.')}</p>}
+      :<p>{m.busy?t('重複を確認中…','Checking overlaps…'):missing?(local?t('転送先のモデルを選んでください。','Select the receiving models.'):t('適用先を選んでください。','Select a target.')):t('適用先と読み込み方法を確認し、「再確認」を押してください。','Check the destination and import options, then click Check again.')}</p>}
       <div className="strip"><Btn tip={local?t('転送を取り消す','Cancel transfer'):t('このファイルを読み込み待ちから外す','Discard import')} onClick={()=>transfer('dismiss')}>{local?t('キャンセル','Cancel'):t('取り消し','Discard')}</Btn><span className="spring"/>
         {!p&&!missing&&<button disabled={m.busy} onClick={()=>transfer('review')}>{t('再確認','Check again')}</button>}
-        <Btn disabled={!p||!!s.flags.pending} className="prominent" tip={s.flags.pending?t('未登録の編集を確認してください','Resolve pending edits first'):t('確認したキーを適用','Apply reviewed changes')} onClick={()=>transfer('apply')}>{local?t('転送','Transfer'):t('適用','Apply')}</Btn>
+        <Btn disabled={!p||!!s.flags.pending} className="prominent" tip={s.flags.pending?t('未登録の変更を登録または破棄してください。','Record or discard pending changes first.'):t('確認したキーを適用','Apply reviewed changes')} onClick={()=>transfer('apply')}>{local?t('転送','Transfer'):t('適用','Apply')}</Btn>
       </div>
     </section>
   </Dialog>

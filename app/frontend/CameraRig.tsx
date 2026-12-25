@@ -32,7 +32,7 @@ export function CameraRigControl({s,frame}:{s:Workspace,frame:number}){
       <FocusPicker s={s} label={t('位置の追従先','Follow subject')} value={follow} allowPoint={false}
         empty={t('追従なし','None')} set={value=>void apply({follow:value})}/>
       {follow&&<ScrubField label={t('追従の強さ','Follow strength')} slider v={amount} min={0} max={100} unit="%" onSet={n=>void apply({amount:n})}/>}
-      <div className="motion-rate" title={t('注視点の周りを回転。負の値で逆回り','Orbit around the target. Negative values reverse the direction.')}>
+      <div className="motion-rate" title={t('カメラが注視点の周りを回ります。負の値を入力すると逆方向に回ります。','The camera orbits the target. Enter a negative value to reverse the direction.')}>
         <span>{t('周回速度','Orbit speed')}</span>
         <NumberBox label={t('周回速度','Orbit speed')} v={orbit} min={-360} max={360} precision={1} onSet={n=>void apply({orbit:n})}/>
         {t('°/秒','°/s')}

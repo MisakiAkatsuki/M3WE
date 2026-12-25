@@ -141,7 +141,7 @@ impl Editor {
     }
     pub(super) fn received_preview(&mut self,event:Ready){
         if let Err(e)=self.activate_preview(event){
-            self.residency.failure=Some(format!("{e:#}"));
+            self.residency.failure=Some(feedback::display(format!("{e:#}"),self.prefs.english()));
             self.residency.play=None;
             self.play=None;
             self.sync_audio();

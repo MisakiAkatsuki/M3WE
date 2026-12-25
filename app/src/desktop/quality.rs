@@ -382,10 +382,10 @@ impl Editor {
                 let (count,missing)=gpu.texture_counts;
                 self.shot=None;
                 self.messages.push(match (self.prefs.english(),missing){
-                    (true,0)=>format!("Reloaded {count} textures"),
-                    (false,0)=>format!("テクスチャを{count}枚再読み込みしました"),
-                    (true,_)=>format!("Reloaded {count} textures. {missing} unavailable."),
-                    (false,_)=>format!("テクスチャを{count}枚再読み込みしました。読み込めなかった画像が{missing}枚あります"),
+                    (true,0)=>format!("Reloaded {count} {}.",if count==1{"texture"}else{"textures"}),
+                    (false,0)=>format!("テクスチャを {count} 枚読み込み直しました。"),
+                    (true,_)=>format!("Reloaded {count} {}. Could not load {missing} more.",if count==1{"texture"}else{"textures"}),
+                    (false,_)=>format!("テクスチャを {count} 枚読み込み直しました。{missing} 枚は読み込めませんでした。"),
                 });
             }
             Prepared::Toon(tab,dir,update)=>{
@@ -416,9 +416,9 @@ impl Editor {
                         }
                         if self.play.is_none(){self.display_current()?;}
                         return Err(e.context(if self.prefs.english(){
-                            "Could not switch the display. The previous renderer is still active."
+                            "Could not switch renderers. The previous renderer is still in use."
                         }else{
-                            "描画方式を切り替えられなかったため、元の表示に戻しました。"
+                            "描画方式を切り替えられませんでした。引き続き元の描画方式を使います。"
                         }))
                     }
                 }

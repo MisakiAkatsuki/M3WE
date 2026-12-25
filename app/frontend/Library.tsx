@@ -139,7 +139,7 @@ function PresetChart({s,item,lane,duration,gain,position,anchor,disabled,scrub}:
   const value=r===position||r===l?b:a+(b-a)*(position-l)/(r-l)
   const axisName=axis==null?t('強さ','Weight'):(axis<3?t('移動 ','Position '):t('回転 ','Rotation '))+'XYZ'[axis%3]
   const reading=(r===position?'':'≈ ')+(axis==null?(100*value).toFixed(1)+'%':value.toFixed(2)+(axis>=3?'°':''))
-  const hint=t('ドラッグしてモデルで確認。点線は配置の基準位置です。','Drag to preview. The dashed line marks the placement anchor.')
+  const hint=t('ドラッグすると、モデルの動きを確認できます。点線は配置の基準位置です。','Drag to preview the motion on the model. The dashed line marks the placement anchor.')
   return <div className="preset-chart-block">
     <div className="chart-readout">
       <span title={lane.name} className="text">{lane.name}</span>
@@ -277,7 +277,7 @@ function Details({s,item,settingsIn,adjust}:{s:Workspace,item:Item,settingsIn:Ad
         {duration?start+' – '+end+' F':start+' F'} {t('に配置','Place')}
       </Btn>
     </div>
-    {start<0&&<p className="danger">{t('0 Fより前になります。基準を「開始」に変えるか、再生位置を後ろに移動してください。','Choose Start or move the playhead forward.')}</p>}
+    {start<0&&<p className="danger">{t('開始位置が0 Fより前になります。基準を「開始」に変えるか、現在位置を後ろに移動してください。','The clip would start before frame 0. Choose Start as the anchor or move the playhead later.')}</p>}
   </>
 }
 
@@ -341,7 +341,7 @@ export function Library({s}:{s:Workspace}){
               <span>{count(item.count)}　{item.duration?item.duration+' F':t('静止','Still')}</span>
             </div>
             <p>{lib.linked?t('この作品でリンク中のクリップ '+lib.linked+' 件にも反映します。','Also updates linked clips in this project ('+lib.linked+').'):
-              t('この作品にリンク中のクリップはありません。','No clips in this project are linked.')}</p>
+              t('このプリセットにリンクしているクリップは、現在の作品にはありません。','No clips in this project are linked to this preset.')}</p>
           </>:<p>{t('対象が変わりました。選び直してください。','Selection changed. Choose again.')}</p>}
           <div className="strip"><span className="spring"/><button onClick={close}>{t('キャンセル','Cancel')}</button>
           <button className="prominent" disabled={!current} onClick={async()=>{if(current&&await catalog('revise',{...ref,clip:review.clip,actor:review.actor,linked:review.linked}))close()}}>{t('更新','Update')}</button></div></div>:

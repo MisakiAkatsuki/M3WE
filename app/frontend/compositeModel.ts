@@ -45,7 +45,7 @@ export const presetHints:Record<Preset,Name>={
   duotone:['濃い紫とコーラルの2色','Violet and coral'],
   cel90:['温かい白と細かな粒子','Warm whites and fine grain'],
   film8:['暗い四隅と粗い粒子','Dark corners and coarse grain'],
-  instant:['ミント色の影とクリーム色の白','Mint shadows and creamy whites'],
+  instant:['ミント色の影と淡いクリーム色の光','Mint shadows and creamy whites'],
   natural:['暗部を明るく、色は控えめに','Lift shadows gently'],
   portrait:['モデルを残して背景とステージをぼかす','Blur the background and stage only'],
   live:['ステージの光を強調','Emphasize stage lighting'],

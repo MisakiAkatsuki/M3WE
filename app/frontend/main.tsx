@@ -528,7 +528,7 @@ function Editor({s}:{s:Workspace}){
     timeline:<Timeline key={s.tab} s={s} mode={mode} change={change}/>
   }
   if(detached==='view'&&s.compositeOpen)content.view=<div className="comp-detached">
-    <p>{t('コンポジットはメイン画面に表示しています','Compositing is open in the main window.')}</p>
+    <p>{t('コンポジットはメインウィンドウで編集できます。','Open the main window to edit the composite.')}</p>
     <Btn icon="arrowBack" tip={t('編集画面に戻る','Return to editing')} onClick={()=>toggleComposite(s,false)}>
       {t('編集画面に戻る','Return to editing')}
     </Btn>
