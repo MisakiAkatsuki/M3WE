@@ -34,8 +34,15 @@ function selectCut(s:Workspace,c:Piece,jump=false){
   rowChoice.set(null)
   if(c.id!==s.project.selected||jump)void editProject(s,'select',{id:c.id,jump})
 }
+// With one untrimmed scene there is no separate cut context or source clock.
+function fullSceneCut(p:Project){
+  const only=p.cuts[0]
+  return p.scenes.length===1&&p.cuts.length===1&&only.follow&&!only.offset?only:undefined
+}
 function openScope(s:Workspace,id:number){
   if(s.project.active===id)return
+  const only=fullSceneCut(s.project)
+  if(only&&(id===0||id===only.scene))return editProject(s,'open',{id,cut:only.id})
   const cut=!s.project.active&&activeCut(s)
   if(cut&&cut.scene===id)return openSource(s,cut)
   return editProject(s,'open',{id})
@@ -234,7 +241,7 @@ function canSplit(p:Project,c:Piece,f:number){
 type Occurrence={piece:Piece,index:number}
 type SourceUsage={items:Occurrence[],current:Occurrence,gaps:[number,number][]}
 export function sourceUsage(p:Project):SourceUsage|null{
-  if(!p.active||p.scenes.length===1&&p.cuts.length===1&&p.cuts[0].follow&&!p.cuts[0].offset)return null
+  if(!p.active||fullSceneCut(p))return null
   const items=p.cuts.flatMap((piece,i)=>piece.scene===p.active?[{piece,index:i+1}]:[])
   if(!items.length)return null
   const current=items.find(c=>c.piece.id===p.selected)??items[0]
