@@ -31,13 +31,14 @@ impl Device {
 pub(super) enum Change {
     Msaa{enable:bool}, Filter{filter:LiveFilter}, Device{device:Device},
     Color{profile:crate::render::present::DisplayColor},
-    Deform{enable:bool}, Toon, Refresh, Clear, Cap{pixels:u32},
+    Deform{enable:bool}, Toon, Refresh, Clear, ReloadTextures, Cap{pixels:u32},
     Springs{enable:bool}, Rays{enable:bool}, Dxr{style:crate::render::DxrStyle},
 }
 
 pub(super) enum Prepared {
     Msaa(MsaaUpdate), Levels(LiveFilter,MipmapUpdate), Springs((u64,u64)), RestoredSprings,
     Toon(u64,Option<PathBuf>,ToonUpdate),
+    Textures(u64,ToonUpdate),
     Device(Device,(u64,u64),Instant,Box<Renderer>),
 }
 #[derive(Default)]
@@ -318,6 +319,11 @@ impl Editor {
                 self.background_quality(move||Ok(Prepared::Levels(filter,task.prepare())))
             }
             Change::Device{..}=>unreachable!(),
+            Change::ReloadTextures=>{
+                let models=d.scene.actors.iter().map(|a|&a.model).collect::<Vec<_>>();
+                let task=gpu.reload_request(&models).context(if self.prefs.english(){"Textures are still loading."}else{"テクスチャを準備中です"})?;
+                self.background_quality(move||Ok(Prepared::Textures(id,task.reload()?)))
+            }
             Change::Toon|Change::Refresh|Change::Clear=>{
                 let path=match change{
                     Change::Toon=>{
@@ -349,7 +355,7 @@ impl Editor {
         self.send_state();
     }
     fn apply_quality(&mut self,item:Prepared)->Result<()> {
-        let persist=!matches!(item,Prepared::Toon(..)|Prepared::RestoredSprings);
+        let persist=!matches!(item,Prepared::Toon(..)|Prepared::Textures(..)|Prepared::RestoredSprings);
         let id=self.d().mcp_id;
         let unavailable="表示中の作品が変わりました。もう一度お試しください";
         let renderer=||anyhow::anyhow!("描画装置が切り替わりました");
@@ -368,6 +374,19 @@ impl Editor {
                 let gpu=self.gpu.as_mut().ok_or_else(renderer)?;
                 ensure!(gpu.accept_mipmaps(update,filter)?,"{unavailable}");
                 self.prefs.quality.filter=filter;
+            }
+            Prepared::Textures(tab,update)=>{
+                ensure!(id==tab&&self.owner==Some(tab),"{unavailable}");
+                let gpu=self.gpu.as_mut().ok_or_else(renderer)?;
+                ensure!(gpu.accept_toon(update),"{unavailable}");
+                let (count,missing)=gpu.texture_counts;
+                self.shot=None;
+                self.messages.push(match (self.prefs.english(),missing){
+                    (true,0)=>format!("Reloaded {count} textures"),
+                    (false,0)=>format!("テクスチャを{count}枚再読み込みしました"),
+                    (true,_)=>format!("Reloaded {count} textures. {missing} unavailable."),
+                    (false,_)=>format!("テクスチャを{count}枚再読み込みしました。読み込めなかった画像が{missing}枚あります"),
+                });
             }
             Prepared::Toon(tab,dir,update)=>{
                 ensure!(id==tab&&self.owner==Some(tab),"{unavailable}");

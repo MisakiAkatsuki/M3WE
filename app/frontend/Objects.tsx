@@ -35,6 +35,7 @@ export function modelMenu(s:Workspace):MenuItem[]{
   return [
     {label:t('素材情報…','Asset information…'),disabled:!s.object,run:()=>pane.set('notes-info')},
     {label:t('差し替え…','Replace asset…'),disabled,run:()=>send('changeModel')},
+    {label:t('すべてのテクスチャを再読み込み','Reload all textures'),keywords:'テクスチャ 更新 スフィアマップ toon texture refresh',disabled:!s.actors.length||s.quality.busy||!s.preview.ready||!!s.dialogue||!!s.library,run:()=>send('quality',{change:{kind:'reloadTextures'}},s.tab)},
     {label:t('PMD編集・複製保存…','Edit PMD and save a copy…'),disabled:disabled||!s.actors[s.actor]?.pmd,run:openPmd},
     '',
     {label:t('モデルとアクセサリの設定','Model and accessory settings'),icon:'model',disabled,run:async()=>{if(!s.shelf||await scratch(s,'close'))showObject()}},
