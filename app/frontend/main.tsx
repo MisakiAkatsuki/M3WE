@@ -482,14 +482,7 @@ function Editor({s}:{s:Workspace}){
     function key(e:KeyboardEvent){
       if(composing(e)||e.defaultPrevented||find||document.querySelector('.popup'))return
       const key=chord(e)
-      // A tracing reference stays open while stepping through a shot. Keep
-      // modal dialogs and other tools isolated from playback and editing.
-      const dialogs=document.querySelectorAll('[role=dialog]')
-      const tracing=tool==='work-background'&&dialogs.length===1&&dialogs[0].matches('aside.tool-panel')
-      if(editingText(e.target)&&!(tracing&&e.target instanceof HTMLInputElement&&dialogs[0].contains(e.target)&&
-        (e.target.type==='checkbox'||e.target.type==='color')&&(key==='Ctrl+S'||key==='Ctrl+Shift+S')))return
-      if(dialogs.length&&(!tracing||
-        !['Space','ArrowLeft','ArrowRight','Home','End','Ctrl+S','Ctrl+Shift+S','Ctrl+Z','Ctrl+Y','Ctrl+Shift+Z'].includes(key)))return
+      if(editingText(e.target)||document.querySelector('[role=dialog]'))return
       if(s.compositeOpen&&!['Space','ArrowLeft','ArrowRight','Home','End','Shift+Home','Shift+N','Ctrl+S','Ctrl+Shift+S','Ctrl+N','Ctrl+O','Ctrl+Z','Ctrl+Y','Ctrl+Shift+Z','Ctrl+P','Ctrl+Shift+P','F1','F2','Ctrl+W','Ctrl+Tab','Ctrl+M','F12','Escape'].includes(key))return
       if(key==='Escape'){
         if(tool?.startsWith('output-')){e.preventDefault();pane.set(null)}
@@ -583,7 +576,8 @@ function Application(){
   const s=doc.use()
   const tool=pane.use()
   return <>{s?<><Editor s={s}/>{tool==='backdrop'&&<Backdrop s={s} key={s.tab}/>}
-    {tool==='work-background'&&s.project.active!==0&&!s.dialogue&&!s.compositeOpen&&<WorkBackdrop s={s} key={s.tab}/>}
+    {tool?.startsWith('work-background')&&s.project.active!==0&&!s.dialogue&&!s.compositeOpen&&
+      <WorkBackdrop s={s} key={s.tab} initial={tool==='work-background-pick'?'pick':tool==='work-background-solid'?'solid':undefined}/>}
     {tool==='updates'&&<UpdatePanel/>}
     {tool==='layouts'&&<LayoutList s={s}/>}
     {isQualityPage(tool)&&<Quality s={s} page={tool}/>}

@@ -5,7 +5,7 @@ import {Btn,NumberBox,Switch,Menu} from './widgets'
 import type {MenuItem,Entry} from './widgets'
 import {clock,doc,pane,send,t,equal} from './store'
 import type {Args,Workspace} from './store'
-import {Panel} from './Panel'
+import {Dialog} from './Panel'
 
 export const timeOp=(kind:string,params:Args={})=>send('time',{command:{kind,...params},revision:doc.get()?.revision})
 export const openTime=(tab:string)=>pane.set('time-'+tab)
@@ -68,6 +68,10 @@ export function MarkerMenu({s}:{s:Workspace}){
   ]}/>
 }
 
+async function complete(action:Promise<boolean>){
+  const original=pane.get()
+  if(await action&&pane.get()===original)pane.set(null)
+}
 function Selection({s}:{s:Workspace}){
   const [start,from]=useState(s.range[0]),[end,to]=useState(s.range[1])
   const [scope,area]=useState('same')
@@ -97,8 +101,9 @@ function Selection({s}:{s:Workspace}){
     <div className="strip">
       <span>{items.length} {t('行','tracks')}　{items.reduce((n,i)=>n+i.frames.length,0)} {t('キー','keys')}</span>
       <span className="spring"/>
-      <button disabled={!items.length} onClick={()=>send('pick',{items,add:true})}>{t('追加選択','Add')}</button>
-      <button disabled={!items.length} className="prominent" onClick={()=>send('pick',{items,add:false})}>{t('選択','Select')}</button>
+      <button onClick={()=>pane.set(null)}>{t('キャンセル','Cancel')}</button>
+      <button disabled={!items.length} onClick={()=>complete(send('pick',{items,add:true}))}>{t('追加選択','Add')}</button>
+      <button disabled={!items.length} className="prominent" onClick={()=>complete(send('pick',{items,add:false}))}>{t('選択','Select')}</button>
     </div>
   </>
 }
@@ -128,7 +133,8 @@ function Timing({s}:{s:Workspace}){
         max={(1000000-first)*100/duration} onSet={p=>scale(Math.max(1,Math.round(duration*p/100)))}/> %</label>
     </div>}
     <div className="strip"><span className="accent">{first} – {end} F</span><span className="spring"/>
-      <button className="prominent" disabled={first===span[0]&&end===span[1]} onClick={()=>duration===length?timeOp('align',{frame:first}):timeOp('stretch',{start:first,end})}>{duration===length?t('移動','Move'):t('伸縮','Stretch')}</button>
+      <button onClick={()=>pane.set(null)}>{t('キャンセル','Cancel')}</button>
+      <button className="prominent" disabled={first===span[0]&&end===span[1]} onClick={()=>complete(duration===length?timeOp('align',{frame:first}):timeOp('stretch',{start:first,end}))}>{duration===length?t('移動','Move'):t('伸縮','Stretch')}</button>
     </div>
   </>
 }
@@ -174,6 +180,7 @@ function Transfer({s,paste,variant}:{s:Workspace,paste:boolean,variant?:string})
     </div>
     <p aria-live="polite" className={response?.valid?'accent':''}>{response?.id===key?response.text:'…'}</p>
     <div className="strip"><span className="spring"/>
+      <button onClick={()=>pane.set(null)}>{t('キャンセル','Cancel')}</button>
       <button disabled={!response?.valid||response.id!==key} className={!insert&&!paste?'danger':'prominent'} onClick={async()=>{
         if(await timeOp(command.kind,{...command,preview:false,confirm:true}))pane.set(null)
       }}>{paste?t('貼り付け','Paste'):insert?t('挿入','Insert'):t('削除','Remove')}</button>
@@ -227,8 +234,8 @@ export function TimePanel({s,page:code}:{s:Workspace,page:string}){
   const [page,variant]=code.split(':')
   const title:Record<string,string>={select:t('範囲選択','Select keys'),timing:t('移動・伸縮','Move and scale'),paste:t('貼り付け','Paste'),
     columns:t('フレーム列','Frame columns'),bookmarks:t('再生範囲','Playback range'),markers:t('マーカー','Markers')}
-  return <Panel title={title[page]} width={358}>
+  return <Dialog title={title[page]} width={388} footer={(page==='markers'||page==='bookmarks')&&<button onClick={()=>pane.set(null)}>{t('閉じる','Close')}</button>}>
     {page==='select'?<Selection s={s}/>:page==='timing'?<Timing s={s} key={JSON.stringify(s.time.span)}/>:
       page==='paste'||page==='columns'?<Transfer s={s} variant={variant} paste={page==='paste'}/>:page==='markers'?<Markers s={s}/>:<Bookmarks s={s}/>}
-  </Panel>
+  </Dialog>
 }

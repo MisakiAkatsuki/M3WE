@@ -1,6 +1,8 @@
 .tool-panel{position:fixed;z-index:50;display:flex;flex-direction:column;background:var(--panel);color:var(--text);border:1px solid var(--line);border-radius:var(--surface-radius);box-shadow:0 6px 24px #0003;max-width:calc(100vw - 24px);overflow:hidden}
 .tool-panel:focus{outline:none}
-aside.tool-panel{top:min(86px,15dvh);right:12px;max-height:calc(100dvh - min(86px,15dvh) - 12px)}
+.tool-actions{display:flex;align-items:center;justify-content:flex-end;gap:8px;flex:none;padding:10px 14px;background:var(--panel);border-top:1px solid var(--line)}
+.tool-actions>button{min-width:84px}
+.tool-panel>.notice{background:var(--panel)}
 dialog.tool-panel{inset:0;margin:auto;padding:0;font:inherit;max-height:calc(100dvh - 24px);box-shadow:0 10px 40px #0004}
 dialog.tool-panel:not([open]){display:none}
 dialog.tool-panel::backdrop{background:#060c145c}

@@ -557,6 +557,16 @@ impl Document {
         names: &BTreeSet<String>,
         values: [Option<f32>; 6],
     ) -> usize {
+        self.write_bone_fields(names,values,false)
+    }
+    pub(crate) fn bone_field_preview(&mut self, values:[Option<f32>;6])->Draft {
+        let original=self.draft.clone();
+        self.draft.manual=true;
+        if self.frame!=self.draft.frame {self.draft=Draft {frame:self.frame,manual:true,..Default::default()};}
+        self.write_bone_fields(&self.pose_selection().into_iter().collect(),values,true);
+        std::mem::replace(&mut self.draft,original)
+    }
+    fn write_bone_fields(&mut self,names:&BTreeSet<String>,values:[Option<f32>;6],preview:bool)->usize {
         let mut before = (!self.draft.manual).then(|| self.snapshot());
         let actor = self.actor;
         let frame = self.frame;
@@ -633,7 +643,7 @@ impl Document {
             written.insert(target);
         }
         let count = written.len();
-        if count > 0 {
+        if count > 0 && !preview {
             if let Some(before) = before {
                 self.select_pose_keys(written);
                 self.commit_keys(before);

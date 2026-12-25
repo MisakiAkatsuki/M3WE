@@ -1,6 +1,5 @@
 import {useState} from 'react'
-import {createPortal} from 'react-dom'
-import {Panel} from './Panel'
+import {PreviewDialog} from './PreviewDialog'
 import {t,send} from './store'
 import type {Workspace} from './store'
 import {Btn,Menu,Icon,NumberBox,Switch} from './widgets'
@@ -64,7 +63,9 @@ function CameraFields({s,frame,close}:{s:Workspace,frame:number,close:()=>void})
   const source=original.s.tick.values
   const names=original.s.labels
   function set(i:number,n:number){edit(a=>a.map((v,k)=>i===k?n:v))}
-  return createPortal(<Panel width={324} title={lens(original.s.rig.camera)+'  ·  '+original.frame+' F'} close={close}>
+  return <PreviewDialog tool="camera" s={s} title={lens(original.s.rig.camera)+'  ·  '+original.frame+' F'} close={close}
+    input={{kind:'camera',values:fields,perspective}} disabled={lock}
+    submit={()=>cameraValues(original.s,original.frame,fields,perspective)} confirm={t('キー登録','Set key')}>
     <div className="strip">
       <Switch value={perspective?'view':'flat'} options={[['view',t('透視投影','Perspective')],['flat',t('平行投影','Orthographic')]]} change={id=>project(id==='view')}/>
       <span className="spring"/>
@@ -87,13 +88,7 @@ function CameraFields({s,frame,close}:{s:Workspace,frame:number,close:()=>void})
       })}</div>
     </section>)}
     {lock&&<p className="danger">{t('編集対象が変わりました。数値入力を開き直してください。','Reopen the editor for the current camera and frame.')}</p>}
-    <div className="strip"><span className="spring"/>
-      <button onClick={close}>{t('キャンセル','Cancel')}</button>
-      <button className="prominent" disabled={lock} onClick={async()=>{
-        if(await cameraValues(original.s,original.frame,fields,perspective))close()
-      }}>{t('まとめて登録','Apply as one key')}</button>
-    </div>
-  </Panel>,document.body)
+  </PreviewDialog>
 }
 
 function LightDirections({s}:{s:Workspace}){

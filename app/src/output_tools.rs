@@ -232,6 +232,9 @@ impl Layers {
 
 #[derive(Debug, Clone, PartialEq)]
 enum Value {
+    Group(Vec<Value>),
+    Playback(bool),
+    Toon(Option<PathBuf>),
     Composite(std::sync::Arc<crate::compositing::Stack>),
     Look(crate::render::Look),
     Dxr(crate::render::DxrStyle),
@@ -253,6 +256,9 @@ enum Value {
 impl Value {
     fn put(&self, d: &mut Document) {
         match self {
+            Self::Group(values) => {for value in values {value.put(d);}},
+            Self::Playback(playback) => d.follow.playback=*playback,
+            Self::Toon(path) => d.output.shared_toon.clone_from(path),
             Self::Composite(stack) => d.output.compositing = stack.clone(),
             Self::Look(look) => d.output.style.look = *look,
             Self::Dxr(style) => d.output.style.dxr = *style,
@@ -288,7 +294,74 @@ impl Value {
     }
 }
 
+// The dialog owns one transaction. Do not merge edits after the fact: doing
+// so would truncate redo history and could evict older entries on every drag.
+struct Original {
+    job: Job,
+    work: crate::camera_follow::WorkBackground,
+    playback: bool,
+}
+
+impl Original {
+    fn changes(&self,d:&Document) -> Option<OutputChange> {
+        let mut from=vec![];
+        let mut to=vec![];
+        let mut diff=|a:Value,b:Value|if a!=b {from.push(a);to.push(b);};
+        let (a,b)=(&self.job,&d.output);
+        diff(Value::WorkBackground(Box::new(self.work.clone())),
+             Value::WorkBackground(Box::new(d.output_state.work_background.clone())));
+        diff(Value::Playback(self.playback),Value::Playback(d.follow.playback));
+        diff(Value::Color(a.background,a.use_plate),Value::Color(b.background,b.use_plate));
+        diff(Value::Layers(Box::new(Layers::read(a))),Value::Layers(Box::new(Layers::read(b))));
+        diff(Value::Screen(a.style.screen_mode),Value::Screen(b.style.screen_mode));
+        diff(Value::Look(a.style.look),Value::Look(b.style.look));
+        diff(Value::ShadowMode(a.style.shadows),Value::ShadowMode(b.style.shadows));
+        diff(Value::Dxr(a.style.dxr),Value::Dxr(b.style.dxr));
+        diff(Value::HighResolution(a.style.high_resolution_shadows),Value::HighResolution(b.style.high_resolution_shadows));
+        diff(Value::Edges(a.style.edges),Value::Edges(b.style.edges));
+        diff(Value::Toon(a.shared_toon.clone()),Value::Toon(b.shared_toon.clone()));
+        diff(Value::Ground(Ground::read(&a.style)),Value::Ground(Ground::read(&b.style)));
+        (!from.is_empty()).then(||OutputChange {from:Value::Group(from),to:Value::Group(to)})
+    }
+}
+
+impl Document {
+    pub(crate) fn begin_settings(&mut self) {
+        self.output_state.original=Some(Box::new(Original{
+            job:self.output.clone(), work:self.output_state.work_background.clone(), playback:self.follow.playback,
+        }));
+    }
+    pub(crate) fn committed_output(&self) -> &Job {
+        self.output_state.original.as_deref().map_or(&self.output,|s|&s.job)
+    }
+    pub(crate) fn committed_background(&self) -> &crate::camera_follow::WorkBackground {
+        self.output_state.original.as_deref().map_or(&self.output_state.work_background,|s|&s.work)
+    }
+    pub(crate) fn committed_playback(&self) -> bool {
+        self.output_state.original.as_deref().map_or(self.follow.playback,|s|s.playback)
+    }
+    // Called in pairs around a single synchronous draw, never across messages.
+    pub(crate) fn swap_settings_preview(&mut self) {
+        if let Some(saved)=self.output_state.original.as_deref_mut(){
+            std::mem::swap(&mut self.output,&mut saved.job);
+            std::mem::swap(&mut self.output_state.work_background,&mut saved.work);
+            std::mem::swap(&mut self.follow.playback,&mut saved.playback);
+        }
+    }
+    pub(crate) fn finish_settings(&mut self,apply:bool) {
+        if let Some(saved)=self.output_state.original.take()
+            && let Some(change)=saved.changes(self) {
+            if apply {self.commit_output_setting(change);}
+            else {change.apply(self,false);}
+        }
+    }
+    pub(crate) fn set_shared_toon(&mut self,path:Option<PathBuf>){
+        self.change_output(Value::Toon(self.output.shared_toon.clone()),Value::Toon(path));
+    }
+}
+
 pub struct State {
+    original: Option<Box<Original>>,
     pub(crate) work_background: crate::camera_follow::WorkBackground,
     // Keep the user's overscan amount when temporarily fitting the frame.
     margin: Margin,
@@ -303,6 +376,7 @@ pub struct State {
 impl Default for State {
     fn default() -> Self {
         Self {
+            original: None,
             work_background: Default::default(),
             margin: Margin::Standard,
             fit_frame: true,
@@ -353,6 +427,9 @@ impl Document {
             return;
         }
         to.put(self);
+        if self.output_state.original.is_some() && matches!(to,Value::WorkBackground(..)|Value::Layers(..)
+            |Value::Screen(..)|Value::Color(..)|Value::Look(..)|Value::Dxr(..)|Value::Toon(..)
+            |Value::HighResolution(..)|Value::Edges(..)|Value::Ground(..)|Value::ShadowMode(..)){return;}
         self.commit_output_setting(OutputChange { from, to });
     }
     pub(crate) fn set_look(&mut self, look: crate::render::Look) {
@@ -466,6 +543,51 @@ impl Document {
 #[cfg(test)]
 mod tests {
     use super::Document;
+
+    #[test]
+    fn settings_dialog_cancel_preserves_redo_and_never_serializes_a_trial() -> anyhow::Result<()> {
+        let mut d=Document::new(crate::scene::blank(),None);
+        let color=d.output.background;
+        let work=d.output_state.work_background.clone();
+        d.set_background_color([4,5,6]);
+        d.history(false);
+        d.begin_settings();
+        d.edit_work_background(|b|b.color=[9,8,7]);
+        d.set_background_color([110,90,80]);
+        d.toggle_edges();
+        let saved=d.duplicate_scene()?;
+        assert_eq!(saved.output.background,color);
+        assert_eq!(saved.output_state.work_background,work);
+        d.finish_settings(false);
+        assert!(d.undo.is_empty()&&!d.dirty());
+        assert_eq!(d.output_state.work_background,work);
+        d.history(true);
+        assert_eq!(d.output.background,[4,5,6]);
+        Ok(())
+    }
+
+    #[test]
+    fn settings_dialog_commits_only_final_values_as_one_edit(){
+        let mut d=Document::new(crate::scene::blank(),None);
+        let initial=(d.output.background,d.output.use_plate,d.output.style.edges);
+        d.begin_settings();
+        for n in 0..128 {d.set_background_color([n,10,20]);}
+        d.toggle_edges();
+        d.swap_settings_preview();
+        assert_eq!(d.output.background,initial.0);
+        d.swap_settings_preview();
+        assert!(d.undo.is_empty()&&!d.dirty());
+        d.finish_settings(true);
+        assert_eq!(d.undo.len(),1);
+        d.history(false);
+        assert_eq!((d.output.background,d.output.use_plate,d.output.style.edges),initial);
+        d.history(true);
+        assert_eq!((d.output.background,d.output.use_plate,d.output.style.edges),([127,10,20],true,!initial.2));
+        d.begin_settings();
+        d.toggle_edges();d.toggle_edges();
+        d.finish_settings(true);
+        assert_eq!(d.undo.len(),1);
+    }
 
     #[test]
     fn work_background_is_per_scene_undoable_and_excluded_from_output() -> anyhow::Result<()> {

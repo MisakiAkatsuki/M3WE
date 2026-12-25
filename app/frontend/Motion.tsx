@@ -1,6 +1,6 @@
 import {send,t,pane,clock} from './store'
 import type {Workspace} from './store'
-import {Panel} from './Panel'
+import {Dialog} from './Panel'
 import {Btn,NumberBox,Switch} from './widgets'
 
 export type Staging={
@@ -19,7 +19,7 @@ export function Motion({s,m}:{s:Workspace,m:Staging}){
   const missing=m.model&&!m.targets.length
   const title=local?(m.selection?t('選択キーの転送','Transfer selected keys'):t('モーションの転送','Transfer motion')):
     m.pose?t('ポーズの読み込み','Import pose'):t('モーションの読み込み','Import motion')
-  return <Panel title={title+(m.total>1?'　'+m.total+t(' 件',' items'):'')} width={385}>
+  return <Dialog title={title+(m.total>1?'　'+m.total+t(' 件',' items'):'')} width={385}>
     <div className="strip">{m.from!=null&&<span className="faint">{t('転送元','From')}　{m.from+1}</span>}
       <strong className="text" title={m.name}>{m.name}</strong></div>
     <div className="strip"><span>{(m.selection??m.range)[0]} – {(m.selection??m.range)[1]} F</span><span className="spring"/>{m.count} {t('キー','keys')}</div>
@@ -55,7 +55,7 @@ export function Motion({s,m}:{s:Workspace,m:Staging}){
         <Btn disabled={!p||!!s.flags.pending} className="prominent" tip={s.flags.pending?t('未登録の編集を確認してください','Resolve pending edits first'):t('確認したキーを適用','Apply reviewed changes')} onClick={()=>transfer('apply')}>{local?t('転送','Transfer'):t('適用','Apply')}</Btn>
       </div>
     </section>
-  </Panel>
+  </Dialog>
 }
 export function Staged({s}:{s:Workspace}){
   if(!s.motion)return null

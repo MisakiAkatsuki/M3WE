@@ -320,7 +320,7 @@ export function Popup({items,x,y,close,alignRight,anchor,fromEnd=false,resetPrev
       onClick={()=>{anchor?.focus({preventScroll:true});close();i.run()}} title={i.hint} className={i.danger?'danger':''}>
       <span>{i.checked?<Icon name="check"/>:i.icon?<Icon name={i.icon}/>:null}</span>
       <span>{i.label}</span><kbd>{i.shortcut&&shortcutName(i.shortcut)}</kbd></button>)}
-    </div>,document.body)
+    </div>,anchor?.closest('dialog[open]')??document.querySelector('dialog[open]')??document.body)
 }
 export function Menu({items,children,icon,tip,className='',arrow=true,style,disabled,resetPreview}:{disabled?:boolean,items:MenuItem[],children?:ReactNode,
   icon?:SymbolName,tip:string,className?:string,arrow?:boolean,style?:CSSProperties,resetPreview?:()=>void}){

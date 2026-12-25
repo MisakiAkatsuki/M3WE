@@ -4,7 +4,7 @@ import {invoke} from '@tauri-apps/api/core'
 import {error,pane,t,send,textCopy} from './store'
 import type {Workspace} from './store'
 import {SearchBox,Btn,Switch} from './widgets'
-import {Dialog,Panel} from './Panel'
+import {Dialog} from './Panel'
 import './management.css'
 
 type Row=[number,string,number,number,number]
@@ -137,7 +137,7 @@ export function Notes({s,initial}:{s:Workspace,initial:string}){
   const active=info&&(english&&info.en||info.name)
   const objectLabel=s.actors[s.actor]?.accessory?t('アクセサリ','Accessory'):t('モデル','Model')
   const key=s.tab+'-'+s.actor
-  return <Panel title={t('シーン情報','Scene information')} width={422}>
+  return <Dialog title={t('シーン情報','Scene information')} width={450} footer={<button onClick={()=>pane.set(null)}>{t('閉じる','Close')}</button>}>
     <Switch label={t('シーン情報','Scene information')} value={section} options={[[ 'info',objectLabel],['inventory',t('使用素材','Assets')],['public',t('クレジット','Credits')],['notes',t('作業メモ','Notes')]]}
       change={select}/>
     {data&&<>
@@ -171,5 +171,5 @@ export function Notes({s,initial}:{s:Workspace,initial:string}){
           <NoteField s={s} slot={slot} key={(slot===2?key:s.tab)+content} content={content} labels={labels}/>
         </div>)}
     </>}
-  </Panel>
+  </Dialog>
 }
