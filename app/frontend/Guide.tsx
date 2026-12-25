@@ -5,7 +5,7 @@ import {SearchBox,Switch} from './widgets'
 import type {Entry} from './widgets'
 import {pane,send,t} from './store'
 import type {Workspace} from './store'
-import {shortcutName} from './navigation'
+import {shortcutName,shortcutSearch} from './platform'
 import './guide.css'
 
 
@@ -13,11 +13,12 @@ function Shortcuts({s,binds}:{s:Workspace,binds:Map<string,Entry>}){
   const [q,set]=useState('')
   const matches=new Map<string,Map<string,string[]>>()
   function add(group:string,label:string,binding:string){
-    if(![group,label,binding,shortcutName(binding)].join(' ').toLowerCase().includes(q.trim().toLowerCase()))return
+    if(![group,label,shortcutSearch(binding)].join(' ').normalize('NFKC').toLowerCase().includes(q.trim().normalize('NFKC').toLowerCase()))return
     if(!matches.has(group))matches.set(group,new Map())
     const rows=matches.get(group)!
     if(!rows.has(label))rows.set(label,[])
-    rows.get(label)!.push(shortcutName(binding))
+    const names=rows.get(label)!,name=shortcutName(binding)
+    if(!names.includes(name))names.push(name)
   }
   for(const [key,item] of binds)add(item.group??'',item.label,key)
   add(t('表示','View'),t('押している間だけ比較元を表示','Hold to compare with reference'),'F5')

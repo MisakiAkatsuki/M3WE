@@ -1,4 +1,4 @@
-import {platformLabel} from './platform'
+import {isMac} from './platform'
 import {clock,send,t,equal,navigate,clamp} from './store'
 import type {Workspace} from './store'
 import {openTime,timeOp} from './TimeTools'
@@ -92,6 +92,8 @@ export function keysFor(s:Workspace,menus:Entry[],extra:Entry[]){
   alias('Ctrl+Shift+Z','Ctrl+Y')
   alias('Ctrl+Shift+P','Ctrl+P')
   alias('Ctrl+R','Ctrl+M')
+  // Spotlight owns Command-Space. Keep the existing binding available as an alias.
+  if(isMac)alias('Shift+T','Ctrl+Space')
   alias('Backspace','Delete')
   alias('Shift+F',s.prefs.mmdKeys?'Shift+F':'F')
   alias('Shift+=','=')
@@ -109,7 +111,4 @@ export function chord(e:KeyboardEvent){
   if(k==='}'||k==='む')k=']'
   if(k==='+')k='='
   return (e.ctrlKey||e.metaKey?'Ctrl+':'')+(e.shiftKey?'Shift+':'')+(e.altKey?'Alt+':'')+k
-}
-export function shortcutName(key:string){
-  return platformLabel(key).replace(/Arrow(Left|Right|Up|Down)/g,(_,k:string)=>({Left:'←',Right:'→',Up:'↑',Down:'↓'}[k]??k))
 }
