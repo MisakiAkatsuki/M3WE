@@ -8,7 +8,9 @@ M3WE は、モデルにモーションや表情を付け、複数のシーンを
 | After Effects で M3WE の作品を開く | [M3WE Link](plugins/after-effects/m3we-link/README.md) |
 | After Effects で PMM を開き、VMD を読み書きする | [MMD Link](plugins/after-effects/mmd-link/README.md) |
 
-[Windows 版の導入と使い方](docs/windows.md) · [Windows guide](docs/windows.en.md) · [変更履歴](CHANGELOG.md)
+[操作ガイド・よくある質問](docs/guide.ja.md) · [User guide and FAQ](docs/guide.en.md) · [変更履歴](CHANGELOG.md)
+
+[Windows 版の導入](docs/windows.md) · [macOS 版の導入](docs/macos.md) · [ファイル形式と他ソフトとの受け渡し](docs/interchange.ja.md)
 
 ## 本体をビルドする
 
@@ -26,7 +28,7 @@ npm run desktop
 
 [After Effects 用プラグイン](plugins/after-effects/README.md)は任意でビルドできます。本体をビルドするだけなら Adobe SDK や CUDA Toolkit は不要です。
 
-インストーラーの作成、日付とビルド番号の設定、署名付き更新の準備は [Windows 版の配布手順](docs/release.md) を参照してください。
+インストーラーの作成、日付とビルド番号の設定、本体の自動更新の準備は [Windows・macOS 版の配布手順](docs/release.md) を参照してください。
 
 ## ライセンス
 
