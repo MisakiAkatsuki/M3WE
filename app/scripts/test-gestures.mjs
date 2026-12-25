@@ -5,7 +5,7 @@ import ts from 'typescript'
 
 const file=readFileSync(new URL('../frontend/gestures.ts',import.meta.url),'utf8')
 const js=ts.transpileModule(file,{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.ESNext}}).outputText
-const {movement,navigation}=await import('data:text/javascript;base64,'+Buffer.from(js).toString('base64'))
+const {movement,navigation,trackpadDefaults}=await import('data:text/javascript;base64,'+Buffer.from(js).toString('base64'))
 const wheel={deltaMode:0,deltaX:0,deltaY:100}
 assert.equal(movement(wheel,'auto').axis,'zoom')
 assert.equal(movement({...wheel,deltaX:2},'auto').axis,'pan')
@@ -74,4 +74,35 @@ await frame()
 await frame()
 assert.equal(calls.length,6)
 assert.equal(queue.size,0)
+// The wheel and trackpad have separate bindings. Settings apply to the
+// selected action regardless of which finger combination invokes it.
+const custom={...trackpadDefaults,twoFinger:'orbit',modified:'pan',
+  reversePan:true,orbitSpeed:150,panSpeed:50,zoomSpeed:200,reverseZoom:true}
+const smooth={...wheel,deltaX:10,deltaY:20}
+assert.deepEqual(movement(smooth,'auto',true,custom),{axis:'orbit',x:-9,y:-18})
+assert.deepEqual(movement({...smooth,altKey:true},'auto',true,custom),{axis:'pan',x:2.5,y:5})
+assert.deepEqual(movement({...smooth,shiftKey:true},'auto',true,custom),{axis:'pan',x:2.5,y:5})
+assert.equal(movement(smooth,'pan',true,custom).axis,'pan')
+assert.deepEqual(movement(smooth,'zoom',true,custom),{axis:'zoom',x:0,y:2.4})
+assert.equal(movement(smooth,'auto',true,{...custom,twoFinger:'zoom'}).axis,'zoom')
+assert.equal(movement(smooth,'auto',true,{...custom,reverseOrbit:true}).x,9)
+for(const device of [wheel,{...wheel,altKey:true},{...wheel,shiftKey:true},{...wheel,deltaMode:1,ctrlKey:true}])
+  assert.deepEqual(movement(device,'auto',false,custom),movement(device,'auto',false))
+assert.equal(movement({...smooth,ctrlKey:true},'auto',true,custom).y,.32)
+assert.equal(movement({...smooth,ctrlKey:true},'auto',true,{...custom,pinch:false}).y,0)
+assert.equal(movement(smooth,'pan',true,{...custom,panSpeed:900}).x,12.5)
+assert.equal(movement(smooth,'pan',true,{...custom,panSpeed:NaN}).x,5)
+const pinchCalls=[]
+for(const pinch of [true,false]){
+  const finish=navigation(element,'auto',async(op,args)=>{pinchCalls.push([op,args]);return true},{...custom,pinch})
+  emit('gesturestart',{scale:1})
+  emit('gesturechange',{scale:1.25})
+  emit('gesturechange',{scale:2})
+  emit('gestureend',{})
+  await frame()
+  finish()
+}
+assert.equal(pinchCalls.length,1)
+assert.equal(pinchCalls[0][0],'magnify')
+assert.ok(Math.abs(pinchCalls[0][1].ratio-.25)<1e-9)
 console.log('Viewport gestures passed')

@@ -6,12 +6,67 @@ use crate::{language::UiLanguage,scene};
 #[serde(rename_all="camelCase")]
 pub(super) enum ScrollMode { #[default] Auto, Pan, Zoom }
 
+#[derive(Clone,Copy,Deserialize,Serialize,Debug,PartialEq,Eq)]
+#[serde(rename_all="camelCase")]
+pub(super) enum TrackpadAction { Pan, Orbit, Zoom }
+
+#[derive(Clone,Copy,Deserialize,Serialize,Debug,PartialEq,Eq)]
+#[serde(default,rename_all="camelCase")]
+pub(super) struct Trackpad {
+    two_finger:TrackpadAction,
+    modified:TrackpadAction,
+    pinch:bool,
+    pan_speed:i32,
+    orbit_speed:i32,
+    zoom_speed:i32,
+    reverse_pan:bool,
+    reverse_orbit:bool,
+    reverse_zoom:bool,
+}
+impl Default for Trackpad {
+    fn default()->Self{
+        Self{
+            two_finger:TrackpadAction::Pan,modified:TrackpadAction::Orbit,pinch:true,
+            pan_speed:100,orbit_speed:100,zoom_speed:100,
+            reverse_pan:false,reverse_orbit:false,reverse_zoom:false,
+        }
+    }
+}
+impl Trackpad {
+    pub(super) fn bounded(mut self)->Self{
+        for speed in [&mut self.pan_speed,&mut self.orbit_speed,&mut self.zoom_speed]{
+            *speed=(*speed).clamp(25,250);
+        }
+        self
+    }
+}
+
+#[cfg(test)]
+mod trackpad_tests {
+    use super::*;
+    #[test]
+    fn old_settings_keep_scroll_mode_and_new_preferences_round_trip(){
+        let mut prefs:Prefs=serde_json::from_str(r#"{"scrollMode":"zoom","theme":2}"#).unwrap();
+        assert!(matches!(prefs.scroll_mode,ScrollMode::Zoom));
+        assert_eq!(prefs.trackpad,Trackpad::default());
+        prefs.trackpad=serde_json::from_str::<Trackpad>(r#"{"twoFinger":"orbit","modified":"pan",
+            "pinch":false,"panSpeed":-8,"orbitSpeed":170,"zoomSpeed":500,"reverseZoom":true}"#).unwrap().bounded();
+        let copy:Prefs=serde_json::from_slice(&serde_json::to_vec(&prefs).unwrap()).unwrap();
+        assert_eq!(copy.trackpad,prefs.trackpad);
+        assert_eq!(copy.theme,2);
+        assert_eq!((copy.trackpad.pan_speed,copy.trackpad.orbit_speed,copy.trackpad.zoom_speed),(25,170,250));
+        assert!(copy.trackpad.reverse_zoom && !copy.trackpad.pinch);
+        assert!(matches!(copy.trackpad.two_finger,TrackpadAction::Orbit));
+    }
+}
+
 #[derive(Default,Clone,Deserialize,Serialize)]
 #[serde(default,rename_all="camelCase")]
 pub(super) struct Prefs {
     #[serde(skip)]
     pub previewing:bool,
     pub scroll_mode:ScrollMode,
+    pub trackpad:Trackpad,
     pub theme:usize,
     pub layout:super::layout::Layout,
     pub saved_layout:Option<super::layout::Layout>,
@@ -49,6 +104,7 @@ impl Prefs {
             .and_then(|p|std::fs::read(p).ok())
             .and_then(|b|serde_json::from_slice::<Self>(&b).ok())
             .unwrap_or_default();
+        prefs.trackpad=prefs.trackpad.bounded();
         if theme!=0{prefs.theme=theme;}
         // Explicit overlay choices set show to Some. Only the inherited
         // defaults duplicated both numbers in the transport.
