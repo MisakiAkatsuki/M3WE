@@ -12,6 +12,9 @@ use glam::{Quat, Vec3};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
+#[path = "gaze_vmd.rs"]
+pub(crate) mod vmd;
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct Gaze {

@@ -100,7 +100,8 @@ impl Review {
             rows.push(Item { search: track.name.to_lowercase(), track, problem, selected: problem.is_none() });
         }
         let mut review = Self {
-            has_layers: !a.motion.phrases.is_empty() || !a.motion.overlays.is_empty()
+            has_layers: crate::gaze::vmd::active(&d.scene, d.actor)
+                || !a.motion.phrases.is_empty() || !a.motion.overlays.is_empty()
                 || a.motion.corrections.iter().any(|c| c.enabled && c.gain > 0),
             version: d.version, actor: d.actor, filtered: (0..rows.len()).collect(), rows,
             query: String::new(), page: 0, assigned, extra: 0, flags: 0, skipped: 0,

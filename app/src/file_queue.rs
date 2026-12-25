@@ -3,12 +3,14 @@ use super::Cmd;
 use crate::{edit::Document, motion::Actor, project, transfer};
 use anyhow::Result;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::AtomicBool;
 
 pub(crate) enum FileOutput {
     Vac(crate::vac::Snapshot),
     Credit(String),
     Vmd(crate::motion::Motion),
     LayeredVmd(Box<Actor>, u32),
+    GazeVmd(Box<crate::gaze::vmd::Snapshot>),
     Vpd(crate::motion::PoseSnapshot),
     Pmm(Box<Document>),
     PmmCopy(Box<Document>, PathBuf),
@@ -105,6 +107,24 @@ fn pmm_snapshot(doc: &Document) -> Result<Box<Document>> {
 }
 
 impl FileOutput {
+    pub(crate) fn model_vmd(doc: &Document, reviewed: Option<crate::motion::Motion>) -> Result<Self> {
+        if crate::gaze::vmd::active(&doc.scene, doc.actor) {
+            let job = crate::gaze::vmd::Snapshot::new(doc, reviewed)?;
+            return Ok(Self::GazeVmd(Box::new(job)));
+        }
+        if let Some(actor) = doc.scene.actors.get(doc.actor)
+            .filter(|a| a.accessory.is_empty() && (reviewed.is_some() || !a.motion.overlays.is_empty()
+                || !a.motion.corrections.is_empty() || !a.motion.phrases.is_empty())) {
+            let mut actor = actor.channel_snapshot();
+            if let Some(motion) = reviewed {
+                actor.motion = motion;
+            }
+            Ok(Self::LayeredVmd(Box::new(actor), doc.scene.end))
+        } else {
+            Ok(Self::Vmd(project::motion_snapshot(&doc.scene, Some(doc.actor))?))
+        }
+    }
+
     pub(crate) fn copy_of(doc:&Document,path:PathBuf)->Result<Self>{
         crate::pmm_out::check_copy(doc)?;
         Ok(Self::PmmCopy(pmm_snapshot(doc)?,path))
@@ -119,14 +139,7 @@ impl FileOutput {
                 doc.frame,
                 doc.has_drafts().then_some(&doc.draft),
             )?),
-            Cmd::Vmd => {
-                if let Some(actor) = doc.scene.actors.get(doc.actor)
-                    .filter(|a| a.accessory.is_empty() && (!a.motion.overlays.is_empty() || !a.motion.corrections.is_empty() || !a.motion.phrases.is_empty())) {
-                    Self::LayeredVmd(Box::new(actor.channel_snapshot()), doc.scene.end)
-                } else {
-                    Self::Vmd(project::motion_snapshot(&doc.scene, Some(doc.actor))?)
-                }
-            }
+            Cmd::Vmd => return Self::model_vmd(doc, None),
             Cmd::SaveSelection => Self::Vmd(transfer::selection_motion(doc)?),
             Cmd::CameraVmd => Self::Vmd(doc.camera_export_motion()?),
             Cmd::Pmm => Self::Pmm(pmm_snapshot(doc)?),
@@ -135,12 +148,26 @@ impl FileOutput {
     }
 
     pub(crate) fn write(self, path: &Path) -> Result<()> {
+        self.write_with_progress(path, &AtomicBool::new(false), |_, _| {})
+    }
+
+    pub(crate) fn frames(&self) -> u32 {
+        match self {
+            Self::GazeVmd(job) => job.frames(),
+            _ => 1,
+        }
+    }
+
+    pub(crate) fn write_with_progress(
+        self, path: &Path, stop: &AtomicBool, publish: impl FnMut(u32, u32),
+    ) -> Result<()> {
         let dest = project::local(path, true)?;
         match self {
             Self::Vac(data) => data.write(&dest),
             Self::Credit(text) => Document::write_credit_text(&dest, &text),
             Self::Vpd(data) => data.write(&dest),
             Self::Vmd(data) => crate::motion::save_vmd(&dest, &data),
+            Self::GazeVmd(job) => job.write(&dest, stop, publish),
             Self::LayeredVmd(actor, end) => {
                 let data = project::model_motion_snapshot(&actor, end)?;
                 crate::motion::save_vmd(&dest, &data)

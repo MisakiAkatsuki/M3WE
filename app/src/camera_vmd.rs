@@ -163,9 +163,9 @@ impl Document {
     }
 }
 
-fn save_new(path: &Path, data: &[u8], stop: &AtomicBool) -> Result<()> {
+pub(crate) fn save_new(path: &Path, data: &[u8], stop: &AtomicBool) -> Result<()> {
     let cancelled = || stop.load(Ordering::Relaxed);
-    ensure!(!cancelled(), "カメラの追従変換を中止しました");
+    ensure!(!cancelled(), "VMDの書き出しを中止しました");
     let path = project::local(path, true)?;
     // No output is opened during simulation. An existing or newly occupied
     // destination must never be truncated or enter this writer's cleanup.
@@ -173,11 +173,11 @@ fn save_new(path: &Path, data: &[u8], stop: &AtomicBool) -> Result<()> {
         .context("新規 VMD を作成できません。別の名前を指定してください")?;
     let result = (|| -> Result<()> {
         for chunk in data.chunks(1024 * 1024) {
-            ensure!(!cancelled(), "カメラの追従変換を中止しました");
+            ensure!(!cancelled(), "VMDの書き出しを中止しました");
             file.write_all(chunk)?;
         }
         file.sync_all()?;
-        ensure!(!cancelled(), "カメラの追従変換を中止しました");
+        ensure!(!cancelled(), "VMDの書き出しを中止しました");
         Ok(())
     })();
     drop(file);

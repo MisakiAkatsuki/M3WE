@@ -454,6 +454,14 @@ fn bake_camera(d: &Document, from: u32, to: u32) -> Result<Vec<CameraKey>> {
 // Include parents that become active later in the shot. Their dynamics must
 // run from zero even if the camera first attaches near the end of the shot.
 fn camera_actors(s: &Scene, to: u32) -> Vec<usize> {
+    sampling_actors(s, to, &[], [s.rig.camera])
+}
+
+/// The output camera can change during gaze tracking. Include all of its
+/// possible mounts and targets, and the external parents of every dependency.
+pub(crate) fn sampling_actors(
+    s: &Scene, to: u32, models: &[usize], cameras: impl IntoIterator<Item = usize>,
+) -> Vec<usize> {
     let mut needed = vec![false; s.actors.len()];
     let mut pending = Vec::new();
     let add = |actor: usize, needed: &mut [bool], pending: &mut Vec<usize>| {
@@ -462,11 +470,16 @@ fn camera_actors(s: &Scene, to: u32) -> Vec<usize> {
             pending.push(actor);
         }
     };
-    crate::target_camera::dependencies(s,s.rig.camera, |id| add(id,&mut needed,&mut pending));
-    for (index, key) in s.camera.iter().enumerate() {
-        if index > 0 && key.frame > to { break; }
-        if let Some((owner, _)) = key.parent {
-            add(owner, &mut needed, &mut pending);
+    for &id in models {
+        add(id, &mut needed, &mut pending);
+    }
+    for camera in cameras {
+        crate::target_camera::dependencies(s, camera, |id| add(id, &mut needed, &mut pending));
+        for (index, key) in s.camera_track(camera).iter().enumerate() {
+            if index > 0 && key.frame > to { break; }
+            if let Some((owner, _)) = key.parent {
+                add(owner, &mut needed, &mut pending);
+            }
         }
     }
     while let Some(i) = pending.pop() {

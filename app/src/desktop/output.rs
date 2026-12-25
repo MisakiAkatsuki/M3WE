@@ -66,9 +66,7 @@ impl Editor{
                     return Ok(json!({"vmdReview":review.describe(d)}))
                 };
                 review.accept(selection)?;
-                let mut actor=d.scene.actors[d.actor].channel_snapshot();
-                actor.motion=review.snapshot(d)?;
-                prepared=Some(crate::app::file_queue::FileOutput::LayeredVmd(Box::new(actor),d.scene.end));
+                prepared=Some(crate::app::file_queue::FileOutput::model_vmd(d,Some(review.snapshot(d)?))?);
             } else {
                 ensure!(selection.is_none(),"トラックが変わりました。書き出しを開き直してください");
             }
@@ -95,6 +93,18 @@ impl Editor{
             crate::pmm_out::check_copy(d)?;
         }else if matches!(action,Cmd::Pmm){
             crate::pmm_out::check_scene(d)?;
+        }
+        if crate::gaze::vmd::active(&d.scene,d.actor)
+            && (kind=="vmd" || (kind=="selection" && !crate::transfer::selection_options(d)?.0)) {
+            let title=if en{"Gaze tracking in VMD"}else{"視線の追従とVMD出力"};
+            let info=match (kind=="selection",en) {
+                (true,true)=>"Only the selected keys will be saved. To include gaze tracking, export the entire model motion as VMD.".to_owned(),
+                (true,false)=>"選択したキーだけを書き出します。視線の追従も含める場合は、モデル全体のモーションをVMDに書き出してください。".to_owned(),
+                (false,true)=>format!("Gaze tracking will be converted to rotation keys on the affected bones at every frame from 0 to {}. The original keys in the project will stay unchanged.",d.scene.end),
+                (false,false)=>format!("0～{} Fの各フレームで、視線の追従を対象ボーンの回転キーに変換します。作品内の元のキーは変わりません。",d.scene.end),
+            };
+            if rfd::MessageDialog::new().set_parent(&self.window).set_title(title).set_description(info)
+                .set_buttons(rfd::MessageButtons::OkCancel).show()!=rfd::MessageDialogResult::Ok{return Ok(())}
         }
         if kind=="vmd" && d.scene.actors.get(d.actor).is_some_and(|a| a.accessory.iter().any(|k|k.parent.is_some())) {
             let title=if en{"Accessory motion"}else{"アクセサリのモーション"};
@@ -138,7 +148,7 @@ impl Editor{
             else{Some(FileOutput::snapshot(d,&action)?)};
         let owner=d.mcp_id;
         let name=d.name.clone();
-        let total=if camera.is_some(){d.scene.end+1}else{1};
+        let total=if camera.is_some(){d.scene.end+1}else{data.as_ref().map_or(1,FileOutput::frames)};
         let stop=Arc::new(AtomicBool::new(false));
         self.ticket+=1;
         let id=self.ticket;
@@ -148,12 +158,13 @@ impl Editor{
         std::thread::Builder::new().name("M3WE asset export".into()).spawn(move||{
             let result=(||->Result<Finished>{
                 ensure!(!stop.load(Ordering::Relaxed),"中止しました");
+                let publish=|i:u32,n:u32|{
+                    let _=window.emit("output-progress",json!({"id":id,"frame":i,"number":i,
+                        "percent":i*100/n.max(1),"part":1,"parts":1,"canCancel":true}));
+                };
                 if let Some(vmd)=camera{
-                    vmd.write(&path,&stop,|i,n|{
-                        let _=window.emit("output-progress",json!({"id":id,"frame":i,"number":i,
-                            "percent":i*100/n.max(1),"part":1,"parts":1,"canCancel":true}));
-                    })?;
-                }else if let Some(file)=data{file.write(&path)?;}
+                    vmd.write(&path,&stop,publish)?;
+                }else if let Some(file)=data{file.write_with_progress(&path,&stop,publish)?;}
                 Ok(Finished{id,path:Some(path),preview:None,frame:None})
             })();
             let _=tx.send(Mail::Exported(result));
