@@ -173,7 +173,7 @@ impl Document {
                 .as_str()
             {
                 "vpd" => ("ポーズ", "Pose"),
-                "vsq" | "vsqx" => ("歌唱", "Vocals"),
+                x if crate::vsq::EXTENSIONS.contains(&x) => ("歌唱", "Vocals"),
                 _ => ("モーション", "Motion"),
             };
             Some(AssetRow { role, title: name.into(), info: AssetInfo::Motion })
