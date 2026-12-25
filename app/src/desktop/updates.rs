@@ -25,7 +25,22 @@ impl Service {
 }
 
 type Response = std::result::Result<Value, String>;
-const RELEASES: &str = "https://github.com/MisakiAkatsuki/M3WE/releases/download";
+pub(super) const SUPPORTED: bool = cfg!(any(
+    all(windows, target_arch = "x86_64"),
+    all(target_os = "macos", target_arch = "aarch64")
+));
+#[cfg(target_os = "macos")]
+#[path = "../macos/update.rs"]
+mod mac;
+
+type UpdateResult<T> = std::result::Result<T, &'static str>;
+const RELEASES: &str = "https://sunrisemoon.net/program/m3we/updates";
+const WINDOWS: &str = "windows-x86_64";
+const MAC: &str = "darwin-aarch64";
+const TARGET: &str = if cfg!(windows) { WINDOWS } else { MAC };
+const MANIFEST_LIMIT: usize = 256 * 1024;
+const PACKAGE_LIMIT: usize = 512 * 1024 * 1024;
+
 fn dated_build(version:&str)->Option<String>{
     let mut parts=version.split('.');
     let yy=parts.next()?.parse::<u16>().ok()?;
@@ -39,53 +54,85 @@ fn dated_build(version:&str)->Option<String>{
     if !(1..=max).contains(&(md%100)){return None}
     Some(format!("20{yy:02}{md:04}.{build}"))
 }
-fn allowed(version: &str, url: &str) -> bool {
+fn allowed(version: &str, target: &str, url: &str) -> bool {
+    let suffix = match target {
+        WINDOWS => "x64-setup.exe",
+        MAC => "aarch64.app.tar.gz",
+        _ => return false,
+    };
     dated_build(version).is_some_and(|label|
-        url == format!("{RELEASES}/v{label}/M3WE_{label}_x64-setup.exe"))
+        url == format!("{RELEASES}/v{label}/M3WE_{label}_{suffix}"))
 }
 
-async fn check(window: &WebviewWindow) -> std::result::Result<Option<Update>, &'static str> {
-    let updater=window.app_handle().updater_builder()
-        .timeout(Duration::from_secs(12))
-        .build().map_err(|_|"config")?;
-    let mut release=updater.check().await.map_err(|error|match error{
-        tauri_plugin_updater::Error::ReleaseNotFound=>"unpublished",
-        tauri_plugin_updater::Error::TargetsNotFound(_)=>"unpublished",
-        tauri_plugin_updater::Error::Reqwest(e) if e.status().is_some_and(|s|s.as_u16()==404)=>"unpublished",
-        _=>"network"
+// Bound both declared and streamed sizes. Never follow a redirect, even to
+// another HTTPS host. Only the fixed feed and the checked platform URL enter here.
+async fn fetch(url: &str, limit: usize, timeout: u64, mut progress: impl FnMut(usize, Option<u64>))
+    -> UpdateResult<Vec<u8>> {
+    use reqwest::{Client, StatusCode, redirect::Policy};
+    let client = Client::builder().https_only(true).redirect(Policy::none())
+        .timeout(Duration::from_secs(timeout)).build().map_err(|_| "network")?;
+    let mut response = client.get(url).send().await.map_err(|_| "network")?;
+    match response.status() {
+        StatusCode::OK => {}
+        StatusCode::NOT_FOUND | StatusCode::NO_CONTENT => return Err("unpublished"),
+        status if status.is_redirection() => return Err("source"),
+        _ => return Err("network"),
+    }
+    let total = response.content_length();
+    if total.is_some_and(|length| length > limit as u64) { return Err("size") }
+    let mut bytes = Vec::new();
+    while let Some(chunk) = response.chunk().await.map_err(|_| "network")? {
+        if chunk.len() > limit - bytes.len() { return Err("size") }
+        bytes.try_reserve(chunk.len()).map_err(|_| "size")?;
+        bytes.extend_from_slice(&chunk);
+        progress(bytes.len(), total);
+    }
+    Ok(bytes)
+}
+
+async fn check(window: &WebviewWindow) -> UpdateResult<Option<Update>> {
+    #[cfg(target_os = "macos")]
+    mac::installed()?;
+    let updater = window.app_handle().updater_builder().target(TARGET)
+        .build().map_err(|_| "config")?;
+    let bytes = fetch(&format!("{RELEASES}/latest.json"), MANIFEST_LIMIT, 12, |_, _| {}).await?;
+    let raw: Value = serde_json::from_slice(&bytes).map_err(|_| "source")?;
+    // Tauri compares numeric versions, rejects old/equal builds and requires
+    // a signed version when restoring metadata. No client-supplied manifest.
+    let release = updater.restore_update(raw).map_err(|error| match error {
+        tauri_plugin_updater::Error::TargetNotFound(_) |
+        tauri_plugin_updater::Error::TargetsNotFound(_) => "unpublished",
+        _ => "source",
     })?;
-    if let Some(u)=&mut release {
-        if !allowed(&u.version,u.download_url.as_str()) || u.signature.is_empty() {
+    if let Some(u) = &release {
+        // Check the original spelling too, before URL normalization could
+        // obscure a different path, credentials, port or manifest format.
+        let entry = &u.raw_json["platforms"][TARGET];
+        if u.raw_json["version"] != u.version || entry["url"] != u.download_url.as_str()
+            || entry["signature"] != u.signature || u.signature.trim().is_empty()
+            || !allowed(&u.version, TARGET, u.download_url.as_str()) {
             return Err("source")
         }
-        u.timeout=Some(Duration::from_secs(300));
     }
     Ok(release)
 }
 
-async fn download(window: &WebviewWindow, update:&Update, id:u64, stop:oneshot::Receiver<()>)
-    ->std::result::Result<Vec<u8>, &'static str>{
-    let mut received=0usize;
-    let mut next=0;
-    let mut fetching=pin!(update.download(|chunk,total|{
-        received+=chunk;
-        if received>=next || total==Some(received as u64) {
-            let _=window.emit("update-bytes",(id,received,total));
-            next=received.saturating_add(256*1024);
+async fn download(window: &WebviewWindow, update: &Update, id: u64, stop: oneshot::Receiver<()>)
+    -> UpdateResult<Vec<u8>> {
+    let mut next = 0;
+    let mut fetching = pin!(fetch(update.download_url.as_str(), PACKAGE_LIMIT, 300, |received, total| {
+        if received >= next || total == Some(received as u64) {
+            let _ = window.emit("update-bytes", (id, received, total));
+            next = received.saturating_add(256 * 1024);
         }
-    },||{}));
-    let mut stop=pin!(stop);
-    poll_fn(|cx|{
-        if stop.as_mut().poll(cx).is_ready(){return std::task::Poll::Ready(Err("cancelled"))}
-        fetching.as_mut().poll(cx).map(|result|result.map_err(|e|match e {
-            tauri_plugin_updater::Error::Minisign(_)
-            |tauri_plugin_updater::Error::MissingSignedVersion
-            |tauri_plugin_updater::Error::SignedVersionMismatch{..}
-            |tauri_plugin_updater::Error::Base64(_)
-            |tauri_plugin_updater::Error::SignatureUtf8(_)=>"signature",
-            _=>"download",
-        }))
-    }).await
+    }));
+    let mut stop = pin!(stop);
+    let bytes = poll_fn(|cx| {
+        if stop.as_mut().poll(cx).is_ready() { return std::task::Poll::Ready(Err("cancelled")) }
+        fetching.as_mut().poll(cx)
+    }).await?;
+    update.verify(&bytes).map_err(|_| "signature")?;
+    Ok(bytes)
 }
 
 #[tauri::command]
@@ -93,7 +140,7 @@ pub(super) async fn update_control(
     service: tauri::State<'_,Service>, bridge: tauri::State<'_,Bridge>,
     window: WebviewWindow, op:String, version:Option<String>, id:Option<u64>,
 )->Response{
-    if window.label()!="main" || service.diagnostic || !cfg!(windows){return Err("unavailable".into())}
+    if window.label()!="main" || service.diagnostic || cfg!(m3we_ui_check) || !SUPPORTED{return Err("unavailable".into())}
     let slot=&service.staging;
     if op=="cancel" {
         let mut s=slot.lock().map_err(|_|"busy")?;
@@ -179,53 +226,83 @@ fn other_instance() -> bool {
         found
     }
 }
-#[cfg(not(windows))]
-fn other_instance()->bool{true}
+#[cfg(target_os = "macos")]
+use mac::other_instance;
 
 impl Editor {
     pub(super) fn install_update(&mut self,slot:Shared)->Response {
         let mut s=slot.lock().map_err(|_|"busy")?;
+        let release=s.current.as_ref().ok_or("changed")?;
+        let bytes=s.verified.as_deref().ok_or("changed")?;
         if self.decision.is_some() || self.after_write.is_some() || self.pending_writes()
             || !self.loading.is_empty() || !self.calculating.is_empty() || self.models.open()
-            || self.play.is_some() || self.start_preparation.is_some() || self.bench.is_some()
-            || self.access.grant()!="off" {return Err("working".into())}
+            || self.change.reading.is_some() || self.change.pending.is_some() || self.dialog.is_some()
+            || self.play.is_some() || self.residency.play.is_some() || self.start_preparation.is_some()
+            || self.bench.is_some() || self.access.grant()!="off" {return Err("working".into())}
         if self.pmd.dirty() || self.tabs.iter().any(|d|d.dirty()||d.draft_count()!=0){
             return Err("unsaved".into())
         }
         if other_instance(){return Err("running".into())}
-        let release=s.current.as_ref().ok_or("changed")?.clone();
-        let bytes=s.verified.take().ok_or("changed")?;
         self.prefs.layout.remember(&self.window);
         if self.prefs.remember(&self.window).is_err(){
-            s.verified=Some(bytes);
             return Err("settings".into())
         }
-        // The official installer verifies the signature again before writing.
-        if release.install(&bytes).is_err(){
-            s.verified=Some(bytes);
-            return Err("install".into())
+        // Each platform verifies the package again immediately before use.
+        #[cfg(windows)]
+        release.install(bytes).map_err(|_|"install")?;
+        #[cfg(target_os = "macos")]
+        {
+            release.verify(bytes).map_err(|_|"signature")?;
+            mac::install(bytes,&release.version)?;
+            self.recovery.finish();
+            self.shutdown=true;
+            self.window.app_handle().exit(0);
         }
+        s.verified=None;
         Ok(Value::Null)
     }
 }
 
 #[cfg(test)]
-mod tests{
+mod tests {
     use super::*;
+
     #[test]
-    fn updates_require_the_exact_tag_product_and_tls(){
-        let exe="M3WE_20261225.2_x64-setup.exe";
-        let valid=format!("{RELEASES}/v20261225.2/{exe}");
-        assert!(allowed("26.1225.2",&valid));
+    fn updates_require_the_exact_tag_product_and_tls() {
+        for (target,suffix) in [(WINDOWS,"x64-setup.exe"), (MAC,"aarch64.app.tar.gz")] {
+            let valid = format!("{RELEASES}/v20261225.2/M3WE_20261225.2_{suffix}");
+            assert!(allowed("26.1225.2",target,&valid));
+            assert!(!allowed("26.1225.3",target,&valid));
+            assert!(!allowed("26.1225.2",if target==MAC { WINDOWS } else { MAC },&valid));
+            for altered in [
+                valid.replace("https:","http:"), valid.replace(".net/",".net.example.org/"),
+                valid.replace(".net/",".net:443/"), valid.replace("//","//name@"),
+                valid.replace("/updates/","/other/"), valid.replace("/updates/","/a/../updates/"),
+                valid.replace("/v20261225.2/","/v20261225.3/"), valid.replace("M3WE_","Other_"),
+                format!("{valid}?a=1"), format!("{valid}#fragment")
+            ] {
+                assert!(!allowed("26.1225.2",target,&altered))
+            }
+        }
         assert_eq!(dated_build("27.101.1").as_deref(),Some("20270101.1"));
         assert_eq!(dated_build("28.229.1").as_deref(),Some("20280229.1"));
-        for bad in ["27.229.1","27.1232.1","27.100.2","27.101.0","27.0101.1","27.101.1.2"]{
+        for bad in ["27.229.1","27.1232.1","27.100.2","27.101.0","27.0101.1",
+                    "27.101.1.2","27.101.65536","v27.101.1","27.101.1-beta"] {
             assert!(dated_build(bad).is_none())
         }
-        for altered in [valid.replace("https:","http:"),valid.replace("github.com","github.com.example.org"),
-            valid.replace("/v20261225.2/","/v20261225.3/"),valid.replace("M3WE_","Other_"),format!("{valid}?a=1")]{
-            assert!(!allowed("26.1225.2",&altered))
+    }
+
+    #[test]
+    fn both_platforms_require_the_same_feed_key_and_signed_version() {
+        let win: Value = serde_json::from_str(include_str!("../../tauri.windows.conf.json")).unwrap();
+        let mac: Value = serde_json::from_str(include_str!("../../tauri.macos.conf.json")).unwrap();
+        for config in [&win,&mac] {
+            let updater = &config["plugins"]["updater"];
+            assert_eq!(updater["endpoints"],json!([format!("{RELEASES}/latest.json")]));
+            assert_eq!(updater["requireSignedVersion"],true);
+            assert!(updater["pubkey"].as_str().is_some_and(|key| !key.is_empty()));
         }
-        assert!(!allowed("26.1225.3",&valid))
+        assert_eq!(win["plugins"]["updater"]["pubkey"],mac["plugins"]["updater"]["pubkey"]);
+        assert_eq!(win["bundle"]["windows"]["allowDowngrades"],false);
     }
 }

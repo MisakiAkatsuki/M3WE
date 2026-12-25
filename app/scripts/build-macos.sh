@@ -30,6 +30,7 @@ out="$work/M3WE.app/Contents"
 mkdir -p "$out/MacOS" "$out/Resources" "$dest"
 cp target/release/M3WE "$out/MacOS/"
 cp assets/M3WE.icns ../LICENSE "$out/Resources/"
+cp assets/README.md "$out/Resources/Artwork.md"
 node scripts/notices-macos.mjs > "$out/Resources/THIRD_PARTY_NOTICES.txt"
 python3 - "$out/Info.plist" <<'PY'
 from pathlib import Path
