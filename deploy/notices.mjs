@@ -20,6 +20,7 @@ const license=/^(?:licen[sc]e|notice|copyright|copying|unlicense)(?:$|[-._])/i
 function texts(folder){
   if(/old/i.test(path.basename(folder)))fail('対象外のフォルダーです')
   return fs.readdirSync(folder,{withFileTypes:true}).filter(entry=>entry.isFile()&&license.test(entry.name))
+    .sort((a,b)=>a.name<b.name?-1:a.name>b.name?1:0)
     .map(entry=>[entry.name,read(path.join(folder,entry.name))])
 }
 const common=(key,file)=>read(path.join(cargo,key,file))
@@ -48,7 +49,9 @@ function entry(kind,key,version,rights,home,checksum,files,fallback){
   })
   sources.set(kind+' '+key+' '+version,{kind,key,version,rights,home,checksum,refs,fallback})
 }
-for(const row of new Set(list.slice(1).map(s=>s.replace(/ \(\*\)$/,'')))){
+// Number notices consistently even when Cargo visits the same dependencies
+// in a different order, e.g. after adding dependencies for another platform.
+for(const row of [...new Set(list.slice(1).map(s=>s.replace(/ \(\*\)$/,'')))].sort()){
   const [pkg,rights]=row.split('|')
   const [name,tag]=pkg.split(' ')
   const version=tag.slice(1),key=name+'-'+version
