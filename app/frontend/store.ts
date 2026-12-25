@@ -46,7 +46,7 @@ export type Workspace={
   modelAdd:import('./ModelAdd').Candidates|null,
   pmd:import('./Pmd').Draft|null,
   savedPng:boolean,
-  v:number, basis?:number|null, tabs:Tab[], tab:string, flags:{pmmCopy:'missing'|'rig'|'structure'|'ready',undo:boolean,redo:boolean,paste:boolean,manual:boolean,pending:number,register:boolean},startScreen:boolean,
+  v:number, basis?:number|null, tabs:Tab[], tab:string, flags:{pmmCopy:'missing'|'rig'|'structure'|'ready',undo:boolean,redo:boolean,paste:boolean,manual:boolean,morphReset:boolean,pending:number,register:boolean},startScreen:boolean,
   diagnosticMode?:'clips'|'graph'|null,
   selectionOnly?:boolean,selectedCount?:number,
   busy:{opens:number,writes:string[],capturing:number},revision:string,

@@ -149,7 +149,7 @@ impl Document {
             self.draft.manual
         }
     }
-    fn reviewing_face_reset(&self) -> bool {
+    pub(crate) fn reviewing_face_reset(&self) -> bool {
         self.draft.frame == self.frame
             && self
                 .face_controls
@@ -325,7 +325,7 @@ impl Document {
         self.commit_keys(before);
         Ok(indices.len())
     }
-    fn preview_neutral(&mut self) -> Result<usize> {
+    pub(crate) fn preview_neutral(&mut self) -> Result<usize> {
         ensure!(
             self.draft_count() == 0 || self.has_drafts(),
             "未登録キーのあるフレームに戻ってください"
@@ -352,7 +352,7 @@ impl Document {
         self.preview_changed(changed.iter().all(|(_, name)| self.visual_morph(self.actor, name)));
         Ok(changed.len())
     }
-    fn revert_faces(&mut self) {
+    pub(crate) fn revert_faces(&mut self) {
         let visual = self.visual_drafts_only();
         if self.reviewing_face_reset() {
             self.face_controls.reset.retain(|key, before| {
@@ -409,7 +409,47 @@ impl Document {
 
 #[cfg(test)]
 mod tests {
-    use super::{Document, Target, morphs};
+    use super::{Document, Target, morphs, PANELS};
+
+    #[test]
+    fn all_expressions_only_touch_the_current_model_and_frame() -> anyhow::Result<()> {
+        let mut scene = crate::test_scene::scene();
+        scene.actors.push(scene.actors[0].clone());
+        let mut d = Document::new(scene, None);
+        d.seek(40);
+        d.set_range(10, 90);
+        let history = d.undo.len();
+        d.draft.manual = true;
+        d.choose(Target::Face(1, "あ".into()));
+        d.stage_face(0.85);
+        d.choose(Target::Bone(0, "右腕".into()));
+        d.modify_value(3, 20.);
+        d.choose(Target::Face(0, "あ".into()));
+        d.stage_face(0.45);
+        let count = morphs(&d).iter().filter(|m| PANELS.contains(&m.panel)).count();
+        let original = d.scene.actors[0].motion.faces["あ"].clone();
+        assert!(d.preview_neutral()? > 0);
+        assert_eq!(d.property_values()[0], 0.);
+        assert_eq!(d.undo.len(), history);
+        d.revert_faces();
+        assert_eq!(d.property_values()[0], 0.45);
+        assert_eq!(d.record_faces(None, true)?, count);
+        assert_eq!(d.undo.len(), history + 1);
+        assert_eq!(d.draft_count(), 2);
+        assert_eq!(d.draft.faces[&(1, "あ".into())], 0.85);
+        assert!(d.draft.changes.contains_key(&(0, "右腕".into())));
+        assert_eq!(d.property_values()[0], 0.45);
+        for m in morphs(&d).iter().filter(|m| PANELS.contains(&m.panel)) {
+            assert!(Target::Face(0, m.name.clone()).has_key(&d.scene, 40));
+            assert!(!Target::Face(1, m.name.clone()).has_key(&d.scene, 40));
+        }
+        assert_eq!((d.frame, d.start, d.last), (40, 10, 90));
+        d.history(false);
+        assert_eq!(d.scene.actors[0].motion.faces["あ"], original);
+        d.history(true);
+        assert_eq!(d.property_values()[0], 0.45);
+        Ok(())
+    }
 
     #[test]
     fn pending_pose_history_is_frame_local_and_keeps_reset_and_model_scope() -> anyhow::Result<()> {
