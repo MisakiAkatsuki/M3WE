@@ -1,10 +1,13 @@
 import {commandKey} from './platform'
+import {useRef,useState,useLayoutEffect} from 'react'
+import {createPortal} from 'react-dom'
+import {composing} from './typing'
 import {selectRow,rowTip} from './ClipTracks'
 import {pose} from './Handles'
 import type {MenuItem} from './widgets'
 import {send,t,equal} from './store'
 import type {Workspace,EventTrack} from './store'
-import {Btn,Icon,Menu,NumberBox,Switch} from './widgets'
+import {Btn,SearchBox,Icon,Menu,NumberBox,Switch} from './widgets'
 import {physicsSection} from './Physics'
 import {item,showObject} from './Objects'
 
@@ -25,17 +28,109 @@ export function EventName({r,s}:{r:EventTrack,s:Workspace}){
   </div>
 }
 
-export function RecordButton({s}:{s:Workspace}){
+export function RecordButton({s,close}:{s:Workspace,close?:()=>void}){
   const {armed,choices,active}=s.events
   const picked=!active&&typeof s.target==='object'&&'Bone' in s.target?s.handles.picked.length:0
-  const label=armed>1?t(armed+' 行を登録','Key '+armed+' rows'):picked>1?t(picked+' 本を登録','Key '+picked+' bones'):t('キー登録','Set key')
+  const label=armed>1?t(armed+' 行を登録','Key '+armed+' tracks'):picked>1?t(picked+' 本を登録','Key '+picked+' bones'):t('キー登録','Set key')
   const target=armed>1?choices.filter(c=>c.active||c.owner).map(c=>c.label).join(' / '):
     active?s.events.rows.find(r=>equal(r.target,active))?.name:picked>1?t('選択ボーン','Selected bones'):s.title
-  return <Btn tip={label+'　'+(target??'')+'  Enter'} icon="key" className="key-action record-now" onClick={()=>send('recordRow',{},s.tab)}>{label}</Btn>
+  return <Btn tip={label+'　'+(target??'')+(close?'':'  Enter')} icon="key" className="key-action record-now" aria-live={close?'polite':undefined} onClick={()=>{close?.();void send('recordRow',{},s.tab)}}>{label}</Btn>
+}
+
+function RecordingTargets({s,anchor,actions,close}:{
+  s:Workspace,anchor:HTMLButtonElement,actions:MenuItem[],close:()=>void
+}){
+  const {choices,armed}=s.events
+  const [query,setQuery]=useState('')
+  const dialog=useRef<HTMLDialogElement>(null)
+  const input=useRef<HTMLInputElement>(null)
+  const needle=query.normalize('NFKC').trim().toLowerCase()
+  const owner=choices.find(c=>c.owner)
+  const matches=choices.filter(c=>!c.owner&&c.label.normalize('NFKC').toLowerCase().includes(needle))
+  useLayoutEffect(()=>{
+    const el=dialog.current!
+    const place=()=>{
+      const box=anchor.getBoundingClientRect()
+      const above=Math.min(innerHeight,box.top)-10,below=innerHeight-Math.max(0,box.bottom)-10
+      const up=above>below
+      el.style.maxHeight=Math.max(0,up?above:below)+'px'
+      el.style.left=Math.max(4,Math.min(box.left,innerWidth-el.offsetWidth-4))+'px'
+      el.style.top=up?'auto':Math.max(4,box.bottom+4)+'px'
+      el.style.bottom=up?Math.max(4,innerHeight-box.top+4)+'px':'auto'
+    }
+    el.showModal()
+    place()
+    const initial=input.current??el.querySelector<HTMLInputElement>('.record-choices input')
+    initial?.focus({preventScroll:true})
+    // Dock layout and command-strip scroll buttons settle after a window resize.
+    // Reposition on layout changes, never on every playback tick.
+    let frame=0
+    const observer=new ResizeObserver(()=>{
+      cancelAnimationFrame(frame)
+      frame=requestAnimationFrame(place)
+    })
+    for(const node of [document.documentElement,anchor.closest('.tl-main'),anchor.closest('.command-window')]){
+      if(node)observer.observe(node)
+    }
+    return ()=>{observer.disconnect();cancelAnimationFrame(frame);el.close()}
+  },[anchor])
+  const title=t('同時にキーを登録','Set keys on multiple tracks')
+  return createPortal(<dialog ref={dialog} className="record-picker" role="dialog" aria-label={title}
+    onClick={e=>{
+      if(e.target!==e.currentTarget)return
+      const r=e.currentTarget.getBoundingClientRect()
+      if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)close()
+    }}
+    onCancel={e=>{e.preventDefault();close()}} onWheel={e=>e.stopPropagation()}
+    onKeyDown={e=>{
+      e.stopPropagation()
+      if(e.defaultPrevented||composing(e)||commandKey(e)||e.altKey||e.shiftKey)return
+      if(e.key==='Escape'){e.preventDefault();close();return}
+      const field=e.target===input.current
+      const checks=Array.from(e.currentTarget.querySelectorAll<HTMLInputElement>('.record-choices input'))
+      const index=checks.indexOf(e.target as HTMLInputElement)
+      if(!field&&index<0)return
+      if(e.key==='Enter'){
+        e.preventDefault()
+        if(index>=0)checks[index].click()
+        else if(checks.length===1)checks[0].click()
+        else checks[0]?.focus()
+        return
+      }
+      const next=e.key==='ArrowDown'?index+1:e.key==='ArrowUp'?(field?checks.length-1:index-1):
+        !field&&e.key==='Home'?0:!field&&e.key==='End'?checks.length-1:null
+      if(next==null)return
+      e.preventDefault()
+      if(next<0)input.current?.focus()
+      else checks[next]?.focus()
+    }}>
+    <header><strong>{title}</strong><span className="spring"/>
+      <Btn icon="close" tip={t('閉じる  Esc','Close  Esc')} onClick={close}/></header>
+    {actions.length>0&&<div className="pending-keys">{actions.map((item,i)=>typeof item==='string'?
+      item&&<span key={i}>{item}</span>:<Btn key={i} tip={item.label} onClick={()=>{close();item.run()}}>{item.label}</Btn>)}</div>}
+    {owner&&<div className="record-owner"><span>{t('現在の行','Current track')}</span>
+      <strong className="text" title={owner.label}>{owner.label}</strong></div>}
+    {choices.length>9&&<SearchBox label={t('追加する行を検索','Find tracks to add')} value={query}
+      field={input} change={setQuery} onEmptyEscape={close}/>}
+    <div className="record-choices" role="group" aria-label={t('追加する行','Additional tracks')}>
+      {matches.map(c=><label key={JSON.stringify(c.id)}>
+        <input type="checkbox" checked={c.active} onChange={()=>send('arm',{target:c.id},s.tab)}/>
+        <span className="text" title={c.label}>{c.label}</span>
+      </label>)}
+      {!matches.length&&<p className="empty" role="status">{t('該当する行がありません','No matching tracks')}</p>}
+    </div>
+    <footer>
+      <Btn tip={t('追加した行の選択を解除','Clear additional tracks')} disabled={armed<=1}
+        onClick={()=>send('arm',{target:null},s.tab)}>{t('追加選択を解除','Clear selection')}</Btn>
+      <span className="spring"/>
+      <RecordButton s={s} close={close}/>
+    </footer>
+  </dialog>,document.body)
 }
 
 export function RecordTools({s}:{s:Workspace}){
-  const {choices,armed}=s.events
+  const {choices}=s.events
+  const [anchor,setAnchor]=useState<HTMLButtonElement|null>(null)
   const pending=s.flags.pending
   const multiple=typeof s.target==='object'&&'Bone' in s.target&&s.handles.picked.length>1&&!s.events.active
 
@@ -49,19 +144,18 @@ export function RecordTools({s}:{s:Workspace}){
     if(items.length)items.push('')
     items.push({label:t('選択したボーンを登録','Key selected bones')+'　'+s.handles.picked.length,run:()=>pose('record')})
   }
-  if(choices.length){
-    if(items.length)items.push('')
-    items.push(t('同時に登録','Record together'),
-      ...choices.map(o=>({label:o.label,checked:o.active,disabled:o.owner,run:()=>send('arm',{target:o.id})})),
-      '',{label:t('追加選択を解除','Clear additional tracks'),disabled:armed<=1,run:()=>send('arm',{target:null})})
-  }
   const tip=pending?t('未登録の編集','Pending changes')+' '+pending:
     multiple?t('選択したボーンを登録','Key selected bones'):
-    choices.length?t('同時にキーを登録するトラック','Key additional tracks together'):t('登録する行は選択中の1行のみ','Only the active track is available')
+    choices.length?t('同時にキーを登録する行を選択','Choose additional tracks to key'):t('登録する行は選択中の1行のみ','Only the active track is available')
   return <>
     <RecordButton s={s}/>
+    {choices.length?<Btn tip={tip} className={'record-options'+(pending?' key-action':'')} aria-haspopup="dialog"
+      aria-expanded={!!anchor} onClick={e=>setAnchor(e.currentTarget)}>
+      {pending>0&&<span>{pending>99?'99+':pending}</span>}{pending<10&&<Icon name="down" size={12}/>}
+    </Btn>:
     <Menu className={'record-options'+(pending?' key-action':'')} tip={tip} disabled={!items.length}
-      arrow={pending<10} items={items}>{pending>0?<span>{pending>99?'99+':pending}</span>:null}</Menu>
+      arrow={pending<10} items={items}>{pending>0?<span>{pending>99?'99+':pending}</span>:null}</Menu>}
+    {!!choices.length&&anchor&&<RecordingTargets s={s} anchor={anchor} actions={items} close={()=>setAnchor(null)}/>}
   </>
 }
 
