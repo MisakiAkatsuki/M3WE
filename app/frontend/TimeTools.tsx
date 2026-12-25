@@ -45,8 +45,8 @@ export function keyItems(s:Workspace):MenuItem[]{
 export function playItems(s:Workspace){
   const once=(part:string)=>()=>timeOp('audition',{part})
   return {
-    cursor:{label:t('現在位置から再生','Start playback at playhead'),checked:s.time.cursor,run:()=>timeOp('mode',{cursor:!s.time.cursor})},
-    follow:{label:t('停止位置に移動','Keep playhead at stop position'),checked:s.time.follow,run:()=>timeOp('mode',{follow:!s.time.follow})},
+    cursor:{label:t('現在位置を再生の起点にする','Start at playhead'),checked:s.time.cursor,run:()=>timeOp('mode',{cursor:!s.time.cursor})},
+    follow:{label:t('停止した位置を保持','Stay at stop position'),checked:s.time.follow,run:()=>timeOp('mode',{follow:!s.time.follow})},
     selection:{label:t('選択範囲を再生','Play selection'),shortcut:'Shift+Space',disabled:!s.time.span||!!s.dialogue,run:once('selected')},
     interval:{label:t('補間区間を再生','Play active curve'),disabled:!s.time.active||!!s.dialogue,run:once('interval')},
     curves:{label:t('選択した補間区間を再生','Play selected curves'),disabled:!s.time.curves||!!s.dialogue,run:once('curves')},

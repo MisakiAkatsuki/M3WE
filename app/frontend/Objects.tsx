@@ -2,7 +2,7 @@ import {useLayoutEffect,useRef,useState} from 'react'
 import {shared,pane,clock,t,send,scratch} from './store'
 import type {Workspace,Args} from './store'
 import {Btn,NumberBox,Switch,Icon} from './widgets'
-import type {MenuItem} from './widgets'
+import type {Entry,MenuItem} from './widgets'
 import {easeOpen} from './Curves'
 import './objects.css'
 import {openPmd} from './Pmd'
@@ -20,6 +20,11 @@ export function addAssetItems():MenuItem[]{
     {label:t('モデルを追加…','Add model…'),keywords:'PMX PMD モデル 読み込み import model',icon:'model',run:()=>send('openModels')},
     {label:t('アクセサリを追加…','Add accessory…'),keywords:'.x VAC アクセサリー ステージ 読み込み import accessory stage',icon:'accessory',run:()=>send('openAccessories')},
   ]
+}
+
+export function importMotion(assembling=false):Entry{
+  return {label:t('モーションを読み込む（VMD）…','Import motion (VMD)…'),icon:'clip',shortcut:'Ctrl+I',
+    keywords:'モーション カメラ 読み込み motion camera import',disabled:assembling,run:()=>send('pickMotion')}
 }
 
 export function assignMotion(s:Workspace){

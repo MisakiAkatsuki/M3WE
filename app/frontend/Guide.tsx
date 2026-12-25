@@ -78,15 +78,16 @@ function Basics(){
   const [query,search]=useState('')
   const groups:[string,[string,string][]][]=[
     [t('作品と素材','Projects and assets'),[
-      [t('モデルを追加','Add a model'),t('「ファイル」→「モデルを追加」で PMX または PMD を選び、プレビューを確認して「追加」を押します。','Choose File → Add model, select a PMX or PMD file, check the preview and click Add.')],
-      [t('モーションを読み込む','Import a motion'),t('モデルを選び、Ctrl＋I で VMD を開きます。ボーンとモーフの割り当てを確認してから適用します。','Select a model and press Ctrl+I to open a VMD file. Check the bone and morph assignments before applying it.')],
+      [t('モデルを追加','Add a model'),t('「シーン」→「モデルを追加」で PMX または PMD を選び、プレビューを確認して「追加」を押します。','Choose Scene → Add model, select a PMX or PMD file, check the preview and click Add.')],
+      [t('モーションを読み込む','Import a motion'),t('モデルを選び、「モーション」→「モーションを読み込む（VMD）」または Ctrl＋I でファイルを開きます。ボーンとモーフの割り当てを確認してから適用します。','Select a model and choose Motion → Import motion (VMD), or press Ctrl+I. Check the bone and morph assignments before applying it.')],
       [t('作品を保存','Save a project'),t('Ctrl＋S で作品を .m3we に保存します。モデルや音声は元のファイルを参照するため、作品と一緒に保管してください。','Press Ctrl+S to save a .m3we project. Keep the original model and audio files with it so they remain available.')],
-      [t('使用素材を調べる','Find scene assets'),t('シーンを開き、「ファイル」→「使用素材の一覧」を選びます。名前で検索し、素材を選ぶと詳細を確認できます。','Open a scene and choose File → Scene assets. Search by name and select an asset to see its details.')],
-      [t('クレジットを作る','Credit the creators'),t('「ファイル」→「クレジットを編集」で「素材名を挿入」を押し、作者名を書き足します。「反映」を押すと作品に残せます。別のファイルにするには「テキストで保存」を選びます。','Choose File → Edit credits, click Insert names and add the creators’ names. Click Apply to keep the credits in the project. Choose Save as text to create a separate file.')]
+      [t('使用素材を調べる','Find scene assets'),t('シーンを開き、「ファイル」→「作品の情報」→「使用素材の一覧」を選びます。名前で検索し、素材を選ぶと詳細を確認できます。','Open a scene and choose File → Project information → Scene assets. Search by name and select an asset to see its details.')],
+      [t('クレジットを作る','Credit the creators'),t('「ファイル」→「作品の情報」→「クレジットを編集」で「素材名を挿入」を押し、作者名を書き足します。「反映」を押すと作品に残せます。別のファイルにするには「テキストで保存」を選びます。','Choose File → Project information → Edit credits, click Insert names and add the creators’ names. Click Apply to keep the credits in the project. Choose Save as text to create a separate file.')]
     ]],
     [t('タイムライン','Timeline'),[
       [t('ズームと横移動','Zoom and scroll'),t('「−」と「＋」の間のつまみで拡大・縮小できます。「表示範囲」の帯は中央をドラッグすると左右に移動し、両端で幅を調整できます。Shift＋Home で全体表示に戻ります。','Drag the zoom slider between − and +. Drag the middle of the Visible range bar to scroll or either end to resize the view. Press Shift+Home to show the full timeline.')],
       [t('再生範囲を決める','Set the playback range'),t('目盛りの下の帯で、再生する区間を指定します。両端で開始と終了を変え、中央で区間ごと移動できます。','Use the strip under the time ruler. Drag its ends to set the in and out points or its middle to move the entire range.')],
+      [t('再生の開始位置と停止後の動作','Playback start and stop'),t('「再生」→「現在位置を再生の起点にする」をオンにすると、範囲内では現在位置から再生できます。範囲外と末尾では先頭から再生します。「停止した位置を保持」をオフにすると、停止時に再生前の位置に戻ります。','Enable Playback → Start at playhead to start inside the range. At the end or outside the range, playback starts at the beginning of the range. Turn off Stay at stop position to restore the previous playhead position when you stop.')],
       [t('シーンの長さを変える','Change scene length'),t('「最終フレーム」をドラッグするか、クリックして数値を入力します。Shift＋N で現在のフレームを末尾にできます。','Drag Last frame or click it to type a value. Press Shift+N to end the scene at the playhead.')],
       [t('キーを登録・選択','Set and select keys'),t('目盛りをクリックし、ボーンを動かして Enter で登録します。複数のキーを選ぶには、空いている場所からドラッグして囲みます。','Click the ruler, pose a bone and press Enter to set a key. Drag from an empty area to select several keys.')],
       [t('ボーンを絞り込む','Filter bones'),t('シーンパネルで表示枠を選ぶと、キー一覧の行を絞り込めます。「枠内選択」で枠内のボーンをまとめて選べます。','Choose a display frame in the Scene panel to filter the key list. Use Select to pick all bones in that frame.')],
@@ -100,11 +101,11 @@ function Basics(){
       [t('文字を入れる','Add text'),t('「トラック」で開始位置を選び、「テキスト」を押します。プロパティで文字と書体を設定し、プレビュー上で位置を調整できます。','In Tracks, move to the first frame of the title and choose Text. Enter the text and choose a font in Properties, then drag the title in the preview.')],
       [t('ディゾルブを調整','Adjust a dissolve'),t('カメラの切り替え位置やレイヤーの分割位置で「ディゾルブ」を選び、交差する線の端をドラッグします。0 F で瞬時に切り替わります。','Choose Dissolve at a camera cut or a layer split and drag the ends of the crossing lines. Use 0 F for an instant cut.')],
       [t('色や光を調整','Adjust color and light'),t('「コンポジット」で調整レイヤーを加えて適用先を選びます。シーケンスの一部分だけにかける場合は、区間を選び「区間エフェクト」で調整します。','Add an adjustment layer in Compositing and choose its target. To affect just one cut, select it in the sequence and use Cut effects.')],
-      [t('フレームを比較','Compare frames'),t('Shift＋F5 で比較元を記憶し、別のフレームで F5 を押し続けると比較元が表示されます。「表示」→「左右比較」で並べて確認できます。','Press Shift+F5 to remember a frame. Move to another frame and hold F5 to see the reference, or use View → Split comparison.')]
+      [t('フレームを比較','Compare frames'),t('Shift＋F5 で比較元を記憶し、別のフレームで F5 を押し続けると比較元が表示されます。「表示」→「画像比較」→「左右比較」で並べて確認できます。','Press Shift+F5 to remember a frame. Move to another frame and hold F5 to see the reference, or use View → Frame comparison → Split comparison.')]
     ]],
     [t('書き出し','Export'),[
-      [t('動画・画像連番','Movie or image sequence'),t('出力するシーンかシーケンスを開き、Ctrl＋M で「レンダリング」を開きます。形式、フレーム範囲、サイズを確認して「レンダリング開始」を押します。','Open the scene or sequence to export and press Ctrl+M. Check the format, frame range and size, then click Start render.')],
-      [t('現在のフレーム','Current frame'),t('Shift＋F12 で画像をクリップボードにコピーします。ファイル名を指定する場合は「書き出し」→「PNG保存」を選びます。','Press Shift+F12 to copy the frame to the clipboard. To choose a file name, use Export → Save PNG.')]
+      [t('動画・画像連番','Movie or image sequence'),t('出力するシーンかシーケンスを開き、「書き出し」→「レンダリング」または Ctrl＋M で設定を開きます。形式、フレーム範囲、サイズを確認して「レンダリング開始」を押します。','Open the scene or sequence to export and choose Export → Render, or press Ctrl+M. Check the format, frame range and size, then click Start render.')],
+      [t('現在のフレーム','Current frame'),t('Shift＋F12 で画像をクリップボードにコピーします。ファイル名を指定する場合は「書き出し」→「PNG保存」を選びます。前回のフォルダーに保存するには F12 を押します。','Press Shift+F12 to copy the frame to the clipboard. To choose a file name, use Export → Save PNG. Press F12 to save in the last folder.')]
     ]]
   ]
   const words=query.normalize('NFKC').trim().toLowerCase().split(/\s+/)
