@@ -342,12 +342,15 @@ export function GripDots(){
     {[4,8,12].map(y=><g fill="currentColor" key={y}><circle cx="4" cy={y} r="1.25"/><circle cx="8" cy={y} r="1.25"/></g>)}
   </svg>
 }
-export function Switch({options,value,change}:{options:[string,string][],value:string,change:(n:string)=>void}){
+type SwitchStyle={tip?:string,icon?:SymbolName,className?:string,content?:ReactNode}
+export function Switch<K extends string>({options,value,change,label:group,className}:{
+  options:[K,string,SwitchStyle?][],value:string,change:(n:K)=>void,label?:string,className?:string
+}){
   // Browse without committing a new tool or changing a project setting.
   const [cursor,focus]=useState<string|null>(null)
   const entry=cursor!=null&&options.some(([key])=>key===cursor)?cursor:
     options.some(([key])=>key===value)?value:options[0]?.[0]
-  return <div className="switch" role="group" onKeyDown={e=>{
+  return <div className={className?'switch '+className:'switch'} role="group" aria-label={group} onKeyDown={e=>{
     if(composing(e)||e.metaKey||e.ctrlKey||e.shiftKey||e.altKey)return
     const buttons=Array.from(e.currentTarget.querySelectorAll<HTMLButtonElement>('button'))
     const i=buttons.indexOf(e.target as HTMLButtonElement)
@@ -374,8 +377,9 @@ export function Switch({options,value,change}:{options:[string,string][],value:s
     e.preventDefault();e.stopPropagation()
     buttons[next].focus()
   }}>
-    {options.map(([k,label])=><Btn key={k} tip={label} active={k===value} tabIndex={entry===k?0:-1}
-      onFocus={()=>focus(k)} onBlur={()=>focus(null)} onClick={()=>change(k)}>{label}</Btn>)}
+    {options.map(([k,label,style])=><Btn key={k} tip={style?.tip??label} aria-label={label}
+      icon={style?.icon} className={style?.className} active={k===value} tabIndex={entry===k?0:-1}
+      onFocus={()=>focus(k)} onBlur={()=>focus(null)} onClick={()=>change(k)}>{style?.content??label}</Btn>)}
   </div>
 }
 export function useBounds<T extends HTMLElement>(){

@@ -1,4 +1,4 @@
-import {Btn,CommandStrip,Icon,Menu,divider} from './widgets'
+import {Btn,CommandStrip,Icon,Menu,Switch,divider} from './widgets'
 import {CaptureTools,Stage} from './Stage'
 import {ProjectNav} from './Sequence'
 import {Layers} from './CompositeTimeline'
@@ -16,21 +16,23 @@ export function toggleComposite(s:Workspace,open:boolean){
   if(s.compositeOpen!==open)return send('composite',{control:{kind:'open',open}},s.tab)
 }
 export function CompositeToggle({s}:{s:Workspace}){
-  return <div className="comp-toggle switch" role="group" aria-label={t('作業画面','Workspace')}>
-    <Btn active={!s.compositeOpen} tip={s.project.active===0?t('シーンの配置と区間を編集','Arrange and trim scenes'):t('モデルとアニメーションの編集','Edit models and animation')} onClick={()=>toggleComposite(s,false)}>{t('編集','Edit')}</Btn>
-    <Btn active={s.compositeOpen} tip={t('調整レイヤーとエフェクトを編集','Edit adjustment layers and effects')} onClick={()=>toggleComposite(s,true)}>{t('コンポジット','Compositing')}</Btn>
-  </div>
+  return <Switch className="comp-toggle" label={t('作業画面','Workspace')} value={s.compositeOpen?'composite':'edit'}
+    change={key=>toggleComposite(s,key==='composite')} options={[
+      ['edit',t('編集','Edit'),{tip:s.project.active===0?t('シーンの配置と区間を編集','Arrange and trim scenes'):t('モデルとアニメーションの編集','Edit models and animation')}],
+      ['composite',t('コンポジット','Compositing'),{tip:t('調整レイヤーとエフェクトを編集','Edit adjustment layers and effects')}],
+    ]}/>
 }
 function Toolbar({desk:d}:{desk:Desk}){
-  const views:[Compare,string][]=[['before',t('元の映像','Before')],['split',t('左右比較','Split')],['after',t('適用後','After')]]
   const preset=d.stack.preset??(d.layers.length?null:'plain')
   return <CommandStrip className="comp-toolbar" grip={<><EdgeGrip panel="preview"/><ProjectNav s={d.s}/></>}>
     {d.s.project.active===0?<><Icon name="sequence"/><strong>{t('シーケンス全体','Full sequence')}</strong></>:<><Icon name="camera"/><strong>{t('出力カメラ','Output camera')}</strong></>}
     {divider}
-    <div className="switch" role="group" aria-label={t('比較表示','Comparison')}>
-      {views.map(([key,name])=><Btn key={key} tip={key==='split'?t('境界線を左右にドラッグして比較','Drag the divider to compare'):name}
-        active={d.mode===key&&!d.mask&&!d.picker} onClick={()=>d.view(key)}>{name}</Btn>)}
-    </div>
+    <Switch<Compare> label={t('比較表示','Comparison')} value={d.mask||d.picker?'':d.mode} change={key=>d.view(key)}
+      options={[
+        ['before',t('元の映像','Before')],
+        ['split',t('左右比較','Split'),{tip:t('境界線を左右にドラッグして比較','Drag the divider to compare')}],
+        ['after',t('適用後','After')],
+      ]}/>
     <span className="spring"/>
     {d.testing&&<span className="comp-trial text" role="status">{t('プレビュー','Preview')} · {t(...names[d.testing])}</span>}
     <span className="comp-caption">{t('プリセット','Preset')}</span>
