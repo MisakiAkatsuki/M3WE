@@ -78,7 +78,7 @@ export function usePhrases(s:Workspace){
 }
 
 export function singingImport():Entry{
-  return {label:t('歌唱データを読み込む…','Import vocal track…'),icon:'open',
+  return {label:t('歌唱データを読み込む…','Import vocal track…'),alternateLabel:t('Import vocal track','歌唱データを読み込む'),icon:'open',
     keywords:'VSQ VSQX VOCALOID ボカロ 歌詞 口パク 読み込み lyrics import lip sync',
     run:()=>send('pickMotion',{kind:'score'})}
 }
@@ -96,7 +96,7 @@ function SingingTrack({s,data,capable,action,update}:{s:Workspace,capable:boolea
   return <div className="speech-score">
     <div className="score-file" title={data.scoreFile??undefined}>{data.scoreFile}</div>
     <div className="strip"><select aria-label={t('歌唱トラック','Vocal track')} value={selected} onChange={e=>set(+e.target.value)}>
-      {data.scores.map((part,i)=><option key={i} value={i}>{i+1}. {part.name} · {part.count}{t('音',' notes')}</option>)}</select></div>
+      {data.scores.map((part,i)=><option key={i} value={i}>{i+1}. {part.name} · {part.count}{t('音',part.count===1?' note':' notes')}</option>)}</select></div>
     <div className="strip"><select value={+song} aria-label={t('位置の基準','Place from')} onChange={e=>setSong(!!+e.target.value)}>
       <option value={0}>{t('最初の音','First note')}</option><option value={1}>{t('曲の先頭','Song start')}</option></select>
       <NumberBox v={offset} label={t('現在位置からのずれ','Offset from playhead')} onSet={shift}/> F</div>
