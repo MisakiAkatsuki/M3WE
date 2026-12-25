@@ -428,12 +428,15 @@ mod tests {
         d.stage_face(0.45);
         let count = morphs(&d).iter().filter(|m| PANELS.contains(&m.panel)).count();
         let original = d.scene.actors[0].motion.faces["あ"].clone();
-        assert!(d.preview_neutral()? > 0);
+        assert!(d.with_pending_undo(|d| d.preview_neutral())? > 0);
         assert_eq!(d.property_values()[0], 0.);
         assert_eq!(d.undo.len(), history);
+        assert!(d.step_pending_pose(false));
+        assert_eq!(d.property_values()[0], 0.45);
+        assert!(d.step_pending_pose(true));
         d.revert_faces();
         assert_eq!(d.property_values()[0], 0.45);
-        assert_eq!(d.record_faces(None, true)?, count);
+        assert_eq!(d.with_pending_undo(|d| d.record_faces(None, true))?, count);
         assert_eq!(d.undo.len(), history + 1);
         assert_eq!(d.draft_count(), 2);
         assert_eq!(d.draft.faces[&(1, "あ".into())], 0.85);
@@ -444,9 +447,11 @@ mod tests {
             assert!(!Target::Face(1, m.name.clone()).has_key(&d.scene, 40));
         }
         assert_eq!((d.frame, d.start, d.last), (40, 10, 90));
-        d.history(false);
+        assert!(d.step_pending_pose(false));
         assert_eq!(d.scene.actors[0].motion.faces["あ"], original);
-        d.history(true);
+        assert_eq!(d.draft_count(), 3);
+        assert!(d.step_pending_pose(true));
+        assert_eq!(d.draft_count(), 2);
         assert_eq!(d.property_values()[0], 0.45);
         Ok(())
     }
