@@ -84,7 +84,8 @@ export function Stage({s,composite,showScope}:{s:Workspace,showScope?:boolean,co
   const gh=Math.min(h,w/ratio)*s.drawing.gate
   const showMonitor=!composite&&s.prefs.monitor&&!s.projector&&(!s.camera||(s.rig.finder!=null&&s.rig.finder!==s.rig.out)||!!s.dialogue)&&s.library?.preview==null&&!s.startScreen&&w>330&&h>175
   const scale=[.69,1,1.38][s.prefs.overlay.size]??1
-  const previewW=Math.floor(Math.min(Math.max(182,Math.min(350*scale,w*.28*scale)),w-64,h*.58*ratio)),previewH=Math.round(previewW/ratio)
+  const minBar=182
+  const previewW=Math.floor(Math.min(Math.max(minBar,Math.min(350*scale,w*.28*scale)),w-64,h*.58*ratio)),previewH=Math.round(previewW/ratio)
   const moving=useRef<{x:number,y:number,at:[number,number]}|null>(null)
   const [anchor,setAnchor]=useState<[number,number]|null>(null)
   const room=[w-previewW-24,h-previewH-49].map(v=>Math.max(1,v))
@@ -95,6 +96,8 @@ export function Stage({s,composite,showScope}:{s:Workspace,showScope?:boolean,co
   const [limitX,setLimitX]=useState(Infinity)
   const preferredX=12+Math.round(room[0]*current[0]),my=37+Math.round(room[1]*current[1])
   const mx=tracing?Math.min(preferredX,limitX):preferredX
+  // Portrait previews can be narrower than their controls. Keep the header on the stage.
+  const barW=Math.max(minBar,previewW),barX=Math.max(12-mx,previewW-barW)
   const sides=panelSides.use()
   const report=useMemo(()=>burst((rect:Args)=>send('viewport',{rect,detached:panelLabel==="panel-view",scale:devicePixelRatio},null)),[])
   useLayoutEffect(()=>{
@@ -248,7 +251,7 @@ s.dialogue?<><Icon name="morph"/><strong className="text">{s.actors[s.actor]?.na
           </div>}
       </div>
       {showMonitor&&<div className="output-monitor" style={{width:previewW,height:previewH,left:mx,top:my}}>
-        <div className="strip" title={t('ドラッグで小窓を移動','Drag to move the monitor')}
+        <div className="strip" style={{width:barW,left:barX}} title={t('ドラッグで小窓を移動','Drag to move the monitor')}
           onPointerDown={e=>{
             if(e.button!==0||(e.target as Element).closest('button'))return
             moving.current={x:e.clientX,y:e.clientY,at:mx===preferredX?current:[(mx-12)/room[0],current[1]]};e.currentTarget.setPointerCapture(e.pointerId)
@@ -263,7 +266,10 @@ s.dialogue?<><Icon name="morph"/><strong className="text">{s.actors[s.actor]?.na
             if(anchor)void send('screen',{item:'size',at:anchor}).then(()=>setAnchor(null))
           }}
           onPointerCancel={()=>{moving.current=null;setAnchor(null)}}>
-          <button onClick={()=>s.dialogue?send('expression',{open:true,lens:s.faceLens===2?0:2}):send('camera',{output:true})}>{t('出力','Output')}　<LensName s={s} monitor/></button>
+          <button title={s.dialogue&&s.faceLens===2?t('顔の表示に戻る','Return to face view'):t('出力カメラを表示','Show output camera')}
+            onClick={()=>s.dialogue?send('expression',{open:true,lens:s.faceLens===2?0:2}):send('camera',{output:true})}>
+            {barW>=224&&t('出力　','Output ')}<LensName s={s} monitor/>
+          </button>
           <span className="spring"/>
           <Btn icon="fit" size={14} tip={t('小窓のサイズを変更','Cycle inset size')} onClick={()=>send('screen',{item:'size'})}/>
           <Btn icon="pop" size={14} tip={t('別窓で表示','Open in a separate window')} onClick={()=>send('screen',{item:'window'})}/>
