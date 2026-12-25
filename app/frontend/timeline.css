@@ -64,3 +64,20 @@ button.icon.locate-frame:hover:enabled{background:var(--hot);outline:1px solid v
 .empty-clips button{pointer-events:auto}
 @container (height < 154px){.empty-clips>span,.empty-clips>strong{display:none}}
 .pending-count{color:var(--hot);white-space:nowrap}
+.record-picker{position:fixed;inset:auto;margin:0;width:min(306px,calc(100vw - 8px));color:var(--text);background:var(--panel);padding:8px;border:1px solid var(--line);border-radius:var(--flyout-radius);box-shadow:0 7px 22px #0004;overflow:auto}
+.record-picker::backdrop{background:transparent}
+.record-picker[open]{display:flex;flex-direction:column;gap:6px}
+.record-picker>header,.record-picker>footer,.record-owner,.pending-keys{display:flex;align-items:center;flex:none;gap:6px}
+.record-picker>header{padding-left:4px}
+.pending-keys{flex-wrap:wrap;color:var(--soft)}
+.pending-keys>span{width:100%}
+.record-owner{padding-inline:4px;min-height:var(--row);gap:10px}
+.record-owner>span{flex:none;color:var(--soft)}
+.record-choices{overflow:auto;overscroll-behavior:contain;max-height:224px;min-height:28px;scroll-padding-block:4px}
+.record-choices label{display:flex;gap:8px;align-items:center;min-height:28px;padding:0 6px;cursor:pointer}
+.record-choices label+label{border-top:1px solid var(--edge)}
+.record-choices label:hover{background:var(--hover)}
+.record-choices label:has(:checked){color:var(--chosen-text);background:var(--chosen)}
+.record-choices label:has(:focus-visible){outline:2px solid var(--focus);outline-offset:-2px}
+.record-choices input:focus-visible{outline:0}
+.record-picker>footer{padding-top:7px;border-top:1px solid var(--line)}
