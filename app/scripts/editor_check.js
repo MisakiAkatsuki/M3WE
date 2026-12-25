@@ -129,9 +129,22 @@ void (async()=>{
     step='register and undo'
     get('.record-picker footer .record-now').click()
     await wait('registered tracks',async()=>JSON.stringify(atFrame(await state()))===JSON.stringify(expected))
+    const selectedAtFrame=s=>[...s.rows,...s.events.rows].filter(row=>row.selected.includes(455)).map(r=>r.name).sort()
+    const checkSelection=(s,names)=>{
+      expect(s.events.count===names.length&&JSON.stringify(selectedAtFrame(s))===JSON.stringify(names),'Selection and recorded keys differ')
+      expect(JSON.stringify(s.time.span)===JSON.stringify(names.length?[455,455]:null),'Selected time range is stale')
+    }
+    checkSelection(await state(),expected)
     await action('undo')
     const after=await state()
     expect(!atFrame(after).length&&after.tick.at===455,'A single undo must remove all three keys')
+    checkSelection(after,[])
+    await action('redo')
+    const restored=await state()
+    expect(JSON.stringify(atFrame(restored))===JSON.stringify(expected),'Redo lost a recorded track')
+    checkSelection(restored,expected)
+    await action('undo')
+    checkSelection(await state(),[])
     await emit('editor-check-finished',{language:after.prefs.language,theme:document.documentElement.dataset.theme,
       frame:after.tick.at,width:innerWidth})
   }catch(error){
