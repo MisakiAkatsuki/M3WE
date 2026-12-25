@@ -223,7 +223,7 @@ pub struct Model {
     pub pmm_face_names: std::collections::BTreeMap<usize, String>,
     pub(crate) pmd_layout: Option<PmdLayout>,
 }
-/// Offsets into the source file used only by the explicit PMD copy editor.
+/// Offsets for the PMD copy editor and the original toon slot of each material.
 /// Keeping the digest avoids retaining another copy of the mesh in memory.
 #[derive(Clone, Debug, Default)]
 pub(crate) struct PmdLayout {
@@ -234,6 +234,7 @@ pub(crate) struct PmdLayout {
     pub toons: usize,
     pub bodies: usize,
     pub end: usize,
+    /// Keep 0xff (no toon) distinct from a slot whose texture failed to load.
     pub slots: Vec<u8>,
 }
 #[derive(Clone, Debug, Default)]
