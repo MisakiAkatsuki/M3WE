@@ -405,22 +405,24 @@ impl Editor{
                     MotionPicker::Motion=>dialog.add_filter("VMD",&["vmd"]),
                     MotionPicker::Pose=>dialog.add_filter("VPD",&["vpd"]),
                     MotionPicker::Score=>{
-                        if let Some(path)=dialog.add_filter("VOCALOID (VSQ / VSQX)",&["vsq","vsqx"]).pick_file(){
+                        if let Some(path)=dialog.add_filter("VOCALOID",crate::vsq::EXTENSIONS).pick_file(){
                             self.picked("motion",&path);
                             self.queue_files(vec![path])?;
                         }
                         return Ok(self.snapshot())
                     },
                 };
-                if let Some(paths)=dialog.add_filter("VMD / VPD / VSQ / VSQX",&["vmd","vpd","vsq","vsqx"]).pick_files(){
+                let types=[&["vmd","vpd"][..],crate::vsq::EXTENSIONS].concat();
+                if let Some(paths)=dialog.add_filter("VMD / VPD / VOCALOID",&types).pick_files(){
                     if let Some(first)=paths.first(){self.picked("motion",first);}
                     self.queue_files(paths)?;
                 }
             }
             Open=>{
+                let types=[&["m3we","pmm","pmx","pmd","x","vac","vmd","vpd"][..],crate::vsq::EXTENSIONS].concat();
                 if let Some(paths)=self.picker(self.d(),"open")
-                    .add_filter("M3WE / MMD / VOCALOID",&["m3we","pmm","pmx","pmd","x","vac","vmd","vpd","vsq","vsqx"])
-                    .add_filter("VOCALOID (VSQ / VSQX)",&["vsq","vsqx"])
+                    .add_filter("M3WE / MMD / VOCALOID",&types)
+                    .add_filter("VOCALOID",crate::vsq::EXTENSIONS)
                     .add_filter("Media",&["wav","mp3","ogg","flac","m4a","aac","mp4","avi","mov","m4v","mkv","wmv","png","bmp","jpg","jpeg","tga","dds","tiff","tif"]).pick_files(){
                     if let Some(first)=paths.first(){self.picked("open",first);}
                     self.queue_files(paths)?;

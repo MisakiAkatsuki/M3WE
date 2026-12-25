@@ -1,6 +1,7 @@
 //! Import VOCALOID singing tracks for lip sync without changing the source.
 //! Keep the pre-measure: shifting the first syllable is an editor decision.
 mod singing;
+mod vpr;
 mod vsqx;
 use anyhow::{Context, Result, bail, ensure};
 use encoding_rs::SHIFT_JIS;
@@ -11,6 +12,7 @@ const MAX_TEXT: usize = 8 * 1024 * 1024;
 const MAX_NOTES: usize = 100_000;
 const MAX_TICK: u32 = i32::MAX as u32;
 const MAX_FRAME: u64 = 1_000_000;
+pub(crate) const EXTENSIONS: &[&str] = &["vsq","vsqx","vpr","vprx"];
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Part {
@@ -132,8 +134,11 @@ fn decode(bytes: &[u8]) -> Result<String> {
 }
 pub fn read(path: &Path) -> Result<Vec<Part>> {
     let ext = crate::project::extension(path);
-    ensure!(matches!(ext.as_str(), "vsq" | "vsqx"), "VSQ または VSQX を選んでください");
+    ensure!(EXTENSIONS.contains(&ext.as_str()), "VOCALOID の歌唱データを選んでください");
     let path = crate::project::local(path, false)?;
+    if matches!(ext.as_str(), "vpr" | "vprx") {
+        return vpr::read(std::io::BufReader::new(File::open(path)?));
+    }
     let mut data = Vec::new();
     File::open(path)?
         .take(MAX_FILE as u64 + 1)

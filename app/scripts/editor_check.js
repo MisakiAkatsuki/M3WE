@@ -99,6 +99,7 @@ void (async()=>{
       ['キー設定',/ショートカット|shortcuts/i],['モーション　読込',/モーションを読み込む|Import motion/],
       ['import motion',/モーションを読み込む|Import motion/],
       ['.VSQX',/歌唱データ|Import vocal track/],
+      ['VPR',/歌唱データ|Import vocal track/],['.vprx',/歌唱データ|Import vocal track/],
     ])await query(search,text,pattern)
     key(search,'Escape')
     await wait(step,()=>!get('.palette'))

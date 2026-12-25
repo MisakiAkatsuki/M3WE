@@ -79,7 +79,7 @@ export function usePhrases(s:Workspace){
 
 export function singingImport():Entry{
   return {label:t('歌唱データを読み込む…','Import vocal track…'),alternateLabel:t('Import vocal track','歌唱データを読み込む'),icon:'open',
-    keywords:'VSQ VSQX VOCALOID ボカロ 歌詞 口パク 読み込み lyrics import lip sync',
+    keywords:'VSQ VSQX VPR VPRX VOCALOID VOCALOID2 VOCALOID3 VOCALOID4 VOCALOID5 VOCALOID6 VOCALOID7 ボカロ 歌詞 口パク 読み込み lyrics import lip sync',
     run:()=>send('pickMotion',{kind:'score'})}
 }
 
@@ -266,6 +266,6 @@ export function DialogueToolbar({s,fit,reveal}:{s:Workspace,fit:FrameView,reveal
         <Btn tip={t('隣り合う音を最大2 Fずつ重ねる','Overlap adjacent sounds by up to 2 frames')} onClick={()=>action({kind:'blend',clear:false})}>{t('自動で重ねる','Auto blend')}</Btn>
         <Btn tip={t('重なりを解除','Clear overlaps')} onClick={()=>action({kind:'blend',clear:true})}>{t('解除','Clear')}</Btn>
       </>}
-    </div>:<Btn icon="open" tip={score.label+'  VSQ / VSQX'} onClick={score.run}>{t('歌唱データ…','Vocal track…')}</Btn>}
+    </div>:<Btn icon="open" tip={score.label+'  VSQ / VSQX / VPR / VPRX'} onClick={score.run}>{t('歌唱データ…','Vocal track…')}</Btn>}
   </>
 }
