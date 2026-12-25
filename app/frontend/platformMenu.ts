@@ -7,7 +7,7 @@ import type {Entry,MenuItem} from './widgets'
 
 // Japanese captions follow Windows' access-key convention. In English use
 // the matching letter in the word. The top-level order is fixed across modes.
-const access=['F','E','V','M','R','X','B','A','Y','P','H']
+const access=['F','E','V','S','M','R','A','P','Y','X','H']
 const escape=(name:string)=>name.replaceAll('&','&&').replace(/[\t\n\r]/g,' ')
 function heading(name:string,i:number,english:boolean){
   if(isMac)return escape(name)

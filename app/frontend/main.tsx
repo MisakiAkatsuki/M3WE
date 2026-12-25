@@ -33,11 +33,13 @@ import {Pmd} from './Pmd'
 import {fileEntries} from './FileEntries'
 import {Scene,Inspector} from './Scene'
 import {ProjectNav,ProjectPanel,SequenceInspector,sceneActions,cutActions} from './Sequence'
-import {modelMenu,addAssetItems} from './Objects'
+import {cameraItems,lightItems} from './Rig'
+import {sound} from './AudioTrack'
+import {modelMenu,assignMotion,addAssetItems} from './Objects'
 import {ModelAdd} from './ModelAdd'
 import {physicsSection,sections} from './Physics'
 import {Timeline} from './Timeline'
-import {TimePanel,keyItems,rangeItems,playItems,openTime,addMarker} from './TimeTools'
+import {TimePanel,keyCommands,rangeItems,playItems,openTime,addMarker} from './TimeTools'
 import {DialogueList} from './Dialogue'
 import {Library,catalog} from './Library'
 import {MouthPanel} from './MouthPanel'
@@ -77,7 +79,7 @@ function statusMenus(s:Workspace,change:(m:Mode)=>void,timelineLarge:boolean,mod
     t('言語','Language'),
     ...(['system','japanese','english'] as const).map((lang,i)=>({label:[t('OSの言語','System language'),'日本語','English'][i],checked:s.prefs.language===lang,run:()=>set(s.prefs.theme,lang)}))
   ]
-  const renderCommand:Entry={label:t('レンダリング…','Render…'),icon:'movie',shortcut:'Ctrl+M',run:()=>openOutput('movie')}
+  const renderCommand:Entry={label:t('動画をレンダリング…','Render movie…'),icon:'movie',shortcut:'Ctrl+M',run:()=>openOutput('movie')}
   const modes=['Always','Playback','Trace','Off']
   const editing=mode==='list'||mode==='graph'
   const event=s.events.active
@@ -87,23 +89,33 @@ function statusMenus(s:Workspace,change:(m:Mode)=>void,timelineLarge:boolean,mod
     s.rows.some(r=>r.selected.length&&typeof r.target==='object'&&
       (('Bone'in r.target&&r.target.Bone[0]===s.actor)||('Face'in r.target&&r.target.Face[0]===s.actor)))||
     s.events.rows.some(r=>r.selected.length&&typeof r.target==='object'&&r.target.Switch===s.actor))
+  const assets=sceneOnly(addAssetItems())
+  const motion:Entry={label:t('モーションを読み込む（VMD）…','Import motion (VMD)…'),shortcut:'Ctrl+I',disabled:assembling,run:()=>send('pickMotion')}
+  const pose:Entry={label:t('ポーズを読み込む（VPD）…','Import pose (VPD)…'),disabled:assembling,run:()=>send('pickMotion',{kind:'pose'})}
+  const score:Entry={label:t('口パクを読み込む（VSQ）…','Import lip sync (VSQ)…'),disabled:assembling,run:()=>send('pickMotion',{kind:'score'})}
+  const audio:Entry={label:s.audio.name&&!s.audio.assembled?t('音声を差し替え…','Replace audio…'):t('音声を読み込む…','Open audio…'),
+    disabled:s.audio.loading,run:()=>sound('open')}
+  const key=keyCommands(s),play=playItems(s)
+  const showMorphs=async()=>{
+    enlarged.set(null)
+    if(s.display.index)await send('displayFrame',{index:0,actor:s.actor,select:false},s.tab)
+    if(doc.get()?.tab===s.tab)navigate('morphs')
+  }
   return [
     [t('ファイル','File'),[
       {label:t('新規プロジェクト','New project'),icon:'new',shortcut:'Ctrl+N',run:()=>send('new')},
       {label:t('開く…','Open…'),icon:'open',shortcut:'Ctrl+O',run:()=>send('open')},
-      '',...sceneActions(s),'',
-      ...sceneOnly(addAssetItems()),
-      {label:t('モーション・ポーズ・VSQ…','Motion, pose or VSQ…'),shortcut:'Ctrl+I',disabled:assembling,run:()=>send('pickMotion')},
-      {label:s.motion?.from!=null?t('転送内容の確認…','Review transfer…'):t('読み込み内容の確認…','Review import…'),disabled:!s.motion,run:()=>pane.set('motion')},
-      '',
-      {label:t('使用素材の一覧…','Scene assets…'),disabled:assembling,run:()=>pane.set('notes-inventory')},
-      {label:t('クレジットを編集…','Edit credits…'),disabled:assembling,run:()=>pane.set('notes-public')},
       '',
       {label:t('保存','Save'),icon:'save',shortcut:'Ctrl+S',run:()=>send('save')},
       {label:t('名前を付けて保存…','Save as…'),shortcut:'Ctrl+Shift+S',run:()=>send('save',{copy:true})},
       {label:t('すべて保存','Save all'),shortcut:'Ctrl+Alt+S',run:()=>send('saveAll')},
       {label:t('保存履歴と復旧…','Save history and recovery…'),run:()=>send('recovery',{command:'history'},null)},
-      '',renderCommand,'',
+      '',...assets,motion,pose,audio,score,
+      {label:s.motion?.from!=null?t('転送内容の確認…','Review transfer…'):t('読み込み内容の確認…','Review import…'),disabled:!s.motion,run:()=>pane.set('motion')},
+      '',t('作品の情報','Project information'),
+      {label:t('使用素材の一覧…','Scene assets…'),disabled:assembling,run:()=>pane.set('notes-inventory')},
+      {label:t('クレジットを編集…','Edit credits…'),disabled:assembling,run:()=>pane.set('notes-public')},
+      '',
       {label:t('ファイル選択時に作品のフォルダーを優先','Start in project folder'),checked:s.prefs.projectFolders,run:()=>send('projectFolders')},
       '',{label:t('タブを閉じる','Close tab'),shortcut:'Ctrl+W',run:()=>send('close',{id:s.tab})},
       {label:t('終了','Exit'),shortcut:'Alt+F4',run:()=>send('quit')}
@@ -112,88 +124,114 @@ function statusMenus(s:Workspace,change:(m:Mode)=>void,timelineLarge:boolean,mod
       {label:t('元に戻す','Undo'),icon:'undo',shortcut:'Ctrl+Z',disabled:!s.flags.undo,run:()=>send('undo')},
       {label:t('やり直す','Redo'),icon:'redo',shortcut:'Ctrl+Y',disabled:!s.flags.redo,run:()=>send('redo')},
       ...(assembling?cutActions(s):([
-      {label:t('選択キーを別のモデルへ…','Transfer selected keys…'),disabled:!transferReady||!hasModelKeys,run:()=>transfer('selection')},
-      {label:t('モーションを別のモデルへ…','Transfer motion…'),disabled:!transferReady,run:()=>transfer('actor')},
       '',{label:t('切り取り','Cut'),shortcut:'Ctrl+X',disabled:!s.events.count,run:()=>send('cut')},
       {label:t('コピー','Copy'),shortcut:'Ctrl+C',icon:'copy',disabled:!s.events.count,run:()=>send('copy')},
       {label:t('貼り付け','Paste'),shortcut:'Ctrl+V',icon:'paste',disabled:!s.flags.paste,run:()=>send('paste')},
+      {label:t('左右反転して貼り付け…','Paste mirrored…'),shortcut:'Ctrl+Shift+V',disabled:!editing||!s.flags.paste,run:()=>openTime('paste:mirror')},
+      key.paste,
       {label:t('削除','Delete'),shortcut:'Delete',icon:'delete',disabled:!s.events.count,run:()=>send('delete')},
       {label:t('この行の全キーを選択','Select all keys on this track'),shortcut:'Ctrl+A',
         disabled:!editing||!(event!=null?row?.frames.length:s.graph.length),
         run:()=>send('choose',{target:event??s.target,frames:row?row.frames:s.graph.map(k=>k.f)})},
       '',{label:t('ボーン・モーフを検索','Find bone or morph'),icon:'search',shortcut:'Ctrl+F',
         disabled:!s.actors.length||!!s.dialogue,run:()=>navigate('find')},
-      '',t('補正と整理','Adjust and clean'),...adjustItems(s),
-      {label:t('表情キーの一括編集…','Batch edit morph keys…'),disabled:!!s.dialogue||!!s.actors[s.actor]?.accessory||!s.actors[s.actor]?.morphs,run:()=>pane.set('batch')},
       ] as MenuItem[]))
     ]],
     [t('表示','View'),[
-      {label:t('コンポジット','Compositing'),checked:s.compositeOpen,run:()=>toggleComposite(s,!s.compositeOpen)},
       ...sceneOnly([
       {label:t('操作ビュー','Work view'),checked:!s.camera,disabled:s.compositeOpen||!!s.dialogue,run:()=>send('camera',{output:false})},
       {label:t('出力カメラ','Output camera'),checked:s.camera,disabled:s.compositeOpen||!!s.dialogue,run:()=>send('camera',{output:true})},
       {label:t('モデル全体を表示','Frame model'),shortcut:s.prefs.mmdKeys?'Shift+F':'F',disabled:s.compositeOpen||!!s.dialogue,run:()=>send('fit')},
+      ]),
+      {label:t('床グリッド','Ground grid'),checked:s.grid,disabled:assembling,run:()=>send('grid')},
+      {label:t('プレビューに情報を表示','Preview information'),checked:s.displayStats,run:()=>send('screen',{item:'show'})},
+      t('出力カメラの表示','Output camera display'),
+      ...sceneOnly([
       {label:t('出力カメラの小窓','Camera monitor'),checked:s.prefs.monitor,run:()=>send('monitor')},
       ]),
       ...monitorItems(s),
-      {label:t('プレビューに情報を表示','Preview information'),checked:s.displayStats,run:()=>send('screen',{item:'show'})},
-      {label:t('床グリッド','Ground grid'),checked:s.grid,disabled:assembling,run:()=>send('grid')},
-      {label:t('タイムラインを最大化','Maximize timeline'),shortcut:'Ctrl+Space',checked:timelineLarge,disabled:!!detached||s.prefs.layout.detached.includes('timeline'),run:()=>zoomPanel('timeline')},
-      {label:t('レイアウトの管理…','Manage layouts…'),run:()=>pane.set('layouts')},
-      {label:t('プレビューの画質…','Preview quality…'),run:()=>pane.set('quality')},
-      {label:t('軌跡と足の接地…','Motion paths and foot contact…'),disabled:assembling||!!s.dialogue,run:()=>pane.set('paths')},
-      {label:t('モデルとボーンを英語名で表示','Show English model and bone names'),checked:s.prefs.englishNames,run:()=>send('englishNames')},
       t('画像比較','Frame comparison'),...compareItems(s),
       '',...sceneOnly([{label:t('キー一覧','Keys'),run:()=>change('list')},
       {label:t('グラフ','Graph'),run:()=>change('graph')},
       {label:t('表情編集','Expressions'),run:()=>change('expression')},
       {label:t('トラック','Tracks'),run:()=>change('clips')}]),
+      {label:t('コンポジット','Compositing'),checked:s.compositeOpen,run:()=>toggleComposite(s,!s.compositeOpen)},
+      {label:t('タイムラインを最大化','Maximize timeline'),shortcut:'Ctrl+Space',checked:timelineLarge,disabled:!!detached||s.prefs.layout.detached.includes('timeline'),run:()=>zoomPanel('timeline')},
+      '',
+      {label:t('プレビューの画質…','Preview quality…'),run:()=>pane.set('quality')},
+      {label:t('レイアウトの管理…','Manage layouts…'),run:()=>pane.set('layouts')},
       t('配色','Appearance'),...model
     ]],
-    [t('モデル','Model'),sceneOnly(modelMenu(s))],
-    [t('プリセット','Presets'),sceneOnly([
-      {label:t('プリセット一覧','Preset library'),shortcut:'Ctrl+Shift+L',icon:'list',run:()=>catalog('open')},
-      {label:t('一時ポーズ…','Pose shelf…'),icon:'bone',disabled:!s.actors[s.actor]?.bones||s.actors[s.actor]?.accessory||!!s.dialogue,run:()=>scratch(s,'open')},
-      {label:t('プリセットを読み込む…','Import presets…'),icon:'open',run:async()=>{if(!s.library)await catalog('open');await catalog('import')}}
-    ])],
-    [t('書き出し','Export'),[
-      renderCommand,'',
-      {label:t('動画…','Movie…'),run:()=>openOutput('movie')},
-      {label:t('画像連番…','Image sequence…'),run:()=>openOutput('sequence')},
-      {label:t('静止画…','Still image…'),run:()=>openOutput('still')},
-      {label:t('After Effects用に書き出し…','Export for After Effects…'),disabled:s.project.active===0,run:()=>openOutput('ae')},
-      t('現在のフレーム','Current frame'),
-      {label:t('画像をコピー','Copy frame'),shortcut:'Shift+F12',run:()=>send('capture',{method:'copy'})},
-      {label:t('PNG保存…','Save PNG…'),run:()=>send('capture',{method:'png'})},
-      {label:t('クイック保存','Quick save PNG'),shortcut:'F12',run:()=>send('capture',{method:'quick'})},
-      {label:t('クイック保存先…','Quick save folder…'),run:()=>send('capture',{method:'folder'})},
-      {label:t('最後に保存したPNGを表示','Show last PNG in folder'),disabled:!s.savedPng,run:()=>send('capture',{method:'reveal'})},
-      ...sceneOnly(fileEntries(s))
-    ]],
-    [t('背景','Background'),sceneOnly([
+    [t('シーン','Scene'),[
+      ...assets,
+      t('カメラを追加','Add camera'),...sceneOnly(cameraItems()),
+      t('ライトを追加','Add light'),...sceneOnly(lightItems(s)),
+      t('背景','Background'),...sceneOnly([
       {label:t('背景画像・動画を開く…','Open background…'),run:()=>send('background',{command:{kind:'open',still:false}})},
       {label:t('画像を追加…','Add overlay image…'),run:()=>send('background',{command:{kind:'open',still:true}})},
       {label:t('背景を表示','Show background'),checked:s.backdrop.active,run:()=>send('background',{command:{kind:'toggle'}})},
       {label:t('背景設定…','Background options…'),run:()=>pane.set('backdrop')}
+      ]),
+      '',...sceneActions(s),
+      '',...sceneOnly(modelMenu(s)),
+      {label:t('モデルとボーンを英語名で表示','Show English model and bone names'),checked:s.prefs.englishNames,run:()=>send('englishNames')},
+    ]],
+    [t('モーション','Motion'),sceneOnly([
+      motion,pose,assignMotion(s),'',
+      {label:t('一時ポーズ…','Pose shelf…'),icon:'bone',disabled:!s.actors[s.actor]?.bones||s.actors[s.actor]?.accessory||!!s.dialogue,run:()=>scratch(s,'open')},
+      {label:t('プリセット一覧','Preset library'),shortcut:'Ctrl+Shift+L',icon:'list',run:()=>catalog('open')},
+      {label:t('プリセットを読み込む…','Import presets…'),icon:'open',run:async()=>{if(!s.library)await catalog('open');await catalog('import')}},
+      '',t('ボーンとカメラの補正','Adjust bones and cameras'),
+      ...adjustItems(s,['layers','bones','center','camera','distance','angle']),
+      '',
+      {label:t('軌跡と足の接地…','Motion paths and foot contact…'),disabled:assembling||!!s.dialogue,run:()=>pane.set('paths')},
+      t('不要なキーを削除','Clean up keys'),...adjustItems(s,['clean','cleanModel']),
+      '',
+      {label:t('選択キーを別のモデルへ…','Transfer selected keys…'),disabled:!transferReady||!hasModelKeys,run:()=>transfer('selection')},
+      {label:t('モーションを別のモデルへ…','Transfer motion…'),disabled:!transferReady,run:()=>transfer('actor')},
     ])],
-    [t('フレーム','Frame'),[
+    [t('表情','Expressions'),sceneOnly([
+      {label:t('口パクを編集','Edit lip sync'),run:()=>change('expression')},
+      {label:t('モーフを調整','Edit morphs'),disabled:!!s.dialogue||!s.actors[s.actor]?.morphs,run:showMorphs},
+      {label:t('表情キーの一括編集…','Batch edit morph keys…'),disabled:!!s.dialogue||!!s.actors[s.actor]?.accessory||!s.actors[s.actor]?.morphs,run:()=>pane.set('batch')},
+      ...adjustItems(s,['face']),
+      '',score
+    ])],
+    [t('タイムライン','Timeline'),[
       {label:t('キー登録','Set key'),icon:'key',shortcut:'Enter',disabled:assembling,run:()=>send('recordRow')},
+      {label:t('自動キー','Auto key'),checked:!s.flags.manual,disabled:assembling||!editing,run:()=>send('autoKey')},
       {label:t('未登録の編集をすべて登録','Record all pending edits'),shortcut:'Ctrl+Enter',disabled:!s.flags.pending||!!s.dialogue,run:()=>send('recordAll')},
-      {label:t('フレーム番号をコピー','Copy frame number'),icon:'copy',run:()=>textCopy(String(Math.floor(clock.get().at)))},
-      {label:t('現在位置を最終フレームに設定','Set last frame at playhead'),disabled:assembling,shortcut:'Shift+N',run:()=>endAtCursor(s)},
+      '',{label:s.project.active===0?t('前の区間へ','Previous cut'):t('前のキーへ','Previous key'),icon:'prev',shortcut:s.prefs.mmdKeys?undefined:'J',run:()=>send('jump',{forward:false})},
+      {label:s.project.active===0?t('次の区間へ','Next cut'):t('次のキーへ','Next key'),icon:'next',shortcut:s.prefs.mmdKeys?undefined:'K',run:()=>send('jump',{forward:true})},
+      ...sceneOnly([key.select,key.duplicate,key.columns,t('キーの移動と伸縮','Move and stretch keys'),
+        key.timing,key.earlier,key.later,key.reverse,key.fit]),
+      '',t('表示範囲','Time view'),
       {label:t('タイムライン全体を表示','Show full timeline'),shortcut:'Shift+Home',
         run:()=>navigate(s.compositeOpen&&detached!=='timeline'?'compositeAll':'all')},
       {label:t('再生範囲を表示','Frame playback range'),shortcut:'Shift+End',run:()=>navigate('range')},
       {label:t('選択キーを表示','Frame selected keys'),shortcut:'Shift+S',disabled:!s.time.span||(mode!=='graph'&&mode!=='list'),run:()=>navigate('selection')},
       {label:t('現在位置を中央に表示','Center on playhead'),icon:'focus',run:()=>navigate('center')},
+      ...(!assembling&&s.events.rows.length?[t('種類別にキーを表示','Show keys by type')]:[]),
       ...s.events.rows.filter(()=>!assembling).map(r=>({label:r.name+t('のキーを表示',' keys'),run:()=>{change('list');void send('choose',{target:r.target})}})),
-      '',{label:s.project.active===0?t('前の区間へ','Previous cut'):t('前のキーへ','Previous key'),icon:'prev',shortcut:s.prefs.mmdKeys?undefined:'J',run:()=>send('jump',{forward:false})},
-      {label:s.project.active===0?t('次の区間へ','Next cut'):t('次のキーへ','Next key'),icon:'next',shortcut:s.prefs.mmdKeys?undefined:'K',run:()=>send('jump',{forward:true})},
-      {label:t('再生範囲の先頭へ','Range start'),icon:'first',shortcut:'Home',run:()=>send('seek',{frame:s.range[0]})},
-      {label:t('再生範囲の末尾へ','Range end'),icon:'last',shortcut:'End',run:()=>send('seek',{frame:s.range[1]})},
-      '',...sceneOnly(keyItems(s)),'',
+      '',
+      {label:t('現在位置を最終フレームに設定','Set last frame at playhead'),disabled:assembling,shortcut:'Shift+N',run:()=>endAtCursor(s)},
+      {label:t('フレーム番号をコピー','Copy frame number'),icon:'copy',run:()=>textCopy(String(Math.floor(clock.get().at)))},
+      '',
       {label:t('マーカーを追加・編集','Add or edit marker'),shortcut:'M',icon:'marker',run:()=>addMarker(s)},
       {label:t('マーカー一覧…','Markers…'),run:()=>openTime('markers')}
+    ]],
+    [t('再生','Playback'),[
+      {label:t('再生・停止','Play / stop'),icon:'play',shortcut:'Space',run:()=>send('play')},
+      {label:t('ループ','Loop'),checked:s.looped,run:()=>send('loop')},
+      play.selection,t('補間区間の再生','Preview curves'),play.interval,play.curves,
+      {label:t('再生中の区間を表示','Frame preview range'),disabled:!preview,run:()=>preview&&navigate('audition',preview)},
+      '',...rangeItems(s).slice(0,6),
+      {label:t('再生範囲の先頭へ','Range start'),icon:'first',shortcut:'Home',run:()=>send('seek',{frame:s.range[0]})},
+      {label:t('再生範囲の末尾へ','Range end'),icon:'last',shortcut:'End',run:()=>send('seek',{frame:s.range[1]})},
+      '',play.cursor,play.follow,
+      {label:t('音声の波形を表示','Show audio waveform'),checked:showWave.get(),disabled:!s.audio.name,run:()=>showWave.set(!showWave.get())},
+      t('プレビュー','Preview'),
+      ...previewRates.map(hz=>({label:previewLabel(hz),checked:hz===s.hz,run:()=>send('rate',{hz,speed:s.speed})}))
     ]],
     [t('物理演算','Physics'),sceneOnly([
       ...sections().map(([v,label],i)=>({label:[t('物理設定・範囲の固定','Settings and baking'),t('重力','Gravity'),t('風','Wind'),t('剛体・物理キー','Bodies and physics keys')][i]??label,
@@ -203,14 +241,20 @@ function statusMenus(s:Workspace,change:(m:Mode)=>void,timelineLarge:boolean,mod
       t('計算方法','Solver'),
       ...[t('MMD互換','MMD'),t('伸びを抑える','Reduced stretch')].map((label,i)=>({label,checked:s.modern===!!i,run:()=>send('physics',{mode:s.physics,modern:!!i})}))
     ])],
-    [t('再生','Playback'),[
-      {label:t('再生・停止','Play / stop'),icon:'play',shortcut:'Space',run:()=>send('play')},
-      {label:t('ループ','Loop'),checked:s.looped,run:()=>send('loop')},
-      ...playItems(s),
-      {label:t('再生中の区間を表示','Frame preview range'),disabled:!preview,run:()=>preview&&navigate('audition',preview)},
-      {label:t('音声の波形を表示','Show audio waveform'),checked:showWave.get(),disabled:!s.audio.name,run:()=>showWave.set(!showWave.get())},
-      t('再生範囲','Range'),...rangeItems(s).slice(0,6),t('プレビュー','Preview'),
-      ...previewRates.map(hz=>({label:previewLabel(hz),checked:hz===s.hz,run:()=>send('rate',{hz,speed:s.speed})}))
+    [t('書き出し','Export'),[
+      renderCommand,
+      {label:t('画像連番…','Image sequence…'),run:()=>openOutput('sequence')},
+      {label:t('静止画…','Still image…'),run:()=>openOutput('still')},
+      '',
+      {label:t('画像をコピー','Copy frame'),shortcut:'Shift+F12',run:()=>send('capture',{method:'copy'})},
+      {label:t('PNG保存…','Save PNG…'),run:()=>send('capture',{method:'png'})},
+      {label:t('クイック保存','Quick save PNG'),shortcut:'F12',run:()=>send('capture',{method:'quick'})},
+      t('PNGの保存先と履歴','PNG location and history'),
+      {label:t('クイック保存先…','Quick save folder…'),run:()=>send('capture',{method:'folder'})},
+      {label:t('最後に保存したPNGを表示','Show last PNG in folder'),disabled:!s.savedPng,run:()=>send('capture',{method:'reveal'})},
+      '',
+      {label:t('After Effects用に書き出し…','Export for After Effects…'),disabled:s.project.active===0,run:()=>openOutput('ae')},
+      ...sceneOnly(fileEntries(s))
     ]],
     [t('ヘルプ','Help'),[
       {label:t('M3WEの使い方','M3WE help'),shortcut:'F1',run:()=>pane.set('help-guide')},

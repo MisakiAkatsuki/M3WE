@@ -21,9 +21,10 @@ function names():Record<string,string>{
     clean:t('選択した不要キーの削除','Clean selected keys'),cleanModel:t('全ボーンの不要キーの削除','Clean all bone tracks'),
     selection:t('選択キーをVMDに書き出し','Export selected keys to VMD'),layers:t('修正レイヤー','Correction layers')}
 }
-export function adjustItems(s:Workspace):MenuItem[]{
+const adjustments=['layers','bones','center','face','camera','distance','angle','clean','cleanModel'] as const
+export function adjustItems(s:Workspace,items:readonly typeof adjustments[number][]=adjustments):MenuItem[]{
   const labels=names(),model=!s.actors.length||!!s.actors[s.actor]?.accessory
-  return ['layers','bones','center','face','camera','distance','angle','clean','cleanModel'].map(k=>({
+  return items.map(k=>({
     label:labels[k]+'…',disabled:!!s.dialogue||(['layers','bones','center','face','cleanModel'].includes(k)&&model)
       ||(k==='clean'&&!s.time.span),run:()=>pane.set('adjust-'+k)
   }))

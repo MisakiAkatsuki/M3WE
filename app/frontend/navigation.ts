@@ -57,7 +57,6 @@ export function navigationEntries(s:Workspace,mode:Mode,search:()=>void,change:(
   add(timeline,'=',t('時間軸を拡大','Zoom in'),()=>navigate('in'))
   add(timeline,'/',t('選択軸だけ表示','Isolate channel'),()=>navigate('axis'),!editing)
   add(timeline,'F3',t('キー一覧とグラフを切り替え','Toggle keys and graph'),()=>change(mode==='graph'?'list':'graph'),!editing)
-  add(keys,'Ctrl+Shift+V',t('左右反転して貼り付け…','Paste mirrored…'),()=>openTime('paste:mirror'),!editing||!s.flags.paste)
   add(view,'A',t('全ボーンを選択','Select all bones'),()=>pose('select',{mode:'all'}),noActor||!bones.length)
   add(view,mm?'Z':'G',t('移動ツール','Move tool'),()=>pose('tool',{translate:true}),noCamera)
   add(view,mm?'X':'R',t('回転ツール','Rotate tool'),()=>pose('tool',{translate:false}),noCamera)

@@ -11,14 +11,16 @@ const lamp=(i:number)=>t('ライト '+(i+1),'Light '+(i+1))
 const label=(kind:string)=>kind==='Ambient'?t('環境光','Ambient'):kind==='Point'?t('点光源','Point'):t('平行光源','Directional')
 const rig=(action:unknown)=>send('rig',{action})
 const follow=(action:string)=>send('follow',{action})
-const cameraItems=()=>[
+export const cameraItems=()=>[
   {label:t('カメラ','Camera'),run:()=>rig('AddCamera')},
   {label:t('ターゲットカメラ','Target camera'),run:()=>rig('AddTargetCamera')}
 ]
 const cameraLabel=(r:Workspace['rig'],i:number)=>r.aimed.includes(i)?t('ターゲットカメラ ','Target camera ')+(i+1):lens(i)
+export function lightItems(s:Workspace){
+  return ['Directional','Point','Ambient'].map(kind=>({label:label(kind),disabled:s.rig.lights.length>=8,run:()=>rig({AddLight:kind})}))
+}
 export function createItems(s:Workspace){
-  return [...cameraItems(),'',
-    ...['Directional','Point','Ambient'].map(kind=>({label:label(kind),disabled:s.rig.lights.length>=8,run:()=>rig({AddLight:kind})}))]
+  return [...cameraItems(),'',...lightItems(s)]
 }
 export function CameraViews({s}:{s:Workspace}){
   const r=s.rig
@@ -117,7 +119,7 @@ export function RigDetails({s,light,frame}:{s:Workspace,light:boolean,frame:numb
         <span><span>{lamp(r.light)}</span><span>{label(l.kind)}</span></span></Menu>
       <span className="spring"/>
       <Btn tip={l.off?t('点灯','Turn on'):t('消灯','Turn off')} icon={l.off?'hidden':'light'} active={!l.off} onClick={()=>rig('ToggleLight')}/>
-      <Menu tip={t('ライト追加','Add light')} icon="plus" arrow={false} items={createItems(s).slice(3)}/>
+      <Menu tip={t('ライト追加','Add light')} icon="plus" arrow={false} items={lightItems(s)}/>
       <Btn tip={t('ライト削除','Delete light')} icon="delete" disabled={r.light===0} onClick={()=>rig('RemoveLight')}/>
     </div>
     <div className="strip"><LightDirections s={s}/></div>

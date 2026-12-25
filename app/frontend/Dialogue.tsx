@@ -224,7 +224,7 @@ export function DialogueToolbar({s,fit,reveal}:{s:Workspace,fit:FrameView,reveal
     {label:t('間を削除','Delete pause'),disabled:!n?.pause||n.lock,run:()=>action({kind:'removePause',note,ripple})},
     '',{label:t('間の後ろも移動','Ripple pauses'),checked:ripple,run:()=>update({ripple:!ripple})},
     {label:t('均等に配置','Even spacing'),disabled:!q,run:()=>action({kind:'even'})},
-    '',{label:t('VSQを読み込む…','Import VSQ…'),run:()=>send('pickMotion')}
+    '',{label:t('VSQを読み込む…','Import VSQ…'),run:()=>send('pickMotion',{kind:'score'})}
   ]
   return <>
     <div className="tl-group phrase-timing" role="group" aria-label={t('セリフの区間','Phrase range')}>
@@ -248,6 +248,6 @@ export function DialogueToolbar({s,fit,reveal}:{s:Workspace,fit:FrameView,reveal
         <Btn tip={t('隣り合う音を最大2 Fずつ重ねる','Overlap adjacent sounds by up to 2 frames')} onClick={()=>action({kind:'blend',clear:false})}>{t('自動で重ねる','Auto blend')}</Btn>
         <Btn tip={t('重なりを解除','Clear overlaps')} onClick={()=>action({kind:'blend',clear:true})}>{t('解除','Clear')}</Btn>
       </>}
-    </div>:<Btn icon="open" tip={t('VSQを読み込む…','Import VSQ…')} onClick={()=>send('pickMotion')}>VSQ…</Btn>}
+    </div>:<Btn icon="open" tip={t('VSQを読み込む…','Import VSQ…')} onClick={()=>send('pickMotion',{kind:'score'})}>VSQ…</Btn>}
   </>
 }

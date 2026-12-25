@@ -61,11 +61,12 @@ export function Scene({s}:{s:Workspace}){
   useEffect(()=>{
     if(!intent||intent===lastIntent.current)return
     lastIntent.current=intent
-    if(intent.action!=='find')return
+    if(intent.action!=='find'&&intent.action!=='morphs')return
     toggle(true)
     if(!s.dialogue){
       if(index)chooseFrame(0)
       else set('all')
+      if(intent.action==='morphs'){search('');set('morph')}
     }
     requestAnimationFrame(()=>{searchBox.current?.focus();searchBox.current?.select()})
   },[intent])
