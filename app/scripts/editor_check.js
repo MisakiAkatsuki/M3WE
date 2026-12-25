@@ -1,0 +1,107 @@
+// Executed in the native editor (WebView2 or WKWebView). The only fixture
+// is the blank project created by the runner. Never load external assets.
+void (async()=>{
+  const {invoke}=window.__TAURI_INTERNALS__
+  const emit=(event,payload)=>invoke('plugin:event|emit',{event,payload})
+  const action=(op,args={})=>invoke('perform',{tab:null,basis:null,action:{op,...args}})
+  const state=()=>action('state')
+  const get=selector=>document.querySelector(selector)
+  const all=selector=>Array.from(document.querySelectorAll(selector))
+  const expect=(ok,label)=>{if(!ok)throw Error(label)}
+  const wait=async(label,check)=>{
+    const deadline=performance.now()+8000
+    do {
+      const result=await check()
+      if(result)return result
+      await new Promise(resolve=>setTimeout(resolve,40))
+    }while(performance.now()<deadline)
+    throw Error('Timed out: '+label)
+  }
+  const key=(el,key,extra={})=>el.dispatchEvent(new KeyboardEvent('keydown',{key,bubbles:true,cancelable:true,...extra}))
+  const onScreen=node=>{
+    const r=node.getBoundingClientRect()
+    return r.width>0&&r.height>0&&r.top>=0&&r.left>=0&&r.right<=innerWidth+1&&r.bottom<=innerHeight+1&&
+      node.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2))
+  }
+  const atFrame=s=>[...s.rows,...s.events.rows].filter(row=>row.frames.includes(455)).map(r=>r.name).sort()
+  const scope=async sequence=>{
+    const s=await state()
+    return (s.project.active===0)===sequence&&s.tick.at===455&&
+      get(sequence?'.scope-switch button:last-child[aria-pressed=true]':'.scope-switch button:first-child[aria-pressed=true]')
+  }
+  let step='load'
+  try{
+    await wait(step,async()=>get('.scope-switch')&&get('.timeline')&&!(await state()).busy.opens)
+    const start=await state()
+    expect(!start.startScreen&&start.tabs.length===1&&!start.actors.length,'Expected one blank project')
+    // Prepare a realistic timeline using the same IPC as the normal length field.
+    await action('length',{end:720})
+    await action('seek',{frame:455})
+    await emit('workspace',await state())
+    await wait('visible 455F',()=>get('.frame-readouts .time input')?.value==='455')
+
+    step='narrow toolbar'
+    expect(innerWidth<=1280,'Test requires a narrow window')
+    const ranges=all('.timeline-navigation .range input')
+    const zoom=all('.timeline-navigation .tl-group:last-child button')
+    const captures=all('.viewer-captures button')
+    expect(ranges.length===2&&zoom.length===3&&captures.length>=2,'Range, zoom and capture controls must be present')
+    await wait(step,()=>[...ranges,...zoom,...captures].every(onScreen))
+
+    step='render tabs'
+    get('.render-launch').click()
+    const first=await wait(step,()=>get('.render-modes [role=tab][aria-selected=true]'))
+    first.focus()
+    key(first,'ArrowRight')
+    await wait('render tab selection',()=>get('.render-modes [aria-selected=true]')!==first&&document.activeElement?.matches('.render-modes [aria-selected=true]'))
+    key(document.activeElement,'Escape')
+    await wait('render focus return',()=>!get('#render-panel')&&document.activeElement===get('.render-launch'))
+    expect((await state()).tick.at===455,'Render tabs moved the playhead')
+
+    step='browse and open sequence'
+    const [scene,sequence]=all('.scope-switch button')
+    scene.focus()
+    key(scene,'ArrowRight',{isComposing:true})
+    expect(document.activeElement===scene,'IME input moved focus')
+    key(scene,'ArrowRight')
+    expect(document.activeElement===sequence&&await scope(false),'Browsing moved the playhead or changed scope')
+    key(sequence,'Escape')
+    expect(document.activeElement===scene,'Esc did not return to the current item')
+    sequence.click()
+    await wait('sequence at 455F',()=>scope(true))
+    get('.scope-switch button:first-child').click()
+    await wait('scene at 455F',()=>scope(false))
+
+    step='set three keys and undo'
+    const before=await state()
+    expect(!atFrame(before).length,'Unexpected keys in blank project')
+    get('.timeline .record-options').click()
+    await wait('recording targets',()=>get('.record-picker[open] .record-choices input'))
+    for(let i=0;i<2;i++){
+      all('.record-choices input')[i].click()
+      await wait('additional target '+i,()=>all('.record-choices input:checked').length===i+1)
+    }
+    const armed=await state()
+    expect(armed.events.armed===3&&!atFrame(armed).length,'Arming wrote keys or lost a selection')
+    const expected=armed.events.choices.filter(r=>r.owner||r.active).map(r=>r.label).sort()
+    step='dismiss recording targets'
+    const opener=get('.timeline .record-options')
+    const last=all('.record-choices input').at(-1)
+    last.focus()
+    key(last,'Escape')
+    await wait(step,()=>!get('.record-picker')&&document.activeElement===opener)
+    expect(!atFrame(await state()).length,'Closing the picker wrote keys')
+    opener.click()
+    await wait('reopen recording targets',()=>all('.record-choices input:checked').length===2)
+    step='register and undo'
+    get('.record-picker footer .record-now').click()
+    await wait('registered tracks',async()=>JSON.stringify(atFrame(await state()))===JSON.stringify(expected))
+    await action('undo')
+    const after=await state()
+    expect(!atFrame(after).length&&after.tick.at===455,'A single undo must remove all three keys')
+    await emit('editor-check-finished',{language:after.prefs.language,theme:document.documentElement.dataset.theme,
+      frame:after.tick.at,width:innerWidth})
+  }catch(error){
+    await emit('editor-check-finished',{error:step+' / '+String(error)})
+  }
+})()

@@ -34,6 +34,7 @@ fn build_dxr() {
 }
 
 fn main() {
+    println!("cargo:rustc-check-cfg=cfg(m3we_ui_check)");
     build_dxr();
     println!("cargo:rerun-if-changed=assets/M3WE.svg");
     println!("cargo:rerun-if-changed=assets/M3WE-small.svg");

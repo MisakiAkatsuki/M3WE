@@ -47,6 +47,9 @@ mod memory;
 mod layout;
 mod screen;
 use commands::Action;
+#[cfg(m3we_ui_check)]
+#[path = "../../scripts/editor_check.rs"]
+mod editor_check;
 
 type Reply=oneshot::Sender<std::result::Result<Value,String>>;
 enum Mail {
@@ -110,6 +113,8 @@ pub(crate) fn run(paths:Vec<PathBuf>, theme:usize, windowed:bool, toon:Option<Pa
     run_engine(paths,theme,windowed,toon,None)
 }
 fn run_engine(paths:Vec<PathBuf>, theme:usize, windowed:bool, toon:Option<PathBuf>,bench:Option<bench::Session>) -> Result<()> {
+    #[cfg(m3we_ui_check)]
+    editor_check::check_profile(&paths)?;
     startup::begin();
     let (tx,rx)=clock::channel();
     let prefs=if bench.is_some(){stage::Prefs{theme,..Default::default()}}else{stage::Prefs::load(theme, windowed)};
@@ -177,8 +182,10 @@ fn run_engine(paths:Vec<PathBuf>, theme:usize, windowed:bool, toon:Option<PathBu
             window.show()?;
             startup::mark("shown");
             Ok(())
-        })
-        .build(tauri::generate_context!())?;
+        });
+    #[cfg(m3we_ui_check)]
+    let application=application.on_page_load(editor_check::loaded);
+    let application=application.build(tauri::generate_context!())?;
     if diagnostic {
         // Diagnostics still have to finish and publish their reports after close.
         let status=application.run_return(|_,_|{});

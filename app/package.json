@@ -8,7 +8,8 @@
     "dev": "vite frontend --host 127.0.0.1 --port 1420 --strictPort",
     "check": "tsc -p frontend --noEmit",
     "build": "npm run check && vite build frontend --outDir ../dist --emptyOutDir",
-    "desktop": "npm run build && cargo build --release --locked"
+    "desktop": "npm run build && cargo build --release --locked",
+    "test:editor": "npm run build && node scripts/test-editor.mjs"
   },
   "dependencies": {
     "@tauri-apps/api": "2.13.0",
