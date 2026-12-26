@@ -1,0 +1,7 @@
+.system-info .tool-content{padding:12px 16px;user-select:text}
+.system-info section+section{margin-top:10px;padding-top:10px;border-top:1px solid var(--line)}
+.system-info dl{margin:5px 0 0}
+.system-info dl>div{display:grid;grid-template-columns:35% 1fr;gap:10px;line-height:1.6}
+.system-info dt,.system-info p{color:var(--soft)}
+.system-info dd{margin:0;min-width:0;overflow-wrap:anywhere}
+.system-info p{margin:10px 0 0;line-height:1.5}

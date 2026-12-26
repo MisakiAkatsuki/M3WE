@@ -17,6 +17,8 @@ pub(super) enum MorphAction { Reset, Restore, Record }
 #[derive(Deserialize)]
 #[serde(tag="op", rename_all="camelCase")]
 pub(super) enum Action {
+    #[cfg(windows)]
+    Environment,
     Inspector{id:String,request:super::dialog::Request},
     Sequence{command:super::sequence::Command},
     Composite{control:super::composite::Control},
@@ -179,6 +181,13 @@ impl Editor{
             return Ok(self.snapshot())
         }
         use Action::*;
+        #[cfg(windows)]
+        if matches!(action,Environment){
+            let adapter=self.gpu.as_ref().map(|r| json!({
+                "name":r.adapter_name, "driver":r.driver_info(), "backend":format!("{:?}",r.backend)
+            }));
+            return Ok(json!({"adapter":adapter}))
+        }
         if let Inspector{id,request}=action{return self.inspect(id,request)}
         if let Some(p)=&self.dialog{
             use super::dialog::Tool;
@@ -458,6 +467,8 @@ impl Editor{
             }
             SaveAsset{kind,review}=>return self.run_asset_export(&kind,review),
             Capture{method}=>{self.capture_frame(method)?;return Ok(self.snapshot());}
+            #[cfg(windows)]
+            Environment=>unreachable!(),
             RenderTarget{..}=>unreachable!(),
             RenderFolder=>{self.pick_render_folder()?;return Ok(self.snapshot())}
             Render{settings,preview,index,target}=>{

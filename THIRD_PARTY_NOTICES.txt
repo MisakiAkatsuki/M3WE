@@ -936,12 +936,12 @@ SHA-256 22e18b0f0062d30d4230b2e85ff77fdfe4326feb054b9783a3460d8435c8ab91
 JS  react 19.2.8  (MIT)
 https://registry.npmjs.org/react/-/react-19.2.8.tgz
 Integrity sha512-PWaYA1L/q9u2u7xYQi+Y3L3Yfnie7XyLeaJICV1MGD6LprsBxcAqGjYyr0eY3p+QdsA+x/Irkt4Qif8D63+Sbw==
-[207] LICENSE
+[208] LICENSE
 
 JS  react-dom 19.2.8  (MIT)
 https://registry.npmjs.org/react-dom/-/react-dom-19.2.8.tgz
 Integrity sha512-rVprimfGBG3DR+Tq0IQG2DT5PxKth1WIGDmj5yPmlzr4YBe7uyE+Du4oVqTDXZSHGGGXRtTJEGSSePyQCMBglQ==
-[207] LICENSE
+[208] LICENSE
 
 Rust  regex 1.13.2  (MIT OR Apache-2.0)
 https://crates.io/api/v1/crates/regex/1.13.2/download
@@ -1011,7 +1011,7 @@ SHA-256 9d6a5ee0111f29595ffb95fc780133e0761a4482075b081b45b35a75aa526078
 JS  scheduler 0.27.0  (MIT)
 https://registry.npmjs.org/scheduler/-/scheduler-0.27.0.tgz
 Integrity sha512-eNv+WrVbKu1f3vbYJT/xtiF5syA5HPIMtf9IgY/nKg0sWqzAUEvqY/xm7OcZc/qafLx/iO9FgOmeSAp4v5ti/Q==
-[207] LICENSE
+[208] LICENSE
 
 Rust  schemars 0.8.22  (MIT)
 https://crates.io/api/v1/crates/schemars/0.8.22/download
@@ -1428,7 +1428,7 @@ SHA-256 2ef6dac1e96601b4fb3acccccff2139741fcb757cb9a36089bf5be91cfb285ce
 Helper  vite 7.3.6  (MIT)
 https://registry.npmjs.org/vite/-/vite-7.3.6.tgz
 Integrity sha512-4XP60spRGjSZFf1qYH+dJIkK2znL3zQfl9KkOV9MkkRR/3Dls0dxaBsQPTloEc5BLXWPL9vsOxopxyKoMmDueg==
-[208] LICENSE.md (core, modulepreload helper)
+[209] LICENSE.md (core, modulepreload helper)
 
 Rust  walkdir 2.5.1  (Unlicense/MIT)
 https://crates.io/api/v1/crates/walkdir/2.5.1/download
@@ -1653,6 +1653,11 @@ https://crates.io/api/v1/crates/winnow/1.0.5/download
 SHA-256 8c3b93199df0ab874cdf0c6a94f0a0dc3423fe41f1cafb62b8bd7b1deb277aef
 [197] LICENSE-MIT
 
+Rust  winreg 0.56.0  (MIT)
+https://crates.io/api/v1/crates/winreg/0.56.0/download
+SHA-256 7d6f32a0ff4a9f6f01231eb2059cc85479330739333e0e58cadf03b6af2cca10
+[198] LICENSE
+
 Rust  writeable 0.6.4  (Unicode-3.0)
 https://crates.io/api/v1/crates/writeable/0.6.4/download
 SHA-256 3ad82d2a33cdc9674dc7465672f271e096168fcdbe0f799d9e6db8c5892679dc
@@ -1661,7 +1666,7 @@ SHA-256 3ad82d2a33cdc9674dc7465672f271e096168fcdbe0f799d9e6db8c5892679dc
 Rust  wry 0.58.2  (Apache-2.0 OR MIT)
 https://crates.io/api/v1/crates/wry/0.58.2/download
 SHA-256 a9fadb3ce0a4ec6f7acddf364af8bbf14f5a1e532e5d5eed3b8141cdd3b3a774
-[9] LICENSE-APACHE   [198] LICENSE-MIT   [199] LICENSE.spdx
+[9] LICENSE-APACHE   [199] LICENSE-MIT   [200] LICENSE.spdx
 
 Rust  yoke 0.8.4  (Unicode-3.0)
 https://crates.io/api/v1/crates/yoke/0.8.4/download
@@ -1676,12 +1681,12 @@ SHA-256 ec8ebde2db3681e8c9980cc27822030e68752690ddfa9473e739aeb4dbde6d71
 Rust  zerocopy 0.8.66  (BSD-2-Clause OR Apache-2.0 OR MIT)
 https://crates.io/api/v1/crates/zerocopy/0.8.66/download
 SHA-256 cba8a86aee14fc8cc6c208af60854b3d4ab7185a9a369a12c648faa2716ff42a
-[200] LICENSE-APACHE   [201] LICENSE-BSD   [202] LICENSE-MIT
+[201] LICENSE-APACHE   [202] LICENSE-BSD   [203] LICENSE-MIT
 
 Rust  zerocopy-derive 0.8.66  (BSD-2-Clause OR Apache-2.0 OR MIT)
 https://crates.io/api/v1/crates/zerocopy-derive/0.8.66/download
 SHA-256 f89bca3b96ceb3cfcb4572790402f977442270d252b9a8504ebc258760c55f94
-[200] LICENSE-APACHE   [201] LICENSE-BSD   [202] LICENSE-MIT
+[201] LICENSE-APACHE   [202] LICENSE-BSD   [203] LICENSE-MIT
 
 Rust  zerofrom 0.1.8  (Unicode-3.0)
 https://crates.io/api/v1/crates/zerofrom/0.1.8/download
@@ -1696,7 +1701,7 @@ SHA-256 f75b4683f6c7f45248d4d64056a24298c6281e0993356d7d1b4a1a962ef10d4a
 Rust  zeroize 1.9.2  (Apache-2.0 OR MIT)
 https://crates.io/api/v1/crates/zeroize/1.9.2/download
 SHA-256 85ccff8a4805aba1eaa4cd4afcd49f7557dd2cf5fd79ffc37f8959466effc5aa
-[55] LICENSE-APACHE   [203] LICENSE-MIT
+[55] LICENSE-APACHE   [204] LICENSE-MIT
 
 Rust  zerotrie 0.2.5  (Unicode-3.0)
 https://crates.io/api/v1/crates/zerotrie/0.2.5/download
@@ -1716,7 +1721,7 @@ SHA-256 c3743ddbf47738d929cd1ae2e199d40d0162979dfe31aef8ae646d2bf00bf97a
 Rust  zip 4.6.1  (MIT)
 https://crates.io/api/v1/crates/zip/4.6.1/download
 SHA-256 caa8cd6af31c3b31c6631b8f483848b91589021b28fffe50adada48d4f4d2ed1
-[204] LICENSE
+[205] LICENSE
 
 Rust  zmij 1.0.23  (MIT)
 https://crates.io/api/v1/crates/zmij/1.0.23/download
@@ -1726,7 +1731,7 @@ SHA-256 29666d0abbfad1e3dc4dcf6144730dd3a3ab225bbbdac83319345b1b44ccfc1b
 Rust  zune-core 0.5.4  (MIT OR Apache-2.0 OR Zlib)
 https://crates.io/api/v1/crates/zune-core/0.5.4/download
 SHA-256 c1a65ee146f41cb456b005bc898af3ab1495ded4ee61ac3637103f40ccacac18
-[55] LICENSE-APACHE   [205] LICENSE-MIT   [206] LICENSE-ZLIB
+[55] LICENSE-APACHE   [206] LICENSE-MIT   [207] LICENSE-ZLIB
 
 Rust  zune-inflate 0.2.54  (MIT OR Apache-2.0 OR Zlib)
 https://crates.io/api/v1/crates/zune-inflate/0.2.54/download
@@ -1737,7 +1742,7 @@ Reference https://www.apache.org/licenses/LICENSE-2.0
 Rust  zune-jpeg 0.5.15  (MIT OR Apache-2.0 OR Zlib)
 https://crates.io/api/v1/crates/zune-jpeg/0.5.15/download
 SHA-256 27bc9d5b815bc103f142aa054f561d9187d191692ec7c2d1e2b4737f8dbd7296
-[55] LICENSE-APACHE   [205] LICENSE-MIT   [206] LICENSE-ZLIB
+[55] LICENSE-APACHE   [206] LICENSE-MIT   [207] LICENSE-ZLIB
 
 ========================================================================
 Notices and license texts
@@ -13382,7 +13387,30 @@ OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION
 WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 
-[198] wry 0.58.2
+[198] winreg 0.56.0
+
+Copyright (c) 2015 Igor Shaula
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in
+all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+THE SOFTWARE.
+
+
+[199] wry 0.58.2
 
 MIT License
 
@@ -13407,7 +13435,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 
-[199] wry 0.58.2
+[200] wry 0.58.2
 
 SPDXVersion: SPDX-2.1
 DataLicense: CC0-1.0
@@ -13431,7 +13459,7 @@ PackageDownloadLocation: git+ssh://github.com/tauri-apps/wry.git
 Creator: Person: Daniel Thompson-Yvetot
 
 
-[200] zerocopy 0.8.66, zerocopy-derive 0.8.66
+[201] zerocopy 0.8.66, zerocopy-derive 0.8.66
 
 Apache License
                            Version 2.0, January 2004
@@ -13636,7 +13664,7 @@ Apache License
    limitations under the License.
 
 
-[201] zerocopy 0.8.66, zerocopy-derive 0.8.66
+[202] zerocopy 0.8.66, zerocopy-derive 0.8.66
 
 Copyright 2019 The Fuchsia Authors.
 
@@ -13664,7 +13692,7 @@ THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 
-[202] zerocopy 0.8.66, zerocopy-derive 0.8.66
+[203] zerocopy 0.8.66, zerocopy-derive 0.8.66
 
 Copyright 2023 The Fuchsia Authors
 
@@ -13693,7 +13721,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
 
-[203] zeroize 1.9.2
+[204] zeroize 1.9.2
 
 Copyright (c) 2018-2026 The RustCrypto Project Developers
 
@@ -13722,7 +13750,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
 
-[204] zip 4.6.1
+[205] zip 4.6.1
 
 The MIT License (MIT)
 
@@ -13750,7 +13778,7 @@ Some files in the "tests/data" subdirectory of this repository are under other
 licences; see files named LICENSE.*.txt for details.
 
 
-[205] zune-core 0.5.4, zune-jpeg 0.5.15
+[206] zune-core 0.5.4, zune-jpeg 0.5.15
 
 MIT License
 
@@ -13775,7 +13803,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 
-[206] zune-core 0.5.4, zune-jpeg 0.5.15
+[207] zune-core 0.5.4, zune-jpeg 0.5.15
 
 zlib License
 
@@ -13798,7 +13826,7 @@ freely, subject to the following restrictions:
 3. This notice may not be removed or altered from any source distribution.
 
 
-[207] react 19.2.8, react-dom 19.2.8, scheduler 0.27.0
+[208] react 19.2.8, react-dom 19.2.8, scheduler 0.27.0
 
 MIT License
 
@@ -13823,7 +13851,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 
-[208] vite 7.3.6
+[209] vite 7.3.6
 
 # Vite core license
 Vite is released under the MIT license:

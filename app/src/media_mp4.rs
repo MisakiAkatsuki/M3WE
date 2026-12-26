@@ -36,6 +36,33 @@ impl Drop for Session {
         }
     }
 }
+/// Check the registered transforms without creating a sink or a video file.
+pub(crate) fn mp4_components() -> (Option<bool>, Option<bool>) {
+    use windows::core::GUID;
+    fn registered(category: GUID, major: GUID, sub: GUID) -> Option<bool> {
+        let output = MFT_REGISTER_TYPE_INFO { guidMajorType: major, guidSubtype: sub };
+        let mut items: *mut Option<IMFActivate> = std::ptr::null_mut();
+        let mut count = 0;
+        // SAFETY: MFTEnumEx returns an owned array of COM references. Release each
+        // reference and the array on this thread before dropping the MF session.
+        unsafe {
+            MFTEnumEx(category, MFT_ENUM_FLAG_ALL, None, Some(&output), &mut items, &mut count).ok()?;
+            if !items.is_null() {
+                for i in 0..count as usize {
+                    std::ptr::drop_in_place(items.add(i));
+                }
+                CoTaskMemFree(Some(items.cast()));
+            }
+        }
+        Some(count > 0)
+    }
+    let Ok(_session) = Session::start() else { return (None, None) };
+    (
+        registered(MFT_CATEGORY_VIDEO_ENCODER, MFMediaType_Video, MFVideoFormat_H264),
+        registered(MFT_CATEGORY_AUDIO_ENCODER, MFMediaType_Audio, MFAudioFormat_AAC),
+    )
+}
+
 pub(super) struct Mp4 {
     writer: IMFSinkWriter,
     _session: Session,
