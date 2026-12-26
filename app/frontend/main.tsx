@@ -9,6 +9,7 @@ import {createPortal} from 'react-dom'
 import {toolDialog} from './Panel'
 import {usePlatformMenu} from './platformMenu'
 import {Guide} from './Guide'
+import {LinkDiagnostics} from './LinkDiagnostics'
 import {UpdatePanel,UpdateStatus,openUpdates,updatesSupported} from './Updates'
 import {chord,navigationEntries,keysFor} from './navigation'
 import {shortcutName,shortcutSearch} from './platform'
@@ -282,6 +283,7 @@ function statusMenus(s:Workspace,change:(m:Mode)=>void,timelineLarge:boolean,mod
     [t('ヘルプ','Help'),[
       {label:t('M3WEの使い方','M3WE help'),shortcut:'F1',run:()=>pane.set('help-guide')},
       shortcuts,
+      {label:t('After Effects 連携の確認…','Check After Effects integration…'),keywords:'AE M3WE Link MMD Link プラグイン インストール 診断 重複 plug-ins diagnostics',run:()=>pane.set('link-diagnostics')},
       '',
       ...(!detached&&updatesSupported?[{label:t('更新を確認…','Check for updates…'),run:openUpdates}]:[]),
       {label:t('M3WEについて','About M3WE'),run:()=>pane.set('help-about')}
@@ -596,6 +598,7 @@ function Application(){
     {tool?.startsWith('work-background')&&s.project.active!==0&&!s.dialogue&&!s.compositeOpen&&
       <WorkBackdrop s={s} key={s.tab} initial={tool==='work-background-pick'?'pick':tool==='work-background-solid'?'solid':undefined}/>}
     {tool==='updates'&&<UpdatePanel/>}
+    {tool==='link-diagnostics'&&<LinkDiagnostics/>}
     {tool==='layouts'&&<LayoutList s={s}/>}
     {tool==='trackpad'&&<TrackpadPanel s={s}/>}
     {isQualityPage(tool)&&<Quality s={s} page={tool}/>}

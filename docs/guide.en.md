@@ -270,6 +270,15 @@ To reuse the same settings next time, click **Apply pass settings** and save the
 
 ## Work with After Effects
 
+### Check where the plug-ins are installed
+
+In M3WE, choose **Help → Check After Effects integration** and select the version of After Effects you use. Expand **Files and linked applications** under a plug-in to see its file paths and versions.
+
+- **M3WE Link** renders projects using the installed editor. If you launched another copy, check the path and version of the linked editor.
+- **MMD Link** uses its own renderer. If files are missing, reinstall MMD Link with the combined or standalone installer.
+
+The check covers the standard install locations and shared plug-in directories. If there are multiple copies, check which one After Effects loads. Click **Check again** after installation to refresh the list.
+
 ### Link an M3WE project
 
 Select **M3WE Link** in the combined installer. On Windows, choose the version of After Effects you want to use. The plug-in uses M3WE on the same computer to render frames. You can close the editor while using the plug-in.
