@@ -11,6 +11,8 @@ use crate::{motion::Scene, render::Renderer, scene};
 #[path = "shadow_layers.rs"]
 mod shadow_layers;
 pub use shadow_layers::{ShadowOutput, ShadowPass};
+#[path = "export_space.rs"]
+pub(crate) mod space;
 #[path = "map_output.rs"]
 mod map_output;
 pub use map_output::{MapOutput,RenderMap};

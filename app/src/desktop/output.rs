@@ -292,7 +292,8 @@ impl Editor{
         let folder=j.uses_folder(&self.d().scene);
         let ext=if j.script_only(){"jsx"}else{j.format.ext()};
         let error=settings.destination.as_ref().and_then(|dest|self.render_path(dest,folder,ext).err());
-        Ok(json!({"folder":folder,"ext":ext,"error":error.map(|e|feedback::display(format!("{e:#}"),self.prefs.english()))}))
+        let space=j.storage(&self.d().scene,self.render_dir());
+        Ok(json!({"folder":folder,"ext":ext,"space":space,"error":error.map(|e|feedback::display(format!("{e:#}"),self.prefs.english()))}))
     }
 
     pub(super) fn output_snapshot(&self)->Value{
@@ -335,6 +336,9 @@ impl Editor{
             ensure!(!path.try_exists()?,"保存先は使用中です。新しい名前を指定してください");
             Some(path)
         };
+        if let Some(path)=&out {
+            j.storage(&d.scene,path.parent()).check(self.prefs.english())?;
+        }
         let frame=index.unwrap_or_else(||j.nearest(d.frame)).min(j.count().saturating_sub(1));
         let version=d.mcp_id;
         let total=j.count();
