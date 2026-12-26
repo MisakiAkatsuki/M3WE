@@ -160,6 +160,7 @@ Mac は Metal の表示レイヤーに色空間を指定し、ColorSync でモ�
 - 設定、プリセット、補間の保存先は `%LOCALAPPDATA%\studio.m3we.editor` です。
 - コマンド検索（Ctrl+P）に「MCP」と入力し、「AI連携（MCP）…」から参照や編集を許可できます。起動時は停止しています。接続先はこの実行ファイルの `--mcp` です。編集の許可中は、同じ OS ユーザーと権限で動く他のアプリからも操作できます。必要な作品だけを開き、使用後は画面上部の「MCP」またはコマンド検索から接続を停止してください。
 - コマンドラインの一覧は PowerShell で `.\target\release\M3WE.exe --help | Out-String` を実行すると表示されます。
+- [分散レンダリング](../docs/render-dispatch.md)では、`--dispatch` で Deadline 10 と AWS Deadline Cloud のジョブを作成し、`--render-task` でフレームを分担して PNG 連番を書き出せます。
 
 ## 外付けドライブや素材フォルダーを移動したとき
 

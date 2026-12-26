@@ -6,6 +6,7 @@ mod asset_path;
 mod compositing;
 mod title;
 mod desktop;
+mod dispatch;
 mod camera_follow;
 mod clips;
 #[cfg(test)]
@@ -192,6 +193,7 @@ fn cli(args: &[String]) -> Result<()> {
         return Ok(stdout.flush()?);
     }
     if args[0].eq_ignore_ascii_case("--help") {
+        println!("{}", dispatch::USAGE);
         println!("M3WE --inspect-preset FILE.vmd|FILE.vpd|FILE.m3preset|presets.json");
         println!("M3WE --compare-skin SCENE FRAME");
         println!("M3WE --copy-pmd MODEL.pmd NEW.pmd ENGLISH_SLOT TEXT\nM3WE --credits SCENE NEW.txt");
@@ -236,6 +238,9 @@ fn cli(args: &[String]) -> Result<()> {
     }
     if args[0].eq_ignore_ascii_case("--benchmark") {
         return desktop::benchmark(cli_arguments(playback_report::options(args)));
+    }
+    if matches!(args[0].as_str(), "--dispatch" | "--render-task") {
+        return dispatch::run(args);
     }
     ensure!(args.len() >= 2, "M3WE --help");
     if args[0]=="--compare-skin"{

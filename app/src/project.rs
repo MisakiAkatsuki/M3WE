@@ -679,7 +679,10 @@ fn read_references(
 }
 
 pub(crate) fn load_project(path: &Path, choices: &crate::relink::Choices) -> Result<(Scene, Settings)> {
-    let mut doc = read_document(path)?;
+    load_document(path, choices, read_document(path)?)
+}
+
+fn load_document(path: &Path, choices: &crate::relink::Choices, mut doc: Document) -> Result<(Scene, Settings)> {
     let archive=doc.assembly.take();
     let mut offset=doc.actors.len();
     let (scene,mut settings)=load_scene(path,choices,doc,0)?;

@@ -3,6 +3,9 @@ use super::*;
 use crate::edit::Document as EditorDoc;
 use std::collections::{BTreeMap, BTreeSet};
 
+#[path = "project_render_input.rs"]
+pub(crate) mod render_input;
+
 type ModelKey = (PathBuf, model::images::Links);
 type Pictures = BTreeMap<ModelKey, BTreeSet<PathBuf>>;
 

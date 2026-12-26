@@ -4,7 +4,7 @@ import assert from 'node:assert/strict'
 import {fileURLToPath} from 'node:url'
 process.chdir(fileURLToPath(new URL('..',import.meta.url)))
 const files=execFileSync('git',['ls-files','-z'],{encoding:'utf8'}).split('\0').filter(Boolean)
-const forbidden=/\.(?:pmx|pmd|vmd|vpd|pmm|m3we|m3preset|fx|x|fbx|glb|gltf|obj|vrm|blend|aep|png|jpe?g|gif|webp|bmp|hdr|tiff?|tga|exr|aac|flac|wav|ogg|mp3|mp4|mkv|webm|mov|avi|exe|dll|aex|prm|zip|7z|pfx|p12|key|dpapi|cer|pem|sig)$/i
+const forbidden=/\.(?:pmx|pmd|vmd|vpd|pmm|m3we|m3job|m3preset|fx|x|fbx|glb|gltf|obj|vrm|blend|aep|png|jpe?g|gif|webp|bmp|hdr|tiff?|tga|exr|aac|flac|wav|ogg|mp3|mp4|mkv|webm|mov|avi|exe|dll|aex|prm|zip|7z|pfx|p12|key|dpapi|cer|pem|sig)$/i
 for(const file of files){
   assert(!forbidden.test(file), 'Check repository file type: '+file)
   assert(!/(^|\/)(?:sdk|demo|media|samples?|target|node_modules|\.env[^/]*)(\/|$)/i.test(file),file)
