@@ -392,9 +392,10 @@ impl Editor {
         camera.shadow_step_distance=output.shadow_step_distance;
         camera.shadow_distance=output.shadow_distance;
         if portrait && !self.prefs.scene_face_light {
-            // This changes only the close-up. The monitor still uses the shot's lighting.
-            camera.light=scene::rotate(-camera.rotation)*glam::Vec3::new(-0.12,-0.32,1.0);
-            camera.color=glam::Vec3::splat(0.65);
+            // Offset the camera-relative key to give the cheeks some relief.
+            // Leave room for the material's ambient colour and nose highlights.
+            camera.light=scene::rotate(-camera.rotation)*glam::Vec3::new(-0.52,-0.54,1.0);
+            camera.color=glam::Vec3::splat(0.53);
             camera.extra=Default::default();
             camera.shadow_keyed=true;
             camera.shadow_mode=0;
