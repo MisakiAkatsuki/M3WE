@@ -2523,6 +2523,8 @@ impl SubmittedFrame {
 
 impl Renderer {
     pub(crate) fn supports_dxr(&self)->bool {self.hardware.supported}
+    pub(crate) fn sample_count(&self) -> u32 { self.samples }
+
     pub(crate) fn live_support(&self) -> Option<LiveSupport> {
         Some(LiveSupport::new(self.msaa_supported, self.anisotropy_supported,
             self.samples, self.live_filter?))

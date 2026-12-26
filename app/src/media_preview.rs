@@ -145,9 +145,18 @@ impl Job {
     }
 }
 
+#[derive(serde::Serialize, PartialEq)]
+pub(crate) struct SampleDevice {
+    gpu: String,
+    backend: String,
+    samples: u32,
+    mipmaps: bool,
+}
+
 pub struct PreviewFrame {
     pub time: f32,
     pub pixels: RgbaImage,
+    pub(crate) devices: Vec<SampleDevice>,
 }
 
 impl PreviewFrame {
@@ -238,7 +247,15 @@ pub fn preview_layer(
     }else{output.render(&pose, &cam, matte, true, time)?};
     let pixels = RgbaImage::from_raw(job.width, job.height, data)
         .context("プレビューの画素数が一致しません")?;
-    Ok(PreviewFrame { time, pixels })
+    // Read the devices used by this sample, including both sides of a dissolve.
+    // The adapter requested by the interactive viewport may be different.
+    let mut devices=Vec::new();
+    for renderer in output.renderer.iter().chain(output.assembly.iter().flat_map(|p|p.player.sample_renderers())) {
+        let info=SampleDevice {gpu:renderer.adapter_name.clone(),backend:format!("{:?}",renderer.backend),
+            samples:renderer.sample_count(),mipmaps:renderer.style.mipmaps};
+        if !devices.contains(&info){devices.push(info);}
+    }
+    Ok(PreviewFrame { time, pixels, devices })
 }
 /// CLI companion to the dialog. Always stores lossless PNG of the pre-codec
 /// result, even for video settings. Never touches the source project.

@@ -1,0 +1,6 @@
+.render-conditions{padding:10px 0;border-bottom:1px solid var(--line);line-height:1.5}
+.render-conditions summary{cursor:pointer;font-weight:600;overflow-wrap:anywhere}
+.render-conditions dl{display:grid;gap:8px;margin:10px 0}
+.render-conditions dl>div{display:grid;grid-template-columns:minmax(80px,30%) minmax(0,1fr);gap:10px}
+.render-conditions dt,.render-conditions p{color:var(--soft)}
+.render-conditions dd,.render-conditions p{margin:0;overflow-wrap:anywhere}

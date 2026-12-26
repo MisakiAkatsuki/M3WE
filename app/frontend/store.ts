@@ -29,7 +29,8 @@ export type OutputInfo={directory:string|null,result:null|{id:number,owner:strin
   bitrate:number,aviLimit:number,mipmaps:boolean,transparent:boolean,simulate:boolean,hasPreview:boolean,
   active:null|{id:number,owner:string,mode:string|null,settings:OutputSummary|null,total:number,name:string,preview:boolean,stopping:boolean,visible:boolean}}
 export type ExportProgress={id:number,frame:number,number:number,percent:number,part:number,parts:number,canCancel:boolean,img?:string}
-export type RenderImage={tab:string,frame:number,img:string,reference?:string,delta?:number}
+export type SampleDevice={gpu:string,backend:string,samples:number,mipmaps:boolean}
+export type RenderImage={tab:string,frame:number,img:string,devices:SampleDevice[],reference?:string,delta?:number}
 export type Layer={name:string,x:number,y:number,visible:boolean,scale:number,opacity:number,cover:boolean,flip:boolean,movie:boolean}
 export type Workspace={
   project:import('./Sequence').Project,

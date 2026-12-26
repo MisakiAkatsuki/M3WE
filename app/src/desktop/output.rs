@@ -410,7 +410,8 @@ impl Editor{
                     }
                 }else if let Some(frame)=done.preview{
                     if self.tabs.iter().any(|d|d.mcp_id==task.owner){
-                        let _=self.window.emit("output-image",json!({"tab":task.owner.to_string(),"frame":frame.time,"img":done.frame}));
+                        let _=self.window.emit("output-image",json!({"tab":task.owner.to_string(),
+                            "frame":frame.time,"img":done.frame,"devices":frame.devices}));
                         self.rendered=Some((task.owner,frame));
                     }
                 }

@@ -7,6 +7,7 @@ import {RenderRange,type Scope} from './RenderRange'
 import {Dialog} from './Panel'
 import {PendingKeys} from './PendingKeys'
 import {LookSwitch} from './Quality'
+import {RenderConditions} from './RenderConditions'
 import {editProject} from './Sequence'
 import './output.css'
 
@@ -403,6 +404,8 @@ export function Output({s,tool}:{s:Workspace,tool:string}){
           {!folder&&!filename.toLowerCase().endsWith('.'+ext)&&<span>.{ext}</span>}
         </label></div>
       </section>
+      {!jsx&&<RenderConditions s={s} sample={proof?.devices} width={width} height={height} start={start} end={end}
+        exact={!!request?.exact} scale={scale} look={settings.look} composite={values.composite}/>}
       <RenderRange start={start} end={end} still={still} last={s.end} count={count} fps={fps} scope={scope} sequence={sequence}
         setScope={v=>{at(null);if(v==='custom'&&!custom)setCustom({start,end});setScope(v)}}
         change={range=>{at(null);if(still)setFrame(range.start);else{setScope('custom');setCustom(range)}}}/>
