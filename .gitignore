@@ -36,6 +36,7 @@
 !/app/scripts/check-macos.py
 !/app/scripts/package-update-macos.py
 !/app/scripts/test-gestures.mjs
+!/app/scripts/test-color.mjs
 !/app/scripts/test-editor.mjs
 !/app/scripts/editor_check.rs
 !/app/scripts/editor_check.js

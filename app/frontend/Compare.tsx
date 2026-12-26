@@ -1,7 +1,7 @@
 import {composing,editingText} from './typing'
 import {invoke} from '@tauri-apps/api/core'
 import {useEffect,useState} from 'react'
-import {atom,t,doc,alertMsg,error,clamp} from './store'
+import {atom,t,doc,alertMsg,error,clamp,pane} from './store'
 import type {Workspace} from './store'
 import {Menu} from './widgets'
 import type {Entry} from './widgets'
@@ -42,7 +42,10 @@ export function compareItems(s:Workspace):Entry[]{
     {label:t('比較元に設定','Remember frame'),shortcut:'Shift+F5',disabled:!s.preview.ready,run:()=>remember(tab)},
     {label:t('左右比較','Split comparison'),checked:current?.split!=null,disabled:!current,
       run:()=>current&&assign(tab,{...current,split:current.split==null?.5:null})},
-    {label:t('比較元を消去','Clear reference'),disabled:!current,run:()=>assign(tab)}
+    {label:t('比較元を消去','Clear reference'),disabled:!current,run:()=>assign(tab)},
+    {label:t('色と白飛びを確認…','Inspect color and clipping…'),disabled:!s.preview.ready,
+      keywords:'RGB PNG ヒストグラム スポイト 黒つぶれ 色比較 histogram eyedropper shadows highlights',
+      run:()=>pane.set('color-inspector')}
   ]
 }
 export function useComparison(tab:string){

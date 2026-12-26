@@ -36,9 +36,9 @@ impl Shot {
 pub(super) enum Method{
     Png,Quick,Copy,Folder,Reveal,
     #[serde(skip)]
-    Reference(oneshot::Sender<Vec<u8>>),
+    Reference(oneshot::Sender<Vec<u8>>,bool),
 }
-enum Dest{Save(Destination),Copy(u32),Reference(oneshot::Sender<Vec<u8>>)}
+enum Dest{Save(Destination),Copy(u32),Reference(oneshot::Sender<Vec<u8>>,bool)}
 pub(super) struct Ready{
     path:Option<PathBuf>,label:String,
 }
@@ -106,6 +106,11 @@ impl Editor{
         let d=self.d();
         let s=self.shot.as_ref().filter(|s|s.owner==d.mcp_id&&self.owner==Some(s.owner))
             .context("表示の準備が終わるまでお待ちください")?;
+        let color=self.prefs.display_color;
+        if matches!(method,Method::Reference(_,true)){
+            ensure!(preview_current(d.mcp_id,d.frame,s.owner,s.frame,self.owner,self.recompose),
+                "表示を更新しています。描画後にもう一度取得してください");
+        }
         let size=d.output.size(&d.scene);
         ensure!(!d.output.style.requires_dxr() || self.gpu.as_ref().is_some_and(|r|r.supports_dxr()),
             "この作品の影や反射を画像に含めるには、DirectX 12 に切り替えるか「書き出し」から画像を保存してください");
@@ -120,7 +125,7 @@ impl Editor{
         if let Some(dir)=self.prefs.png_dir.as_deref().filter(|dir|dir.is_dir()){dialog=dialog.set_directory(dir);}
         let dest=match method{
             Method::Reveal=>unreachable!(),
-            Method::Reference(tx)=>Dest::Reference(tx),
+            Method::Reference(tx,measure)=>Dest::Reference(tx,measure),
             Method::Folder=>{
                 if let Some(path)=dialog.pick_folder(){
                     self.prefs.png_dir=Some(path);
@@ -158,18 +163,14 @@ impl Editor{
                 let (width,height)=size;
                 if let Some(p)=&mut plate{p.compose(&job,time,width,height,[width as f32,height as f32],&mut pixels)?;}
                 let img=rgba(pixels,size,bg)?;
-                let mut bytes=Vec::new();
-                if matches!(dest,Dest::Reference(_)){
-                    bytes.extend_from_slice(&frame.to_le_bytes());
-                    bytes.extend_from_slice(&width.to_le_bytes());
-                    bytes.extend_from_slice(&height.to_le_bytes());
+                if let Dest::Reference(tx,measure)=dest {
+                    let _=tx.send(super::color_check::packet(img,frame,color,measure)?);
+                    return Ok(Ready{label:String::new(),path:None})
                 }
+                let mut bytes=Vec::new();
                 image::codecs::png::PngEncoder::new(&mut bytes).write_image(&img,width,height,image::ExtendedColorType::Rgba8)?;
                 let (label,path)=match dest{
-                    Dest::Reference(tx)=>{
-                        let _=tx.send(bytes);
-                        return Ok(Ready{label:String::new(),path:None})
-                    }
+                    Dest::Reference(..)=>unreachable!(),
                     Dest::Copy(sequence)=>{
                         frame_clipboard::write(&img,&bytes,sequence)?;
                         (if en{"Copied the frame to the clipboard."}else{"画像をクリップボードにコピーしました。"},None)

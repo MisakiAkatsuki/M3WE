@@ -83,18 +83,36 @@ void *m3we_stage_layer(void *ptr) {
     return (__bridge void *)stage.layer;
 }
 
-// ColorSync interprets only the bytes presented in this window. The
-// render targets read by exporters and the file host are never retagged.
+static CFStringRef m3we_display_name(uint32_t profile) {
+    switch (profile) {
+        case 0: return kCGColorSpaceSRGB;
+        case 1: return kCGColorSpaceDisplayP3;
+        case 2: return kCGColorSpaceITUR_709;
+        default: return NULL;
+    }
+}
+
+// Tag only in-memory comparison images, using the same ColorSync profile
+// as the Metal layer. Exporters and the file host never call this path.
+size_t m3we_display_profile(uint32_t profile, uint8_t *dst, size_t capacity) {
+    CFStringRef name = m3we_display_name(profile);
+    if (!name || !dst) return 0;
+    CGColorSpaceRef space = CGColorSpaceCreateWithName(name);
+    if (!space) return 0;
+    CFDataRef data = CGColorSpaceCopyICCData(space);
+    CGColorSpaceRelease(space);
+    if (!data) return 0;
+    size_t size = (size_t)CFDataGetLength(data);
+    if (size <= capacity) memcpy(dst, CFDataGetBytePtr(data), size);
+    CFRelease(data);
+    return size <= capacity ? size : 0;
+}
+
 bool m3we_stage_color(void *ptr, uint32_t profile) {
     if (!ptr || ![NSThread isMainThread]) return false;
     NSWindow *window = (__bridge NSWindow *)ptr;
-    CFStringRef name;
-    switch (profile) {
-        case 0: name = kCGColorSpaceSRGB; break;
-        case 1: name = kCGColorSpaceDisplayP3; break;
-        case 2: name = kCGColorSpaceITUR_709; break;
-        default: return false;
-    }
+    CFStringRef name = m3we_display_name(profile);
+    if (!name) return false;
     for (NSView *view in window.contentView.subviews) {
         if (![view isKindOfClass:M3WEStageView.class]) continue;
         CAMetalLayer *layer = (CAMetalLayer *)view.layer;

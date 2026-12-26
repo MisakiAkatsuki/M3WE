@@ -32,6 +32,7 @@ mod keyframes;
 mod audio;
 mod backdrop;
 mod capture;
+mod color_check;
 mod output;
 mod model_add;
 #[path = "../playback_prepare.rs"]
@@ -104,10 +105,15 @@ async fn perform(bridge:tauri::State<'_,Bridge>, tab:Option<String>, action:Acti
 }
 
 #[tauri::command]
-async fn remember(bridge:tauri::State<'_,Bridge>,tab:String)->std::result::Result<tauri::ipc::Response,String>{
-    // The only preview image sent over IPC is an explicitly requested still.
+async fn remember(window:tauri::WebviewWindow,bridge:tauri::State<'_,Bridge>,tab:String,
+                  inspect:Option<color_check::Source>)->std::result::Result<tauri::ipc::Response,String>{
+    // Shift+F5 requests only a display image. The inspector can also request
+    // a measured still or open an explicit local selection for comparison.
+    if let Some(color_check::Source::Png{profile,english})=inspect{
+        return color_check::compare_png(window,profile,english).await
+    }
     let (tx,rx)=oneshot::channel();
-    let action=Action::Capture{method:capture::Method::Reference(tx)};
+    let action=Action::Capture{method:capture::Method::Reference(tx,inspect.is_some())};
     perform(bridge,Some(tab),action,None).await?;
     let bytes=rx.await.map_err(|_|"比較画像を作成できませんでした")?;
     Ok(tauri::ipc::Response::new(bytes))
