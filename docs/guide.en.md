@@ -255,13 +255,15 @@ For subsequent images, press `F12` or hold `Ctrl` on Windows or `⌘` on Mac and
 
 ### Check the render range and quality
 
-After a cancellation or error, reopen **Render…** in the same project tab. If a different format is shown, choose **Restore previous settings**. **Retry** starts from the first frame of the selected range.
-
 1. Open **Scene** to render a single scene or **Sequence** to render the assembled cuts. Choose **Export → Render…** or press `Ctrl+M` on Windows or `⌘R` on Mac.
 2. Check the **Source**, format, resolution and frame rate. If the movie ends too soon, change **Playback range** to **Entire scene** or **Full sequence**. Check **Audio** to include sound.
 3. Use the slider beneath the preview to pick a frame, then click **Full quality**. You can inspect that frame at the output resolution without moving the project playhead or saving a file.
 4. If you have pending changes, choose **Review pending changes…**, check the ones to include, and choose **Key selected**. Unchecked edits stay pending in the editor. Choose **Continue without keying** to preview and render only the existing keys.
 5. Confirm the destination and name, then click **Start render**. For an image sequence, enter a new folder name.
+
+### Retry an interrupted export
+
+After a cancellation or error, reopen **Render…** in the same project tab. If a different format is shown, choose **Restore previous settings**. **Retry** starts from the first frame of the selected range.
 
 ### Make a movie with transparency
 
