@@ -1,5 +1,27 @@
 # M3WE の変更履歴
 
+## 20261226.2
+
+### 日本語
+
+- 保存やレンダリングの前に未登録の変更を確認し、必要なキーだけを登録できます。「すべて保存」では、別のタブの作品にもそれぞれのサムネイルが付きます。
+- 「素材をまとめて複製」で、全シーンの素材と作品を一緒に持ち運べます。素材の複製とレンダリングでは、必要な容量の目安と保存先の空き容量を確認できます。
+- レンダリング画面で、編集画面と出力の違いを確認できます。中止やエラーの後も、同じタブで設定を引き継いで再試行できます。
+- WindowsではProResの書き出しに使うFFmpegを選べます。4444と422 HQに対応しているか、短い試験映像で確認できます。
+- Windowsで作品をダブルクリックすると、起動中のM3WEで開きます。すでに開いている作品は、そのタブに切り替わります。
+- 「ヘルプ」でAfter Effectsの連携状況を確認できます。WindowsではGPUやドライバー、動画出力の対応状況も確認できます。
+- トラックパッドの操作と感度を変更できます。「比較」では、書き出したPNGと現在の画像を並べ、画素の色や白飛びを確認できます。
+
+### English
+
+- Review pending edits before saving or rendering and record just the keys you want. Save All now generates a thumbnail for each project, including background tabs.
+- Collect files from all scenes into a portable project folder. Check estimated storage and available space before collecting files or rendering.
+- Review differences between the preview and export settings. After a cancellation or an error, retry in the same tab with your previous settings.
+- On Windows, select FFmpeg and test its support for ProRes 4444 and 422 HQ.
+- Double-click a project in File Explorer to open it in the running editor or switch to its existing tab.
+- Check After Effects integration in Help. Windows also shows the active GPU, driver and video encoder support.
+- Customize trackpad gestures and sensitivity. Compare the current image with an exported PNG, sample colors and check for clipping.
+
 ## 20261226.1
 
 ### 日本語
