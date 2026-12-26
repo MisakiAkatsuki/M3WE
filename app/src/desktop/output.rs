@@ -387,6 +387,9 @@ impl Editor{
             })();
             let _=tx.send(Mail::Exported(result));
         })?;
+        if !preview && let Some(dir)=self.render_dir().map(Path::to_owned){
+            self.render_dirs.insert(version,dir);
+        }
         self.exporting=Some(task);
         if !preview&&!script_only{
             self.dm().assign_render_layers(settings.mattes,settings.shadow_mattes,settings.maps);
@@ -416,8 +419,18 @@ impl Editor{
                 }
             }
             Err(_) if task.snapshot && task.cancel.load(Ordering::Relaxed)=>{},
-            Err(_) if task.cancel.load(Ordering::Relaxed)=>self.messages.push(if self.prefs.english(){"Export cancelled.".into()}else{"書き出しを中止しました。".into()}),
-            Err(e)=>self.messages.push(format!("{e:#}")),
+            Err(e)=>{
+                let english=self.prefs.english();
+                let message=if task.cancel.load(Ordering::Relaxed){
+                    if english{"Export cancelled.".to_string()}else{"書き出しを中止しました。".to_string()}
+                }else{format!("{e:#}")};
+                if !task.snapshot && task.mode.is_some(){
+                    let event=json!({"owner":task.owner.to_string(),"message":feedback::display(message.clone(),english)});
+                    if self.window.emit("render-interrupted",event).is_err(){self.messages.push(message)}
+                }else{
+                    self.messages.push(message)
+                }
+            }
             _=>{}
         }
         self.send_state();

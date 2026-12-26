@@ -261,6 +261,10 @@ For subsequent images, press `F12` or hold `Ctrl` on Windows or `⌘` on Mac and
 4. If you have pending changes, choose **Review pending changes…**, check the ones to include, and choose **Key selected**. Unchecked edits stay pending in the editor. Choose **Continue without keying** to preview and render only the existing keys.
 5. Confirm the destination and name, then click **Start render**. For an image sequence, enter a new folder name.
 
+### Retry an interrupted export
+
+After a cancellation or error, reopen **Render…** in the same project tab. If a different format is shown, choose **Restore previous settings**. **Retry** starts from the first frame of the selected range.
+
 ### Make a movie with transparency
 
 Choose **ProRes 4444** and enable **Transparent** to create a MOV file with straight alpha. For an opaque movie, you can also use **ProRes 422 HQ**. Both formats require an even width and height of at least 16 pixels each.

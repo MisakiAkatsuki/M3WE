@@ -14,6 +14,8 @@ pub use shadow_layers::{ShadowOutput, ShadowPass};
 #[path = "map_output.rs"]
 mod map_output;
 pub use map_output::{MapOutput,RenderMap};
+#[path = "render_batch.rs"]
+mod render_batch;
 
 #[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq, Default)]
 #[serde(rename_all = "lowercase")]
@@ -890,12 +892,18 @@ pub(crate) fn write_observed(
         tick(0, count, Event::Preparing { warmup, limit }),
         "書き出しを中止しました"
     );
+    // Keep all parts of the same job private until every encoder has closed.
+    let batch = (folder || !mask_paths.is_empty())
+        .then(|| render_batch::Batch::new(path, &mask_paths))
+        .transpose()?;
+    let path = batch.as_ref().map_or(path, |b| b.output.as_path());
     let mut surface = Surface::new(s, &job)?;
     if folder {
         fs::create_dir(path)?;
     }
     if !job.still() {
         for (i, m) in mask_paths.iter().enumerate() {
+            let m = batch.as_ref().context("マット保存先が不正です")?.staged(m)?;
             let group = m.parent().context("マット保存先が不正です")?;
             if i == 0 || i == mattes.len() || i == mattes.len()+shadows.len() {
                 fs::create_dir(group.parent().context("マット保存先が不正です")?)?;
@@ -1076,6 +1084,9 @@ pub(crate) fn write_observed(
     }
     if let Some(data) = bridge {
         data.finish(path, &job)?;
+    }
+    if let Some(batch) = batch {
+        batch.publish()?;
     }
     tick(count, count, Event::Complete);
     Ok(())
