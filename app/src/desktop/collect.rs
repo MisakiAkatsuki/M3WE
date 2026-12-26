@@ -5,7 +5,7 @@ use std::sync::atomic::AtomicUsize;
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub(super) enum Command { Show, Choose, Copy, Stop, Poll, Open }
+pub(super) enum Command { Show, Choose, Copy, Stop, Poll, Open, Space }
 
 #[derive(Default)]
 struct Progress {
@@ -19,6 +19,7 @@ struct Task {
 }
 #[derive(Default)]
 pub(super) struct Session {
+    estimate: Option<(u64, std::thread::JoinHandle<Result<crate::export::space::Space>>)>,
     parent: Option<(u64, PathBuf)>,
     task: Option<Task>,
     last: Option<(PathBuf, usize)>,
@@ -51,6 +52,16 @@ impl Session {
 impl Editor {
     pub(super) fn collect_assets(&mut self, command: Command, include: bool) -> Result<Value> {
         let en = self.prefs.english();
+        if matches!(command, Command::Space) {
+            let task = &self.collection.estimate;
+            if let Some((owner,worker))=task && *owner==self.d().mcp_id {
+                if !worker.is_finished(){return Ok(json!({"measuring":true}))}
+                let (_,worker)=self.collection.estimate.take().unwrap();
+                let space=worker.join().ok().and_then(Result::ok);
+                return Ok(json!({"space":space}))
+            }
+            return Ok(json!({"space":null}))
+        }
         if matches!(command, Command::Stop | Command::Poll) {
             if matches!(command, Command::Stop) && let Some(task) = &self.collection.task {
                 task.progress.stop.store(true, Ordering::Relaxed);
@@ -100,6 +111,13 @@ impl Editor {
                 self.collection.parent = Some((id, dir));
             }
         }
+        let dest=parent.clone();
+        let stem=name.clone();
+        self.collection.estimate=Collection::capture(self.d(),include).ok().and_then(|plan|{
+            std::thread::Builder::new().name("M3WE asset size".into()).spawn(move||{
+                plan.estimate(dest.as_deref(),&stem,en)
+            }).ok().map(|worker|(id,worker))
+        });
         Ok(json!({"summary":summary(self.d()), "name":name, "parent":parent}))
     }
 }

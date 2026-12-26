@@ -6,6 +6,7 @@ import {Btn,Icon,NumberBox,Menu,Switch} from './widgets'
 import {RenderRange,type Scope} from './RenderRange'
 import {EncoderRow,useEncoder} from './EncoderRow'
 import {Dialog} from './Panel'
+import {SpaceLine,spaceError,type Space} from './SpaceLine'
 import {PendingKeys} from './PendingKeys'
 import {LookSwitch} from './Quality'
 import {editProject} from './Sequence'
@@ -49,7 +50,7 @@ export function RenderStatus({s,full=false}:{s:Workspace,full?:boolean}){
     {a.settings&&a.mode&&<RenderSummary info={a.settings} mode={a.mode} count={a.total}/>}
   </section>
 }
-type TargetInfo={folder:boolean,ext:string,error:string|null}
+type TargetInfo={folder:boolean,ext:string,error:string|null,space?:Space|null}
 const nameFor=(f:string)=>f.startsWith('prores')?'mov':f==='jpeg'?'jpg':f==='tiff'?'tif':f
 const close=()=>pane.set(null)
 function displayPath(path:string){
@@ -68,15 +69,22 @@ const defaultTransfer={scriptOnly:true,camera:true,lights:true,models:true,ancho
 function useRenderTarget(tab:string,settings:object,enabled:boolean){
   const key=enabled?JSON.stringify(settings):''
   const [plan,set]=useState<{key:string,data:TargetInfo}>()
+  const [focusTick,refresh]=useState(0)
+  useEffect(()=>{
+    const focus=()=>refresh(n=>n+1)
+    window.addEventListener('focus',focus)
+    return ()=>window.removeEventListener('focus',focus)
+  },[])
   useEffect(()=>{
     if(!key)return
     let live=true
     const timer=setTimeout(()=>{
       invoke<TargetInfo>('perform',{tab,action:{op:'renderTarget',settings:JSON.parse(key)},basis:null})
-        .then(data=>{if(live)set({key,data})},err=>{if(live)set({key,data:{folder:false,ext:'',error:String(err)}})})
+        .then(data=>{if(live)set({key,data:{...data,error:data.error||spaceError(data.space)}})},
+          err=>{if(live)set({key,data:{folder:false,ext:'',space:null,error:String(err)}})})
     },150)
     return ()=>{live=false;clearTimeout(timer)}
-  },[key,tab])
+  },[key,tab,focusTick])
   return plan?.key===key?plan.data:null
 }
 
@@ -426,6 +434,7 @@ export function Output({s,tool}:{s:Workspace,tool:string}){
             onBlur={()=>{if(!folder&&filename.toLowerCase().endsWith('.'+ext)&&filename.length>ext.length+1)rename(filename.slice(0,-ext.length-1))}}/>
           {!folder&&!filename.toLowerCase().endsWith('.'+ext)&&<span>.{ext}</span>}
         </label></div>
+        {!invalid&&<div className="render-row"><span>{t('必要容量','Storage')}</span><SpaceLine space={target?.space}/></div>}
       </section>
       <RenderRange start={start} end={end} still={still} last={s.end} count={count} fps={fps} scope={scope} sequence={sequence}
         setScope={v=>{at(null);if(v==='custom'&&!custom)setCustom({start,end});setScope(v)}}

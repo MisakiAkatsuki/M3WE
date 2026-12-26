@@ -257,6 +257,8 @@ For subsequent images, press `F12` or hold `Ctrl` on Windows or `⌘` on Mac and
 
 ### Check the render range and quality
 
+**Storage** shows the estimated space required, including passes and temporary files, alongside the free space on the destination drive. Compressed sizes depend on the content. If the estimate exceeds the available space, check the destination and frame range.
+
 1. Open **Scene** to render a single scene or **Sequence** to render the assembled cuts. Choose **Export → Render…** or press `Ctrl+M` on Windows or `⌘R` on Mac.
 2. Check the **Source**, format, resolution and frame rate. If the movie ends too soon, change **Playback range** to **Entire scene** or **Full sequence**. Check **Audio** to include sound.
 3. Use the slider beneath the preview to pick a frame, then click **Full quality**. You can inspect that frame at the output resolution without moving the project playhead or saving a file.
@@ -326,7 +328,7 @@ In After Effects, run the exported JSX from **File → Scripts**. For a package 
 ### Move a project and its assets to another computer
 
 1. Choose **File → Collect project files…**. This includes models, accessories, textures, audio, backgrounds and tracing references from every scene, even those outside the sequence.
-2. Click **Choose folder…** to select the destination. To include pending changes, check **Key pending changes in the copy only**. The original project and its assets stay unchanged.
+2. Click **Choose folder…** to select the destination. Compare the estimated size with the free space on that drive. To include pending changes, check **Key pending changes in the copy only**. The original project and its assets stay unchanged.
 3. Click **Collect**. M3WE creates a folder named after the project and adds a number if that name is taken. Use **Open copy** to check the result. Move the entire folder with the new `.m3we` file inside.
 
 Motion is stored in the project. Each model keeps its relative texture paths. Reconnect any missing textures before collecting files.

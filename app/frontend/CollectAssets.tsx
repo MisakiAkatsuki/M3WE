@@ -1,15 +1,17 @@
 import {invoke} from '@tauri-apps/api/core'
 import {useEffect,useRef,useState} from 'react'
 import {Dialog} from './Panel'
+import {SpaceLine,type Space} from './SpaceLine'
 import {pane,t,type Workspace} from './store'
 import './collect.css'
 
 type Selection={parent:string|null,name:string,summary:{models:number,scenes:number,images:number,media:number,missing:number}}
 type Status={running?:boolean,cancelled?:boolean,copied:number,total:number,path?:string}
-type Command='show'|'choose'|'copy'|'poll'|'stop'|'open'
+type Command='show'|'choose'|'copy'|'poll'|'stop'|'open'|'space'
 
 export function CollectAssets({s}:{s:Workspace}){
   const [selection,select]=useState<Selection>()
+  const [space,setSpace]=useState<Space|null>()
   const [result,report]=useState<Status>()
   const [include,includePending]=useState(false)
   const [error,fail]=useState('')
@@ -23,7 +25,7 @@ export function CollectAssets({s}:{s:Workspace}){
     else if(!busy)pane.set(null)
   }
   function update(data:Selection|Status){
-    if('summary' in data)select(data)
+    if('summary' in data){select(data);setSpace(undefined)}
     else report(data)
   }
   useEffect(()=>{
@@ -31,6 +33,21 @@ export function CollectAssets({s}:{s:Workspace}){
     request<Selection|Status>('show').then(data=>{if(live)update(data)}).catch(e=>{if(live)fail(String(e))})
     return ()=>{live=false}
   },[tab])
+  useEffect(()=>{
+    if(!selection)return
+    let live=true
+    let timer:ReturnType<typeof setTimeout>
+    async function poll(){
+      try{
+        const data=await request<{measuring?:boolean,space?:Space}>('space')
+        if(!live)return
+        if(data.measuring)timer=setTimeout(poll,130)
+        else setSpace(data.space??null)
+      }catch{if(live)setSpace(null)}
+    }
+    void poll()
+    return ()=>{live=false;clearTimeout(timer)}
+  },[selection,tab])
   useEffect(()=>{
     if(!result?.running)return
     let live=true
@@ -58,7 +75,7 @@ export function CollectAssets({s}:{s:Workspace}){
         {running?t('中止','Stop'):result?.path?t('閉じる','Close'):t('キャンセル','Cancel')}
       </button><span className="spring"/>
       {result?.path?<button className="prominent" disabled={busy} onClick={()=>perform('open')}>{t('複製を開く','Open copy')}</button>:
-        !running&&<button className="prominent" disabled={busy||!selection?.parent} onClick={()=>perform('copy')}>
+        !running&&<button className="prominent" disabled={busy||!selection?.parent||space?.short} onClick={()=>perform('copy')}>
           {t('複製','Collect')}
         </button>}
     </>}>
@@ -84,6 +101,7 @@ export function CollectAssets({s}:{s:Workspace}){
         <div className="strip"><strong>{t('保存先','Destination')}</strong><span className="spring"/>
           <button disabled={busy} onClick={()=>perform('choose')}>{t('フォルダーを選択…','Choose folder…')}</button></div>
         <span className="collect-path">{selection.parent||t('保存先を選択してください。','Choose a destination.')}</span>
+        <SpaceLine space={space} assets/>
         <span>{t('「'+selection.name+'」フォルダーを新しく作り、作品と素材を複製します。同名のフォルダーがある場合は連番を付けます。',
           'A new “'+selection.name+'” folder will contain the project and its files. If the name is taken, a number is added.')}</span>
       </section>

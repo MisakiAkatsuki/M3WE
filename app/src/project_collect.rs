@@ -61,18 +61,36 @@ impl Collection {
         Ok(Self { snapshot, pictures: paths })
     }
 
-    pub(crate) fn write(mut self, parent: &Path, stem: &str, en: bool,
-        progress: impl Fn(usize, usize) -> bool,
-    ) -> Result<(PathBuf, usize)> {
-        let mut output = Output::reserve(parent, stem)?;
+    // Build exactly the same list for the estimate and the copy. Two models
+    // may each require their own copy of a shared image at a different path.
+    fn plan(&mut self, root: &Path, en: bool) -> Result<Files> {
         let mut files = Files::default();
         let mut plan = |doc: &mut Document| {
-            files.scene(doc, &self.pictures, &output.root, en)
+            files.scene(doc, &self.pictures, root, en)
         };
         plan(&mut self.snapshot.0)?;
         if let Some(archive) = &mut self.snapshot.0.assembly {
             for scene in archive.scenes.values_mut() { plan(scene)?; }
         }
+        Ok(files)
+    }
+
+    pub(crate) fn estimate(mut self, parent: Option<&Path>, stem: &str, en: bool)
+        -> Result<crate::export::space::Space>
+    {
+        let root = parent.unwrap_or(Path::new("")).join(stem);
+        let assets = self.plan(&root,en)?.size()?;
+        let project = encode_document(&self.snapshot.0)?.len() as u64;
+        Ok(crate::export::space::Space::new(parent, assets.saturating_add(project), assets, true))
+    }
+
+    pub(crate) fn write(mut self, parent: &Path, stem: &str, en: bool,
+        progress: impl Fn(usize, usize) -> bool,
+    ) -> Result<(PathBuf, usize)> {
+        let mut output = Output::reserve(parent, stem)?;
+        let files = self.plan(&output.root,en)?;
+        let size = files.size()?;
+        crate::export::space::Space::new(Some(parent), size, size, false).check(en)?;
         let total = files.sources.len();
         let mut buffer = vec![0; 1024 * 1024];
         for (i, (relative, source)) in files.sources.into_iter().enumerate() {
@@ -113,6 +131,13 @@ fn image(path: &Path) -> bool {
 }
 
 impl Files {
+    fn size(&self) -> Result<u64> {
+        self.sources.values().try_fold(0u64, |n, p| {
+            let bytes = p.metadata().with_context(||p.display().to_string())?.len();
+            Ok(n.saturating_add(bytes))
+        })
+    }
+
     fn add(&mut self, path: &Path, relative: PathBuf, en: bool) -> Result<()> {
         ensure!(!relative.as_os_str().is_empty() && relative.components().all(|p| matches!(p, std::path::Component::Normal(_))),
             "Invalid asset name");
