@@ -55,6 +55,10 @@ fn scene_sequence_combine_keeps_layer_and_effect_ids_unique(){
     combine(&Arc::default(),&stack).validate(0).unwrap();
 }
 impl Player {
+    pub(super) fn sample_renderers(&self) -> impl Iterator<Item=&crate::render::Renderer> {
+        self.slots.iter().filter_map(|slot|slot.surface.renderer.as_ref())
+    }
+
     // Retain at most the sources visible in the current frame. Keep the
     // upload stamp monotonic so the viewport cannot mistake a new image for
     // the previous one after eviction.
