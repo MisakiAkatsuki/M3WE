@@ -32,6 +32,8 @@ Press **F2** to open **Keyboard shortcuts…** and choose the M3WE or MMD shortc
 
 ## Animate and save your first scene
 
+On Windows, double-click an associated `.m3we` file to open it in a tab in the running editor. If the project is already open, M3WE switches to its tab. To work in a separate window, right-click the project in File Explorer and choose **Open in a new window**.
+
 ### Load a model
 
 1. Locate a `.pmx` or `.pmd` file and its texture images. Keep the original folder structure so the model can find its textures.

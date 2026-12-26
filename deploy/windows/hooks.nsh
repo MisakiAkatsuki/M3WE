@@ -70,6 +70,12 @@
   WriteRegStr SHCTX "Software\Classes\M3WE.Project" "" "M3WE Project"
   WriteRegStr SHCTX "Software\Classes\M3WE.Project\DefaultIcon" "" '$\"$INSTDIR\${MAINBINARYNAME}.exe$\",0'
   WriteRegStr SHCTX "Software\Classes\M3WE.Project\shell\open\command" "" '$\"$INSTDIR\${MAINBINARYNAME}.exe$\" $\"%1$\"'
+  ${If} $LANGUAGE == 1041
+    WriteRegStr SHCTX "Software\Classes\M3WE.Project\shell\m3we_new" "" "別のウィンドウで開く"
+  ${Else}
+    WriteRegStr SHCTX "Software\Classes\M3WE.Project\shell\m3we_new" "" "Open in a new window"
+  ${EndIf}
+  WriteRegStr SHCTX "Software\Classes\M3WE.Project\shell\m3we_new\command" "" '$\"$INSTDIR\${MAINBINARYNAME}.exe$\" --new-window $\"%1$\"'
   WriteRegStr SHCTX "Software\Classes\.m3we\OpenWithProgids" "M3WE.Project" ""
   IfFileExists "$INSTDIR\M3WEExplorer-${VERSION}.dll" 0 m3we_no_explorer
     SetRegView 64
@@ -96,6 +102,12 @@
   !insertmacro M3WE_REMOVE_HANDLER "${M3WE_PANE_ID}" "${M3WE_PANE_EXT}"
   SetRegView lastused
   ; Keep unrelated values, foreign handlers and a newer installation.
+  ReadRegStr $0 SHCTX "Software\Classes\M3WE.Project\shell\m3we_new\command" ""
+  ${If} $0 == '$\"$INSTDIR\${MAINBINARYNAME}.exe$\" --new-window $\"%1$\"'
+    DeleteRegKey SHCTX "Software\Classes\M3WE.Project\shell\m3we_new\command"
+    DeleteRegValue SHCTX "Software\Classes\M3WE.Project\shell\m3we_new" ""
+    DeleteRegKey /ifempty SHCTX "Software\Classes\M3WE.Project\shell\m3we_new"
+  ${EndIf}
   ReadRegStr $0 SHCTX "Software\Classes\M3WE.Project\shell\open\command" ""
   ${If} $0 == '$\"$INSTDIR\${MAINBINARYNAME}.exe$\" $\"%1$\"'
     DeleteRegKey SHCTX "Software\Classes\M3WE.Project\shell\open\command"

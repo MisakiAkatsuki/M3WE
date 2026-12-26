@@ -11,6 +11,8 @@ mod commands;
 mod dialog;
 mod feedback;
 mod sequence;
+#[cfg(windows)]
+pub(crate) mod explorer;
 mod composite;
 mod native_menu;
 mod link_diagnostics;
@@ -156,6 +158,8 @@ fn run_engine(paths:Vec<PathBuf>, theme:usize, windowed:bool, toon:Option<PathBu
             }
             drop(host);
             native_menu::listen(&window);
+            #[cfg(all(windows,not(m3we_ui_check)))]
+            if !diagnostic { explorer::attach(&window,bridge.tx.clone()); }
             let copy=window.clone();
             let app_handle=app.handle().clone();
             startup::mark("window");
@@ -406,6 +410,11 @@ impl Editor {
                 self.send_state();
             }
             Mail::Files{paths,drop_window}=>{
+                #[cfg(windows)]
+                if drop_window.is_none() {
+                    if self.window.is_minimized().unwrap_or(false) {let _=self.window.unminimize();}
+                    let _=self.window.set_focus();
+                }
                 if self.decision.is_some(){let _=self.window.set_focus();return}
                 if self.pmd.open(){self.problem(anyhow::anyhow!("PMDの編集画面を閉じてから素材を追加してください"));return;}
                 self.play=None;self.residency.play=None;self.sync_audio();

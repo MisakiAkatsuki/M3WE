@@ -137,6 +137,16 @@ fn cli(args: &[String]) -> Result<()> {
     if args == ["--ae-worker"] {
         return export::ae_link::serve();
     }
+    #[cfg(windows)]
+    if args.first().is_some_and(|a|a=="--new-window") {
+        ensure!(args.len()==2 && project::extension(Path::new(&args[1]))=="m3we",
+            "M3WE --new-window PROJECT.m3we");
+        return desktop::run(vec![args[1].clone().into()],0,false,None);
+    }
+    #[cfg(all(windows,not(m3we_ui_check)))]
+    if args.len()==1 && desktop::explorer::forward(&args[0]) {
+        return Ok(());
+    }
     let mut opts = args;
     let mut theme = 0;
     let mut windowed = false;
