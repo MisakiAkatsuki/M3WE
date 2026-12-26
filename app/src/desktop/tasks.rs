@@ -34,7 +34,7 @@ impl Editor{
         json!({"opens":self.loading.len()+usize::from(self.change.reading.is_some()),"writes":self.saving.keys().map(ToString::to_string).collect::<Vec<_>>(),"capturing":self.capturing})
     }
     pub(super) fn pending_writes(&self)->bool{self.pmd.writing()||self.library.busy||!self.saving.is_empty()||self.capturing>0||self.exporting.is_some()}
-    pub(super) fn queue_save(&mut self,i:usize,copy:bool)->Result<bool>{
+    pub(super) fn queue_save(&mut self,i:usize,copy:bool,chosen:Option<Vec<Target>>)->Result<bool>{
         let d=&self.tabs[i];
         let id=d.mcp_id;
         ensure!(!self.saving.contains_key(&id),"この作品は保存中です");
@@ -53,7 +53,11 @@ impl Editor{
         ensure!(!self.tabs.iter().enumerate().any(|(j,d)|j!=i&&d.path.as_deref().is_some_and(same))
             && !self.saving.values().any(|p|same(p)),"別のタブで使用中の作品です");
         let d=&mut self.tabs[i];
-        if d.draft_count()>0{
+        if let Some(targets)=chosen{
+            if !targets.is_empty(){
+                d.review_pending(d.frame,&d.version.to_string(),targets,true)?;
+            }
+        }else if d.draft_count()>0{
             d.validate_recording_drafts()?;
             d.record_pose();
             ensure!(d.draft_count()==0,"登録できなかった変更があります。対象を確認してください");

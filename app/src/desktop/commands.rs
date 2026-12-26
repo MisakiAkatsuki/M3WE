@@ -21,7 +21,8 @@ pub(super) enum Action {
     Sequence{command:super::sequence::Command},
     Composite{control:super::composite::Control},
     Access{grant:String,#[serde(default)] confirmed:bool},
-    SaveDecision{token:String,except:Option<Vec<String>>},
+    SaveDecision{token:String,except:Option<Vec<String>>,#[serde(default)] choices:closing::KeyChoices},
+    ReadSavePending{token:String,id:String},
     Recovery{command:String,id:Option<String>},
     State, RetryPreview, SaveAsset{kind:String,review:Option<crate::ui::assign::model_export::Selection>},
     Quality{change:super::quality::Change},
@@ -124,8 +125,7 @@ impl Editor{
     }
     // Resolve channel names and before/after values only when opening the
     // review dialog, never on each pointer move or timeline snapshot.
-    fn pending_changes(&self)->Result<Value>{
-        let d=self.d();
+    fn pending_changes(d:&Document)->Result<Value>{
         d.validate_recording_drafts()?;
         let en=d.english_ui;
         let mut rows=Vec::with_capacity(d.draft_count());
@@ -152,7 +152,12 @@ impl Editor{
                     changes.push(json!([if en{"Parent"}else{"親"},label(before.parent),label(after.parent)]));
                 }
             }
+            let actor=match &target {
+                Target::Bone(i,_) | Target::Face(i,_) | Target::Accessory(i)=>*i,
+                _=>unreachable!(),
+            };
             rows.push(json!({"target":target,"label":d.display_target(&target),"changes":changes,
+                "model":d.scene.actors[actor].model.label(d.english_names),
                 "replace":target.has_key(&d.scene,d.frame)}));
         }
         Ok(json!({"frame":d.frame,"version":d.version.to_string(),"rows":rows}))
@@ -204,8 +209,11 @@ impl Editor{
             if target!=self.d().target{return Ok(Value::Null)}
             return super::keyframes::samples(self.d(),left,right,width,axes,speed)
         }
-        if let SaveDecision{token,except}=action{
-            if let Err(error)=self.decide(token,except){
+        if let ReadSavePending{token,id}=action{
+            return Self::pending_changes(self.save_review_document(&token,&id)?)
+        }
+        if let SaveDecision{token,except,choices}=action{
+            if let Err(error)=self.decide(token,except,choices){
                 self.send_state();
                 return Err(error)
             }
@@ -234,7 +242,7 @@ impl Editor{
         if let RenderTarget{settings}=action{return self.render_target(&settings)}
         if let ModelCard{token}=action{return self.model_card(token)}
         if matches!(action,ReadNotes){return Ok(self.d().studio_notes())}
-        if matches!(action,ReadPending){return self.pending_changes()}
+        if matches!(action,ReadPending){return Self::pending_changes(self.d())}
         if matches!(action,ReadAssignment){return self.d().assignment_channels()}
         if let Batch{request}=&action && !request.apply{return request.run(self.dm())}
         if let Adjust{request}=&action && !request.apply{
@@ -346,7 +354,7 @@ impl Editor{
             TargetCamera{index,revision,setting}=>crate::target_camera::set(self.dm(),index,revision,setting)?,
             CameraRig{index,revision,setting,rebase}=>crate::camera_rig::set(self.dm(),index,revision,setting,rebase)?,
             ParentOptions{..}|FocusOptions{..}=>unreachable!(),
-            ReadNotes|ReadAssignment|ReadPending=>unreachable!(),
+            ReadNotes|ReadAssignment|ReadPending|ReadSavePending{..}=>unreachable!(),
             ReviewPending{frame,version,targets,record}=>{
                 ensure!(!self.d().is_sequence()&&!self.expression&&!self.composite.open(self.d()),
                     if self.d().english_ui{"Open the scene’s key list to review pending changes."}else{"未登録の変更を確認するには、シーンの「キー一覧」に戻ってください。"});

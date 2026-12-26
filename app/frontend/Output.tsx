@@ -5,6 +5,7 @@ import type {Workspace,Matte,ShadowOutput,RenderMap,OutputSummary} from './store
 import {Btn,Icon,NumberBox,Menu,Switch} from './widgets'
 import {RenderRange,type Scope} from './RenderRange'
 import {Dialog} from './Panel'
+import {PendingKeys} from './PendingKeys'
 import {LookSwitch} from './Quality'
 import {editProject} from './Sequence'
 import './output.css'
@@ -98,6 +99,10 @@ export function Output({s,tool}:{s:Workspace,tool:string}){
   const [details,detail]=useState(false)
   const [resolution,customize]=useState(false)
   const [submitted,submit]=useState(false)
+  const [review,showReview]=useState(false)
+  const [excluded,exclude]=useState<[string,number,number]>()
+  const approved=!!excluded&&excluded[0]===s.version&&excluded[2]===s.flags.pending
+  const pendingReason=s.flags.pending&&!approved?t('未登録の変更を確認してください。','Review pending changes first.'):''
   const [previous,dismiss]=useState(o.result?.id)
   const done=o.result&&o.result.id!==previous?o.result:null
   const scroll=useRef<HTMLDivElement>(null)
@@ -147,7 +152,7 @@ export function Output({s,tool}:{s:Workspace,tool:string}){
   }
   const count=still?1:Math.ceil((end-start+1)*fps/30)
   const where=clamp(index??Math.round((cursor-start)*fps/30),0,Math.max(0,count-1))
-  const hash=JSON.stringify([settings,ae&&transfer,where,matte,s.revision,s.project.active])
+  const hash=JSON.stringify([settings,ae&&transfer,where,matte,s.revision,s.project.active,approved&&excluded])
   function modeSet(m:string){
     at(null);setFrame(null);detail(false)
     if(done)dismiss(done.id)
@@ -217,11 +222,10 @@ export function Output({s,tool}:{s:Workspace,tool:string}){
   const target=useRenderTarget(s.tab,job,!invalid&&!busy&&!done)
   const folder=mode==='sequence'||(ae&&!jsx)||(format==='avi'&&!!target?.folder)
   const ext=jsx?'jsx':nameFor(format)
-  const reason=invalid||(s.flags.pending?t('未登録の変更を登録または破棄してください。','Record or discard pending changes first.'):
-    !o.directory?t('保存先のフォルダーを選んでください。','Choose a destination folder.'):target?.error)
+  const reason=invalid||pendingReason||(!o.directory?t('保存先のフォルダーを選んでください。','Choose a destination folder.'):target?.error)
   const [request,requested]=useState<{key:string,exact:boolean}>()
   const sampling=!!o.active?.preview
-  const previewBlocked=invalid||(s.flags.pending?t('未登録の変更を登録または破棄してください。','Record or discard pending changes first.'):'')
+  const previewBlocked=invalid||pendingReason||review
   // Sample a single frame. Nothing in this path chooses a filename, writes
   // a file or applies project settings. Keep the full job for exact comparisons.
   const proxyRatio=Math.min(1,960/Math.max(width,height))
@@ -236,7 +240,7 @@ export function Output({s,tool}:{s:Workspace,tool:string}){
     const shadow=preview&&!sampleMap&&typeof matte!=='number'?matte:null
     submit(true)
     const render=preview&&!exact?previewJob:job
-    await send('render',{settings:{...render,shadow,map:preview?sampleMap:null},index:where,preview,
+    await send('render',{settings:{...render,shadow,map:preview?sampleMap:null,pendingReview:approved?excluded:undefined},index:where,preview,
       target:typeof matte==='number'?matte:null},s.tab)
     submit(false)
   }
@@ -248,6 +252,8 @@ export function Output({s,tool}:{s:Workspace,tool:string}){
     return ()=>clearTimeout(timer)
   },[changed,hash,previewBlocked,jsx,done?.id,o.active?.id,submitted])
   const loading=sampling||submitted||changed
+  if(review)return <PendingKeys s={s} choice={{kind:'render',back:()=>showReview(false),
+    done:(version,frame,count)=>{exclude(count?[version,frame,count]:undefined);showReview(false)}}}/>
   function dismissDialog(){
     if(sampling&&request)void send('cancelRender')
     close()
@@ -328,7 +334,11 @@ export function Output({s,tool}:{s:Workspace,tool:string}){
     </>}
   </section>
   const actions=<div className="render-actions">
-      {!busy&&!done&&!details&&<div className={reason?'render-issue':'render-meta'} role="status" title={meta}>{reason||meta}</div>}
+      {!busy&&!done&&!details&&<div className={reason?'render-issue':'render-meta'} role="status" title={meta}>
+        {!!s.flags.pending&&<button className="render-pending" disabled={submitted||sampling}
+          onClick={()=>showReview(true)}>{approved?t('未登録分を除外','Pending edits excluded'):t('未登録の変更を確認…','Review pending changes…')} ({s.flags.pending})</button>}
+        {reason===pendingReason&&pendingReason?'':reason||meta}
+      </div>}
       <div className="render-buttons">
         {done?<><Btn icon="left" tip={t('設定に戻る','Back to settings')} onClick={()=>{detail(false);dismiss(done.id)}}>{t('設定に戻る','Back to settings')}</Btn>
           <span className="spring"/>
