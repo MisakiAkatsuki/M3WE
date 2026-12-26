@@ -15,6 +15,7 @@ import {shortcutName,shortcutSearch} from './platform'
 import {AdjustPanel,adjustItems} from './Adjust'
 import {PathsPanel} from './Paths'
 import {Batch} from './Batch'
+import {CollectAssets} from './CollectAssets'
 import {AccessPanel,accessName,useAccess} from './Access'
 import {SaveDecision} from './SaveDecision'
 import {Recovery} from './Recovery'
@@ -114,6 +115,7 @@ function statusMenus(s:Workspace,change:(m:Mode)=>void,timelineLarge:boolean,mod
       {label:t('保存','Save'),icon:'save',shortcut:'Ctrl+S',run:()=>send('save')},
       {label:t('名前を付けて保存…','Save as…'),shortcut:'Ctrl+Shift+S',run:()=>send('save',{copy:true})},
       {label:t('すべて保存','Save all'),shortcut:'Ctrl+Alt+S',run:()=>send('saveAll')},
+      {label:t('素材をまとめて複製…','Collect project files…'),keywords:'素材 収集 別フォルダー 持ち出し 作品 コピー copy assets gather',run:()=>pane.set('collect-assets')},
       {label:t('保存履歴と復旧…','Save history and recovery…'),run:()=>send('recovery',{command:'history'},null)},
       '',...assets,...sceneOnly([motion,pose]),audio,...sceneOnly([score,
       {label:s.motion?.from!=null?t('転送内容の確認…','Review transfer…'):t('読み込み内容の確認…','Review import…'),disabled:!s.motion,run:()=>pane.set('motion')},
@@ -602,6 +604,7 @@ function Application(){
     {tool==='vmd-review'&&<VmdExport s={s}/>}
     {tool==='pending-keys'&&<PendingKeys s={s} key={s.tab}/>}
     {tool==='batch'&&<Batch s={s} key={s.tab+s.actor}/>}
+    {tool==='collect-assets'&&<CollectAssets s={s} key={s.tab}/>}
     {tool?.startsWith('output-')&&<Output key={s.tab+':'+s.project.active} s={s} tool={tool}/>}
     {tool==='motion'&&s.motion&&<Motion s={s} m={s.motion} key={s.tab}/>}
     {tool?.startsWith('time-')&&<TimePanel s={s} key={tool+s.tab} page={tool.slice(5)}/>}

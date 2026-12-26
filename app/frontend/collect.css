@@ -1,0 +1,8 @@
+.collect-detail{display:grid;gap:10px;line-height:1.5;overflow-wrap:anywhere}
+.collect-detail dl{display:grid;gap:5px;margin:0}
+.collect-detail dl>div{display:flex;justify-content:space-between;gap:12px}
+.collect-detail dd{margin:0;font-variant-numeric:tabular-nums}
+.collect-detail label{display:flex;align-items:center;gap:6px}
+.collect-detail progress{width:100%;accent-color:var(--accent)}
+.collect-path,.collect-assets [role="alert"]{overflow-wrap:anywhere;white-space:pre-wrap;user-select:text}
+.collect-path{font-size:12px}
