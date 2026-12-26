@@ -4,6 +4,7 @@ import {t,countLabel,send,pane,delivery,renderImage,clamp,playhead} from './stor
 import type {Workspace,Matte,ShadowOutput,RenderMap,OutputSummary} from './store'
 import {Btn,Icon,NumberBox,Menu,Switch} from './widgets'
 import {RenderRange,type Scope} from './RenderRange'
+import {EncoderRow,useEncoder} from './EncoderRow'
 import {Dialog} from './Panel'
 import {PendingKeys} from './PendingKeys'
 import {LookSwitch} from './Quality'
@@ -133,6 +134,7 @@ export function Output({s,tool}:{s:Workspace,tool:string}){
   const start=clamp(still?frame??cursor:source.start,0,s.end)
   const end=still?start:clamp(source.end,start,s.end)
   const format=movie?values.video:ae?'png':values.image
+  const encoder=useEncoder(format,s.english,!busy&&!done)
   const {width,height,scale,fps,mattes,shadowMattes:sh,maps}=values
   const settings={...values,mode,format,start,end,look:sequence?undefined:values.look,
     audio:(movie?values.audio:ae&&values.aeAudio)&&!!s.audio.name,
@@ -222,7 +224,7 @@ export function Output({s,tool}:{s:Workspace,tool:string}){
   const target=useRenderTarget(s.tab,job,!invalid&&!busy&&!done)
   const folder=mode==='sequence'||(ae&&!jsx)||(format==='avi'&&!!target?.folder)
   const ext=jsx?'jsx':nameFor(format)
-  const reason=invalid||pendingReason||(!o.directory?t('保存先のフォルダーを選んでください。','Choose a destination folder.'):target?.error)
+  const reason=invalid||encoder.issue||pendingReason||(!o.directory?t('保存先のフォルダーを選んでください。','Choose a destination folder.'):target?.error)
   const [request,requested]=useState<{key:string,exact:boolean}>()
   const sampling=!!o.active?.preview
   const previewBlocked=invalid||pendingReason||review
@@ -381,7 +383,7 @@ export function Output({s,tool}:{s:Workspace,tool:string}){
               run:()=>update(movie?{video:f}:{image:f})}))}>{labelFor(format)}</Menu>}
           {!still&&<Menu tip={t('フレームレート','Frame rate')} items={[24,25,30,50,60].map(n=>({label:n+' fps',checked:fps===n,run:()=>{at(null);update({fps:n})}}))}>{fps} fps</Menu>}
         </div></div>
-        {format.startsWith('prores')&&navigator.userAgent.includes('Windows')&&<p className="faint">{t('WindowsでProResを書き出すには、prores_ksに対応したFFmpegが必要です。FFmpegのフォルダーをPATHに追加するか、環境変数M3WE_FFMPEGに実行ファイルのパスを指定してください。','ProRes export on Windows requires FFmpeg with the prores_ks encoder. Add the FFmpeg folder to PATH or set M3WE_FFMPEG to the executable path.')}</p>}
+        {encoder.visible&&<EncoderRow {...encoder}/>}
         <div className="render-row"><span>{t('解像度','Resolution')}</span><div className="render-size">
           <Menu tip={t('解像度','Resolution')} items={[
             ...[s.size,...dimensions.filter(([w,h])=>w!==s.size[0]||h!==s.size[1])].map(([w,h],i)=>({
