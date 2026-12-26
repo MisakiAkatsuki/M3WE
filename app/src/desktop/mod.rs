@@ -19,6 +19,8 @@ mod handles;
 mod objects;
 mod attachment;
 mod bakes;
+#[cfg(windows)]
+mod environment;
 mod forces;
 mod time;
 #[cfg_attr(target_os = "macos", path = "../macos/clock.rs")]
@@ -92,6 +94,8 @@ struct Bridge {
 
 #[tauri::command]
 async fn perform(bridge:tauri::State<'_,Bridge>, tab:Option<String>, action:Action, basis:Option<u64>) -> std::result::Result<Value,String> {
+    #[cfg(windows)]
+    let diagnose=matches!(action,Action::Environment);
     let seek=matches!(action,Action::Seek{..});
     let expression=matches!(action,Action::Expression{..});
     if expression{startup::mark("expression-request");}
@@ -99,6 +103,11 @@ async fn perform(bridge:tauri::State<'_,Bridge>, tab:Option<String>, action:Acti
     let (reply,answer)=oneshot::channel();
     bridge.tx.send(Mail::Edit{tab,action,basis,reply}).map_err(|_|"編集処理は終了しました")?;
     let result=answer.await.map_err(|_|"編集結果を受け取れませんでした")?;
+    #[cfg(windows)]
+    if diagnose{
+        let data=result?;
+        return tauri::async_runtime::spawn_blocking(move||environment::report(data)).await.map_err(|e|e.to_string())
+    }
     if seek{startup::mark("seek-reply");}
     if expression{startup::mark("expression-reply");}
     result

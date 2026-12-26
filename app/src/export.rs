@@ -177,6 +177,8 @@ mod media_ae;
 #[path = "ae_link.rs"]
 pub(crate) mod ae_link;
 pub use media_ae::Options as AeOptions;
+#[cfg(windows)]
+pub(crate) use media_mp4::mp4_components;
 #[path = "media_audio.rs"]
 mod media_audio;
 #[path = "media_avi.rs"]

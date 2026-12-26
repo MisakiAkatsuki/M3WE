@@ -2676,6 +2676,12 @@ impl Renderer {
         self.live_mipmaps = true;
         Ok(self.set_live_filter(filter))
     }
+    #[cfg(windows)]
+    pub(crate) fn driver_info(&self) -> String {
+        let adapter = self.adapter.get_info();
+        [adapter.driver, adapter.driver_info].into_iter()
+            .filter(|s| !s.trim().is_empty()).collect::<Vec<_>>().join(" ")
+    }
     pub fn new() -> Result<Self> {
         Self::create(None, PreviewDevice::Automatic)
     }

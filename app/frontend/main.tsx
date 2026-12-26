@@ -11,6 +11,7 @@ import {toolDialog} from './Panel'
 import {usePlatformMenu} from './platformMenu'
 import {Guide} from './Guide'
 import {LinkDiagnostics} from './LinkDiagnostics'
+import {SystemInfo} from './SystemInfo'
 import {UpdatePanel,UpdateStatus,openUpdates,updatesSupported} from './Updates'
 import {chord,navigationEntries,keysFor} from './navigation'
 import {shortcutName,shortcutSearch} from './platform'
@@ -284,6 +285,7 @@ function statusMenus(s:Workspace,change:(m:Mode)=>void,timelineLarge:boolean,mod
     [t('ヘルプ','Help'),[
       {label:t('M3WEの使い方','M3WE help'),shortcut:'F1',run:()=>pane.set('help-guide')},
       shortcuts,
+      ...(navigator.userAgent.includes('Windows')?[{label:t('動作環境の確認…','System information…'),keywords:'GPU ドライバー FFmpeg 診断 driver environment diagnostics MP4 ProRes',run:()=>pane.set('system-info')}]:[]),
       {label:t('After Effects 連携の確認…','Check After Effects integration…'),keywords:'AE M3WE Link MMD Link プラグイン インストール 診断 重複 plug-ins diagnostics',run:()=>pane.set('link-diagnostics')},
       '',
       ...(!detached&&updatesSupported?[{label:t('更新を確認…','Check for updates…'),run:openUpdates}]:[]),
@@ -600,6 +602,7 @@ function Application(){
       <WorkBackdrop s={s} key={s.tab} initial={tool==='work-background-pick'?'pick':tool==='work-background-solid'?'solid':undefined}/>}
     {tool==='updates'&&<UpdatePanel/>}
     {tool==='link-diagnostics'&&<LinkDiagnostics/>}
+    {tool==='system-info'&&<SystemInfo s={s}/>}
     {tool==='layouts'&&<LayoutList s={s}/>}
     {tool==='trackpad'&&<TrackpadPanel s={s}/>}
     {isQualityPage(tool)&&<Quality s={s} page={tool}/>}
