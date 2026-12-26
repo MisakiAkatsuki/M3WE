@@ -269,7 +269,7 @@ After a cancellation or error, reopen **Render…** in the same project tab. If 
 
 Choose **ProRes 4444** and enable **Transparent** to create a MOV file with straight alpha. For an opaque movie, you can also use **ProRes 422 HQ**. Both formats require an even width and height of at least 16 pixels each.
 
-On Mac, M3WE uses the system video encoder. On Windows, install FFmpeg with the `prores_ks` encoder. Add the folder containing `ffmpeg.exe` to `PATH` or set the `M3WE_FFMPEG` environment variable to the full path of the executable, then restart M3WE.
+On Mac, M3WE uses the system video encoder. On Windows, select a ProRes format to check which profiles your FFmpeg build supports. If FFmpeg is missing, use **Choose…** to select a trusted local `ffmpeg.exe` with `prores_ks` support. M3WE remembers the choice on this PC. **Recheck** tests both profiles. **Auto** clears your selection and checks `M3WE_FFMPEG` before searching `PATH`.
 
 ### Export shadows and depth separately
 

@@ -2,6 +2,12 @@
 //! Only exact messages are translated. Keep filenames, error chains and other details intact.
 pub(super) fn display(text: String, english: bool) -> String {
     let (ja, en) = match text.as_str() {
+        "Windows での ProRes 出力には FFmpeg が必要です。レンダリング画面で ffmpeg.exe を選択してください。" =>
+            ("レンダリング画面で ffmpeg.exe を選択してください。",
+             "Select ffmpeg.exe in the Render dialog to export ProRes."),
+        "選択した形式で書き出せません。FFmpeg の場所と prores_ks への対応を確認してください。" =>
+            ("選択した形式には対応していません。別のFFmpegを選択してください。",
+             "Select another FFmpeg build with prores_ks support for this format."),
         // Project and file operations
         "操作した作品のタブを選択し直してください" =>
             ("操作する作品のタブを選び直してください。",

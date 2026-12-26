@@ -21,7 +21,7 @@ fn local_exe(path: &Path) -> bool {
         && path.is_file()
 }
 
-fn encoder() -> Result<PathBuf> {
+fn automatic() -> Result<PathBuf> {
     // Never search the project directory, implicit current directory or a
     // relative entry in PATH. Use a configured binary without a shell.
     if let Some(value) = env::var_os("M3WE_FFMPEG") {
@@ -57,6 +57,234 @@ fn command(exe: &Path) -> Command {
     cmd
 }
 
+fn profile_path() -> Result<PathBuf> {
+    Ok(crate::locations::profile()?.join("ffmpeg.json"))
+}
+
+// A project must never be able to nominate an executable. Only the local
+// application preference and explicit environment paths are consulted.
+fn configured() -> Result<Option<PathBuf>> {
+    match fs::read(profile_path()?) {
+        Ok(data) => Ok(Some(serde_json::from_slice(&data)?)),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(e.into()),
+    }
+}
+
+fn allowed_choice(path: &Path) -> bool {
+    path.file_stem()
+        .and_then(|s| s.to_str())
+        .is_some_and(|s| s.to_ascii_lowercase().starts_with("ffmpeg"))
+        && local_exe(path)
+        && path
+            .canonicalize()
+            .is_ok_and(|resolved| local_exe(&resolved))
+}
+
+pub(crate) fn choose(path: Option<&Path>) -> Result<()> {
+    let dest = profile_path()?;
+    if let Some(path) = path {
+        ensure!(
+            allowed_choice(path),
+            "ローカルの ffmpeg.exe を選択してください。"
+        );
+        fs::create_dir_all(dest.parent().unwrap())?;
+        fs::write(dest, serde_json::to_vec(path)?)?;
+    } else if dest.try_exists()? {
+        fs::remove_file(dest)?;
+    }
+    Ok(())
+}
+
+#[derive(Clone, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct Support {
+    pub source: &'static str,
+    path: Option<PathBuf>,
+    prores4444: bool,
+    prores422hq: bool,
+    state: &'static str,
+}
+
+#[derive(PartialEq)]
+struct Stamp(PathBuf, u64, std::time::SystemTime);
+static LAST: std::sync::Mutex<Option<(Stamp, Support)>> = std::sync::Mutex::new(None);
+
+fn probe(path: &Path, fmt: Format) -> std::io::Result<bool> {
+    use std::time::{Duration, Instant};
+    // Test the same BGRA input, conversion, profile, alpha and MOV muxer
+    // as the writer. A pipe discards the single frame without touching disk.
+    let mut child = video_command(path, fmt, 16, 16, 30)
+        .args(["-movflags", "frag_keyframe+empty_moov", "pipe:1"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()?;
+    let started = Instant::now();
+    let output = child.stdout.take().unwrap();
+    let (send, read) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let mut bytes = Vec::new();
+        let valid = output.take(65536).read_to_end(&mut bytes).is_ok()
+            && bytes.get(4..8) == Some(b"ftyp")
+            && bytes.windows(4).any(|v| v == b"mdat")
+            && bytes.windows(4).any(|v| {
+                v == if fmt == Format::Prores4444 {
+                    b"ap4h"
+                } else {
+                    b"apch"
+                }
+            });
+        let _ = send.send(valid);
+    });
+    let sent = child.stdin.take().unwrap().write_all(&[128; 16 * 16 * 4]);
+    loop {
+        match child.try_wait() {
+            Ok(Some(status)) => {
+                return Ok(sent.is_ok()
+                    && status.success()
+                    && read.recv_timeout(Duration::from_secs(1)).unwrap_or(false));
+            }
+            Ok(None) if started.elapsed() < Duration::from_secs(5) => {
+                std::thread::sleep(Duration::from_millis(20))
+            }
+            result => {
+                let _ = child.kill();
+                let _ = child.wait();
+                result?;
+                return Err(std::io::ErrorKind::TimedOut.into());
+            }
+        }
+    }
+}
+
+pub(crate) fn inspect(force: bool) -> Support {
+    let mut info = Support {
+        source: "path",
+        path: None,
+        prores4444: false,
+        prores422hq: false,
+        state: "missing",
+    };
+    let configured = match configured() {
+        Ok(Some(path)) => {
+            info.source = "manual";
+            Some(path)
+        }
+        Err(_) => {
+            info.source = "manual";
+            info.state = "invalid";
+            return info;
+        }
+        Ok(None) => {
+            if env::var_os("M3WE_FFMPEG").is_some() {
+                info.source = "env"
+            }
+            automatic().ok()
+        }
+    };
+    info.path = configured;
+    let Some(path) = &info.path else { return info };
+    if !local_exe(path) || info.source == "manual" && !allowed_choice(path) {
+        return info;
+    }
+    let Ok(metadata) = path.metadata() else {
+        return info;
+    };
+    let stamp = Stamp(
+        path.clone(),
+        metadata.len(),
+        metadata.modified().unwrap_or(std::time::UNIX_EPOCH),
+    );
+    let mut last = LAST.lock().unwrap_or_else(|poison| poison.into_inner());
+    if !force
+        && let Some((prev, result)) = &*last
+        && prev == &stamp
+    {
+        info.prores4444 = result.prores4444;
+        info.prores422hq = result.prores422hq;
+        info.state = result.state;
+        return info;
+    }
+    match probe(path, Format::Prores4444)
+        .and_then(|a| probe(path, Format::Prores422Hq).map(|b| (a, b)))
+    {
+        Ok((a, b)) => {
+            info.prores4444 = a;
+            info.prores422hq = b;
+            info.state = if a || b { "ready" } else { "unsupported" };
+            *last = Some((stamp, info.clone()));
+        }
+        Err(e) => {
+            info.state = if e.kind() == std::io::ErrorKind::TimedOut {
+                "timeout"
+            } else {
+                "failed"
+            }
+        }
+    }
+    info
+}
+
+pub(super) fn encoder(format: Format) -> Result<PathBuf> {
+    let info = inspect(false);
+    let path=info.path.context("Windows での ProRes 出力には FFmpeg が必要です。レンダリング画面で ffmpeg.exe を選択してください。")?;
+    ensure!(
+        if format == Format::Prores4444 {
+            info.prores4444
+        } else {
+            info.prores422hq
+        },
+        "選択した形式で書き出せません。FFmpeg の場所と prores_ks への対応を確認してください。"
+    );
+    Ok(path)
+}
+
+fn video_command(exe: &Path, format: Format, width: u32, height: u32, fps: u32) -> Command {
+    let (profile, pix_fmt, alpha_bits) = match format {
+        Format::Prores4444 => ("4444", "yuva444p10le", "16"),
+        Format::Prores422Hq => ("hq", "yuv422p10le", "0"),
+        _ => unreachable!("ProRes encoder"),
+    };
+    let mut cmd = command(exe);
+    cmd.args([
+        "-f",
+        "rawvideo",
+        "-pixel_format",
+        "bgra",
+        "-video_size",
+        &format!("{}x{}", width, height),
+        "-framerate",
+        &fps.to_string(),
+        "-i",
+        "pipe:0",
+        "-map",
+        "0:v:0",
+        "-an",
+        "-vf",
+        "scale=out_color_matrix=bt709:out_range=tv",
+        "-c:v",
+        "prores_ks",
+        "-profile:v",
+        profile,
+        "-pix_fmt",
+        pix_fmt,
+        "-alpha_bits",
+        alpha_bits,
+        "-color_primaries",
+        "bt709",
+        "-color_trc",
+        "bt709",
+        "-colorspace",
+        "bt709",
+        "-map_metadata",
+        "-1",
+        "-f",
+        "mov",
+    ]);
+    cmd
+}
+
 struct Temp {
     path: PathBuf,
     file: Option<File>,
@@ -88,18 +316,12 @@ pub(super) struct ProRes {
 }
 impl ProRes {
     pub(super) fn new(path: &Path, job: &Job, pcm: Option<&Pcm>) -> Result<Self> {
-        let exe = encoder()?;
-        let (profile, pix_fmt, alpha_bits) = match job.format {
-            Format::Prores4444 => ("4444", "yuva444p10le", "16"),
-            Format::Prores422Hq => {
-                ensure!(
-                    job.width.is_multiple_of(2),
-                    "ProRes 422 HQ の幅は偶数にしてください"
-                );
-                ("hq", "yuv422p10le", "0")
-            }
-            _ => bail!("ProRes の形式を選択してください"),
-        };
+        let exe = encoder(job.format)?;
+        ensure!(job.format.prores(), "ProRes の形式を選択してください");
+        ensure!(
+            job.width.is_multiple_of(2),
+            "ProRes の幅は偶数にしてください"
+        );
         ensure!(
             job.fps > 0 && job.width > 0 && job.height > 0 && job.count() > 0,
             "フレームレートと出力サイズを確認してください"
@@ -136,42 +358,7 @@ impl ProRes {
             file: None,
         });
         let dest = raw_video.as_ref().map_or(&pending.path, |v| &v.path);
-        let mut process = command(&exe)
-            .args([
-                "-f",
-                "rawvideo",
-                "-pixel_format",
-                "bgra",
-                "-video_size",
-                &format!("{}x{}", job.width, job.height),
-                "-framerate",
-                &job.fps.to_string(),
-                "-i",
-                "pipe:0",
-                "-map",
-                "0:v:0",
-                "-an",
-                "-vf",
-                "scale=out_color_matrix=bt709:out_range=tv",
-                "-c:v",
-                "prores_ks",
-                "-profile:v",
-                profile,
-                "-pix_fmt",
-                pix_fmt,
-                "-alpha_bits",
-                alpha_bits,
-                "-color_primaries",
-                "bt709",
-                "-color_trc",
-                "bt709",
-                "-colorspace",
-                "bt709",
-                "-map_metadata",
-                "-1",
-                "-f",
-                "mov",
-            ])
+        let mut process = video_command(&exe, job.format, job.width, job.height, job.fps)
             .arg(dest)
             .stdin(Stdio::piped())
             .spawn()

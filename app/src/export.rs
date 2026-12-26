@@ -197,7 +197,7 @@ mod media_aac;
 mod media_mp4;
 #[cfg(windows)]
 #[path = "media_prores.rs"]
-mod media_prores;
+pub(crate) mod media_prores;
 #[cfg(windows)]
 use media_prores::ProRes;
 #[cfg(target_os = "macos")]
@@ -815,6 +815,8 @@ pub(crate) fn write_observed(
     }
     job.check(s)?;
     if job.script_only(){return media_ae::write_script(s,path,&job,cache,tick);}
+    #[cfg(windows)]
+    if job.format.prores() { media_prores::encoder(job.format)?; }
     let mut pcm = if job.format.movie() && job.scene_sound() {
         Some(media_audio::Pcm::sequence(&job)?)
     } else if job.format.movie() {
