@@ -28,6 +28,8 @@ M3WE initially follows your system language and appearance. To change either, op
 
 Press **F1** to search the help topics. To run a command directly, press `Ctrl+P` on Windows or `⌘P` on Mac and type a name or extension such as “lip sync” or “VMD”.
 
+On Windows, choose **Help → System information** to see the active GPU, driver and graphics API. The dialog lists registered MP4 encoders and tests both ProRes profiles with FFmpeg. **Copy results** excludes project names and file paths.
+
 Press **F2** to open **Keyboard shortcuts…** and choose the M3WE or MMD shortcuts. This guide uses the M3WE shortcuts. If a function key controls brightness or volume on your Mac, hold the Globe or `fn` key while pressing it.
 
 ## Animate and save your first scene

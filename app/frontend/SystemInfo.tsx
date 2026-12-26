@@ -28,6 +28,8 @@ export function SystemInfo({s}:{s:Workspace}){
   const [result,show]=useState<{version:string,system:SystemReport,video:VideoReport|null}>()
   const [request,refresh]=useState(0),[error,failed]=useState(false)
   const [message,notify]=useState('')
+  // Opening Help during startup can precede the first DirectX frame.
+  // Refresh the initial snapshot when the viewport publishes its adapter.
   useEffect(()=>{
     let live=true
     show(undefined);failed(false);notify('')
@@ -39,7 +41,7 @@ export function SystemInfo({s}:{s:Workspace}){
       if(live)show({version:versionLabel(version,true),system,video})
     }).catch(()=>{if(live)failed(true)})
     return ()=>{live=false}
-  },[request,s.tab,s.english])
+  },[request,s.tab,s.english,s.info?.gpu,s.info?.backend])
   const unknown=t('未確認','Not checked')
   const found=(v:boolean|null)=>v==null?unknown:v?t('検出','Detected'):t('未検出','Not detected')
   const sections:Section[]=[]
