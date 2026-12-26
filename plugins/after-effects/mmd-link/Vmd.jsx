@@ -69,9 +69,12 @@
         if (data.bones.length || data.faces.length) {
             var ctrl=win.add("panel",undefined,t("AE で編集するキー","Editable Keyframes"));
             ctrl.alignChildren=["fill","top"];ctrl.margins=12;
-            var note=ctrl.add("statictext",undefined,t("選択したキーをヌルにコピーします。Ctrl＋クリックで複数選択できます。",
-                "Copy keys to nulls. Ctrl-click to select multiple items."),{multiline:true});
-            note.preferredSize=[390,34];
+            var mac=File.fs==="Macintosh";
+            var note=ctrl.add("group");
+            note.orientation="column";note.alignChildren=["fill","top"];note.spacing=2;note.margins=0;
+            note.add("statictext",undefined,t("選択したキーをヌルにコピーします。","Copy selected keys to null layers.")).preferredSize.width=390;
+            note.add("statictext",undefined,t((mac?"\u2318":"Ctrl")+"＋クリックで複数選択できます。",
+                (mac?"Command":"Ctrl")+"-click to select multiple items.")).preferredSize.width=390;
             var grid=ctrl.add("group");grid.alignChildren=["fill","fill"];
             function list(label,values) {
                 var col=grid.add("group");col.orientation="column";col.alignChildren=["fill","top"];
