@@ -147,7 +147,19 @@ export function anticipateFrame(tab:string,at:number){
     playhead.set(clock.get().at)
   }
 }
-export const alertMsg=atom('')
+const notice=atom('')
+let interruptedTab:string|null=null
+export const alertMsg={...notice,set(text:string){
+  interruptedTab=null
+  notice.set(text)
+}}
+function renderProblem(owner:string,text:string){
+  interruptedTab=owner
+  notice.set(text)
+}
+function dismissInterruption(tab:string){
+  if(interruptedTab===tab)alertMsg.set('')
+}
 export const device=atom('')
 export const isLight=atom(false)
 export function t(ja:string,en:string){return platformLabel(doc.get()?.english?en:ja)}
@@ -251,6 +263,10 @@ function update(next:Workspace){
 type Result=(Partial<Workspace>&{gpu?:string,view?:boolean,editCredits?:string,vmdReview?:import("./VmdExport").VmdOptions})|null
 // Structural replies are versioned. Frame updates bypass the workspace tree.
 export async function send(op:string,args:Args={},tab=doc.get()?.tab??null){
+  // A preview is generated automatically. Only an explicit new export
+  // supersedes the last failure for this tab.
+  const output=op==='render'&&args.preview===false
+  if(output&&tab)dismissInterruption(tab)
   try{
     const current=doc.get()
     const basis=(op==='choose'||op==='seek'||op==='expression')&&current?.tab===tab?current?.v:null
@@ -272,7 +288,11 @@ export async function send(op:string,args:Args={},tab=doc.get()?.tab??null){
     if(!result?.v&&result?.tick)onTick(result.tick)
     if(result?.gpu)device.set(result.gpu)
     return true
-  }catch(e){error(e);return false}
+  }catch(e){
+    if(output&&tab)renderProblem(tab,e instanceof Error?e.message:String(e))
+    else error(e)
+    return false
+  }
 }
 export async function textCopy(value:string){
   try{await navigator.clipboard.writeText(value);alertMsg.set(t('コピーしました','Copied'))}
@@ -311,7 +331,9 @@ export async function boot(){
         const old=delivery.get()
         delivery.set({...m,img:m.img??(old?.id===m.id?old.img:undefined)})
       }),
+      listen<{owner:string,message:string}>('render-interrupted',({payload})=>renderProblem(payload.owner,payload.message)),
       listen<{owner:string,path:string}>('render-finished',({payload})=>{
+        dismissInterruption(payload.owner)
         renderAttempts.delete(payload.owner)
         if(panelLabel==='main'&&(doc.get()?.tab!==payload.owner||!pane.get()?.startsWith('output-'))){
           alertMsg.set(t('書き出し完了','Export complete')+'　'+payload.path)
