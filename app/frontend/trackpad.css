@@ -1,0 +1,14 @@
+.trackpad .tool-content{padding:16px;gap:12px}
+.trackpad .tool-content>section{gap:10px;padding-top:12px}
+.trackpad .pad-assign,.trackpad .pad-tune{display:grid;align-items:center;gap:10px}
+.trackpad .pad-assign{grid-template-columns:minmax(0,1fr) minmax(134px,42%)}
+.trackpad select{width:100%;min-width:0}
+.trackpad .pad-tune{grid-template-columns:84px minmax(60px,1fr) 42px minmax(78px,max-content)}
+.trackpad .pad-tune output{font-variant-numeric:tabular-nums;text-align:right}
+.trackpad input[type=range]{width:100%;min-width:0;padding:0;margin:0;accent-color:var(--accent)}
+.trackpad label:not(.pad-assign){display:flex;align-items:center;gap:6px}
+.trackpad input[type=checkbox]{margin:0;accent-color:var(--accent)}
+.trackpad p,.trackpad .pad-sample small{line-height:1.45;color:var(--soft);font-size:12px;white-space:normal}
+.trackpad .pad-sample{background:var(--layer);border:1px dashed var(--line);border-radius:var(--surface-radius);display:grid;place-content:center;text-align:center;gap:4px;min-height:78px;cursor:move;touch-action:none;font-variant-numeric:tabular-nums}
+.trackpad .pad-sample:hover{border-color:var(--accent)}
+.trackpad .tool-actions>button:first-child{min-width:max-content}

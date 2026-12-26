@@ -1,4 +1,5 @@
 import {navigation} from './gestures'
+import {gestureHint,trackpadItem} from './TrackpadPanel'
 import {commandKey} from './platform'
 import {monitorItems,Overlay} from './Projector'
 import {useEffect,useLayoutEffect,useMemo,useRef,useState} from 'react'
@@ -134,10 +135,13 @@ export function Stage({s,composite,showScope}:{s:Workspace,showScope?:boolean,co
   },[s.tab])
   const pad=useRef<HTMLDivElement>(null)
   const navigateView=!composite&&s.project.active!==0&&!s.dialogue&&s.library?.preview==null&&!s.startScreen
+  // A new snapshot object is sent for unrelated editor changes. Only rebind
+  // input when the settings themselves change, including in a detached view.
+  const controls=JSON.stringify(s.prefs.trackpad)
   useLayoutEffect(()=>{
-    if(pad.current&&navigateView)return navigation(pad.current,s.prefs.scrollMode,(op,args)=>send(op,args,s.tab))
-  },[navigateView,s.prefs.scrollMode,s.tab])
-  const motionHint=t('ピンチで拡大・縮小し、2本指でドラッグすると移動します。Alt＋2本指ドラッグで回転し、Shift＋ホイールでも移動できます。','Pinch to zoom, drag with two fingers to pan, or use Alt+two-finger drag to orbit. Shift+wheel also pans.')
+    if(pad.current&&navigateView)return navigation(pad.current,s.prefs.scrollMode,(op,args)=>send(op,args,s.tab),s.prefs.trackpad)
+  },[navigateView,s.prefs.scrollMode,controls,s.tab])
+  const motionHint=gestureHint(s.prefs)
   const objects:[typeof tool,string][]=[['pointer',t('選択','Select')],['orbit',t('視点を回転  右ドラッグ','Orbit  Right drag')],['pan',t('平行移動  中ドラッグ','Pan  Middle drag')],['zoom',t('ズーム  Ctrl＋右ドラッグ','Zoom  Ctrl + right drag')]]
   const sizes=[t('三分割','Thirds'),t('中央','Center'),t('セーフエリア','Safe areas')]
   const styles=looks(),shades=shadowTypes(),dxrUnavailable=!s.quality.dxrAvailable
@@ -172,7 +176,7 @@ s.dialogue?<><Icon name="morph"/><strong className="text">{s.actors[s.actor]?.na
         ...(['auto','pan','zoom'] as const).map((mode,i)=>({
           label:[t('自動判定','Automatic'),t('常に平行移動','Always pan'),t('常にズーム','Always zoom')][i],
           hint:motionHint,checked:mode===s.prefs.scrollMode,run:()=>send('scrollMode',{mode})
-        }))
+        })),trackpadItem()
       ]} tip={t('視点とモデルの表示','View and model display')}>{t('視点','View')}</Menu>
       <Tracking s={s}/>
       <BackgroundMenu s={s}/>

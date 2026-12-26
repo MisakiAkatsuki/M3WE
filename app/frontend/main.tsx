@@ -19,6 +19,7 @@ import {AccessPanel,accessName,useAccess} from './Access'
 import {SaveDecision} from './SaveDecision'
 import {Recovery} from './Recovery'
 import {useState,useEffect,useLayoutEffect,useRef,useMemo} from 'react'
+import {TrackpadPanel,trackpadItem} from './TrackpadPanel'
 import {Panels,Detached,LayoutMenu,LayoutList,detached,enlarged,zoomPanel} from './Dock'
 import {equal,panelLabel,selectedMode,audition,doc,scratch,alertMsg,textCopy,navigate,send,boot,t,device,clock,clamp,pane,previewLabel,previewRates} from './store'
 import type {Workspace} from './store'
@@ -149,6 +150,7 @@ function statusMenus(s:Workspace,change:(m:Mode)=>void,timelineLarge:boolean,mod
       {label:t('出力カメラ','Output camera'),checked:s.camera,disabled:s.compositeOpen||!!s.dialogue,run:()=>send('camera',{output:true})},
       {label:t('モデル全体を表示','Frame model'),shortcut:s.prefs.mmdKeys?'Shift+F':'F',disabled:s.compositeOpen||!!s.dialogue,run:()=>send('fit')},
       {label:t('床グリッド','Ground grid'),checked:s.grid,run:()=>send('grid')},
+      trackpadItem(),
       ]),
       {label:t('プレビューに情報を表示','Preview information'),checked:s.displayStats,run:()=>send('screen',{item:'show'})},
       ...sceneOnly([t('出力カメラの表示','Output camera display'),
@@ -593,6 +595,7 @@ function Application(){
       <WorkBackdrop s={s} key={s.tab} initial={tool==='work-background-pick'?'pick':tool==='work-background-solid'?'solid':undefined}/>}
     {tool==='updates'&&<UpdatePanel/>}
     {tool==='layouts'&&<LayoutList s={s}/>}
+    {tool==='trackpad'&&<TrackpadPanel s={s}/>}
     {isQualityPage(tool)&&<Quality s={s} page={tool}/>}
     {tool==='ground'&&<GroundPanel s={s} key={s.tab}/> }
     {tool==='access'&&<AccessPanel s={s}/>}

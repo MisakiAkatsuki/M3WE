@@ -96,7 +96,7 @@ pub(super) enum Action {
     View {side:usize}, Perspective, Orbit {dx:f32,dy:f32,middle:bool,shift:bool,ctrl:bool},
     RecordEvent{target:crate::sheet::control::Lane},
     ShadowKey{mode:Option<u8>,range:Option<f32>},
-    ScrollMode{mode:stage::ScrollMode}, Magnify{ratio:f32},
+    ScrollMode{mode:stage::ScrollMode,trackpad:Option<stage::Trackpad>}, Magnify{ratio:f32},
     Zoom {change:f32}, Shadows {style:crate::render::Shadows}, Physics {mode:crate::physics::Mode,modern:bool},
 }
 
@@ -851,7 +851,13 @@ impl Editor{
                 if switched{return Ok(self.snapshot())}
                 return Ok(json!({"tick":self.tick()}));
             }
-            ScrollMode{mode}=>{self.prefs.scroll_mode=mode;self.prefs.save()?;}
+            ScrollMode{mode,trackpad}=>{
+                let mut next=self.prefs.clone();
+                next.scroll_mode=mode;
+                if let Some(options)=trackpad {next.trackpad=options.bounded();}
+                next.save()?;
+                self.prefs=next;
+            }
             Magnify{ratio}=>{
                 ensure!(ratio.is_finite() && ratio>0.,"拡大率が不正です");
                 let switched=self.d().using_output(false);
