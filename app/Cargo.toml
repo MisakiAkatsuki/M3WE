@@ -56,6 +56,7 @@ tar = { version = "0.4", default-features = false }
 tempfile = "3"
 
 [target.'cfg(windows)'.dependencies]
+winreg = "=0.56.0"
 wgpu = { version="=24.0.5", default-features=false, features=["dx12"] }
 windows = {version="=0.62.2",features=[
  "Win32_Graphics_Gdi","Win32_Graphics_Dxgi","Win32_Graphics_Dxgi_Common","Win32_Storage_Xps",

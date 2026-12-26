@@ -13,6 +13,7 @@ mod feedback;
 mod sequence;
 mod composite;
 mod native_menu;
+mod link_diagnostics;
 mod access;
 mod handles;
 mod objects;
@@ -134,7 +135,7 @@ fn run_engine(paths:Vec<PathBuf>, theme:usize, windowed:bool, toon:Option<PathBu
         .manage(bridge.clone())
         .manage(native_menu::Bar::default())
         .manage(updates::Service::new(diagnostic))
-        .invoke_handler(tauri::generate_handler![perform,remember,native_menu::sync_menu,access::editing,updates::update_control])
+        .invoke_handler(tauri::generate_handler![perform,remember,native_menu::sync_menu,access::editing,updates::update_control,link_diagnostics::inspect_links])
         .setup(move |app|{
             if updates::SUPPORTED {
                 app.handle().plugin(tauri_plugin_updater::Builder::new().build())?;
