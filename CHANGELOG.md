@@ -1,5 +1,17 @@
 # M3WE の変更履歴
 
+## 20261226.4
+
+### 日本語
+
+- After Effects で VMD を読み込むときに、ボーンやモーフを複数選ぶ方法を表示します。Windows では Ctrl キー、Mac では ⌘ キーを押しながらクリックします。
+- 配布用 ZIP の「M3WE-Guide.html」に、パネルの画面写真と操作手順の図を追加しました。日本語と英語を切り替えられ、オフラインでも検索や画像の拡大ができます。
+
+### English
+
+- The VMD import dialog in After Effects now shows how to select multiple bones or morphs. Use Ctrl-click on Windows or Command-click on Mac.
+- The illustrated guide in the distribution ZIP includes panel screenshots and step-by-step diagrams. Open M3WE-Guide.html to switch languages, search or enlarge images offline.
+
 ## 20261226.2
 
 ### 日本語
