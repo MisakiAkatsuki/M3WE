@@ -125,6 +125,7 @@ export const vmdReview=atom<import('./VmdExport').VmdOptions|null>(null)
 pane.listen(()=>{if(pane.get()!=='vmd-review')vmdReview.set(null)})
 export const delivery=atom<ExportProgress|null>(null)
 export const renderImage=atom<RenderImage|null>(null)
+export const renderAttempts=new Map<string,import('./Output').RenderAttempt>()
 export const audition=atom<[number,number]|null>(null)
 export const clock=atom<Tick>({tab:'',at:0,playing:false,values:[]})
 // Ruler, waveform and time readout follow the same pointer position. Editing
@@ -236,6 +237,9 @@ function update(next:Workspace){
   }
   if(before&&before.tab===next.tab)reuseTimeline(next,before)
   if(next.basis==null)next.treeRows=next.rows
+  if(next.basis==null)for(const id of renderAttempts.keys()){
+    if(!next.tabs.some(tab=>tab.id===id))renderAttempts.delete(id)
+  }
   doc.set(next)
   if(!before||before.english!==next.english||before.prefs.theme!==next.prefs.theme)applyTheme()
   onTick(next.tick)
@@ -308,6 +312,7 @@ export async function boot(){
         delivery.set({...m,img:m.img??(old?.id===m.id?old.img:undefined)})
       }),
       listen<{owner:string,path:string}>('render-finished',({payload})=>{
+        renderAttempts.delete(payload.owner)
         if(panelLabel==='main'&&(doc.get()?.tab!==payload.owner||!pane.get()?.startsWith('output-'))){
           alertMsg.set(t('書き出し完了','Export complete')+'　'+payload.path)
         }

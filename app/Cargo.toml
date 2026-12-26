@@ -43,6 +43,7 @@ image = {version="0.25", default-features=false,features=["png","jpeg","bmp","tg
 base64="0.23.1"
 pollster="0.4"
 exr = {version="1.74",default-features=false}
+tempfile = "3"
 
 [target.'cfg(target_os = "macos")'.dependencies]
 wgpu = { version="=24.0.5", default-features=false, features=["metal"] }
@@ -53,7 +54,6 @@ sha2 = "0.11"
 libc = "0.2"
 plist = "1"
 tar = { version = "0.4", default-features = false }
-tempfile = "3"
 
 [target.'cfg(windows)'.dependencies]
 winreg = "=0.56.0"

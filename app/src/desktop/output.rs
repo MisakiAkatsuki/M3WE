@@ -387,6 +387,9 @@ impl Editor{
             })();
             let _=tx.send(Mail::Exported(result));
         })?;
+        if !preview && let Some(dir)=self.render_dir().map(Path::to_owned){
+            self.render_dirs.insert(version,dir);
+        }
         self.exporting=Some(task);
         if !preview&&!script_only{
             self.dm().assign_render_layers(settings.mattes,settings.shadow_mattes,settings.maps);

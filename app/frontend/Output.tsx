@@ -1,6 +1,6 @@
 import {useEffect,useLayoutEffect,useRef,useState} from 'react'
 import {invoke} from '@tauri-apps/api/core'
-import {t,countLabel,send,pane,delivery,renderImage,clamp,playhead} from './store'
+import {t,countLabel,send,pane,delivery,renderImage,clamp,playhead,renderAttempts} from './store'
 import type {Workspace,Matte,ShadowOutput,RenderMap,OutputSummary} from './store'
 import {Btn,Icon,NumberBox,Menu,Switch} from './widgets'
 import {RenderRange,type Scope} from './RenderRange'
@@ -79,6 +79,20 @@ function useRenderTarget(tab:string,settings:object,enabled:boolean){
   return plan?.key===key?plan.data:null
 }
 
+function initialValues(s:Workspace){
+  const o=s.output
+  return {
+    look:s.drawing.look as string,width:o.width,height:o.height,fps:o.fps,scale:o.scale,mattes:o.mattes,shadowMattes:o.shadowMattes,maps:o.maps,
+    mipmaps:o.mipmaps,simulate:o.simulate,bitrate:o.bitrate,aviLimit:o.aviLimit,aeScene:o.aeScene,composite:true,
+    audio:!!s.audio.name,background:s.backdrop.active,transparent:o.transparent,videoAlpha:true,aeAudio:false,aeAlpha:true,aeBackground:false,
+    video:movies.includes(o.format)?o.format:'mp4',image:formats.includes(o.format)?o.format:'png'
+  }
+}
+// Only retain editable inputs. Never reuse approval to exclude pending edits.
+export type RenderAttempt={
+  source:string,mode:Mode,values:ReturnType<typeof initialValues>,range:{start:number,end:number},
+  filename:string,transfer:typeof defaultTransfer
+}
 export function Output({s,tool}:{s:Workspace,tool:string}){
   const sequence=s.project.active===0
   const mode=(sequence&&tool==='output-ae'?'movie':tool.slice(7)) as Mode
@@ -86,16 +100,15 @@ export function Output({s,tool}:{s:Workspace,tool:string}){
   const o=s.output
   const project=s.tabs.find(tab=>tab.id===s.tab)?.name??'M3WE'
   const still=mode==='still',movie=mode==='movie',ae=mode==='ae',busy=!!o.active&&!o.active.preview
-  const [values,set]=useState(()=>({
-    look:s.drawing.look as string,width:o.width,height:o.height,fps:o.fps,scale:o.scale,mattes:o.mattes,shadowMattes:o.shadowMattes,maps:o.maps,
-    mipmaps:o.mipmaps,simulate:o.simulate,bitrate:o.bitrate,aviLimit:o.aviLimit,aeScene:o.aeScene,composite:true,
-    audio:!!s.audio.name,background:s.backdrop.active,transparent:o.transparent,videoAlpha:true,aeAudio:false,aeAlpha:true,aeBackground:false,
-    video:movies.includes(o.format)?o.format:'mp4',image:formats.includes(o.format)?o.format:'png'
-  }))
-  const [scope,setScope]=useState<Scope>('playback')
-  const [custom,setCustom]=useState<{start:number,end:number}|null>(null)
-  const [frame,setFrame]=useState<number|null>(null)
-  const [basename,rename]=useState<string|null>(null)
+  const identity=JSON.stringify([s.project.active,s.actors.map(a=>[a.name,a.vertices,a.bones])])
+  const pending=renderAttempts.get(s.tab)
+  const attempt=pending?.source===identity?pending:undefined
+  const retry=attempt?.mode===mode?attempt:undefined
+  const [values,set]=useState(()=>retry?.values??initialValues(s))
+  const [scope,setScope]=useState<Scope>(retry&&!still?'custom':'playback')
+  const [custom,setCustom]=useState<{start:number,end:number}|null>(!still&&retry?retry.range:null)
+  const [frame,setFrame]=useState<number|null>(still&&retry?retry.range.start:null)
+  const [basename,rename]=useState<string|null>(retry?.filename??null)
   const [details,detail]=useState(false)
   const [resolution,customize]=useState(false)
   const [submitted,submit]=useState(false)
@@ -120,7 +133,7 @@ export function Output({s,tool}:{s:Workspace,tool:string}){
   },[mode,details,done?.id])
   function backToSettings(){returnToMaps.current=true;detail(false)}
   useEffect(()=>{detail(false)},[mode])
-  const [transfer,transferSet]=useState(defaultTransfer)
+  const [transfer,transferSet]=useState(retry?.transfer??defaultTransfer)
   const aeSet=(changes:Partial<typeof transfer>)=>transferSet({...transfer,...changes})
   const picked=typeof s.target==='object'&&'Bone' in s.target?s.target.Bone:null
   const [matte,select]=useState<number|ShadowTarget|{map:RenderMap}|null>(null)
@@ -155,6 +168,11 @@ export function Output({s,tool}:{s:Workspace,tool:string}){
   const hash=JSON.stringify([settings,ae&&transfer,where,matte,s.revision,s.project.active,approved&&excluded])
   function modeSet(m:string){
     at(null);setFrame(null);detail(false)
+    if(attempt?.mode===m){
+      set(attempt.values);rename(attempt.filename);transferSet(attempt.transfer)
+      if(m==='still')setFrame(attempt.range.start)
+      else{setScope('custom');setCustom(attempt.range)}
+    }
     if(done)dismiss(done.id)
     openOutput(m as Mode)
   }
@@ -169,6 +187,7 @@ export function Output({s,tool}:{s:Workspace,tool:string}){
       }}/>{label}</label>
   }
   function resetOutput(){
+    if(attempt)renderAttempts.delete(s.tab)
     select(null);at(null);setScope('playback');setFrame(null);setCustom(null);transferSet(defaultTransfer)
     rename(null);customize(false)
     update({look:s.drawing.look,width:s.size[0],height:s.size[1],fps:30,scale:1,video:'mp4',image:'png',
@@ -240,6 +259,7 @@ export function Output({s,tool}:{s:Workspace,tool:string}){
     const shadow=preview&&!sampleMap&&typeof matte!=='number'?matte:null
     submit(true)
     const render=preview&&!exact?previewJob:job
+    if(!preview)renderAttempts.set(s.tab,{source:identity,mode,values,range:{start,end},filename,transfer})
     await send('render',{settings:{...render,shadow,map:preview?sampleMap:null,pendingReview:approved?excluded:undefined},index:where,preview,
       target:typeof matte==='number'?matte:null},s.tab)
     submit(false)
@@ -266,7 +286,7 @@ export function Output({s,tool}:{s:Workspace,tool:string}){
   const destination=t('保存先','Destination')
   const nameLabel=folder?t('新規フォルダー名','New folder'):t('ファイル名','File name')
   const heading=t('レンダリング','Render')
-  const action=jsx?t('書き出し開始','Export'):t('レンダリング開始','Start render')
+  const action=retry?t('再試行','Retry'):jsx?t('書き出し開始','Export'):t('レンダリング開始','Start render')
   const meta=[jsx?'JSX':ae?t('JSX＋PNG連番','JSX + PNGs'):labelFor(format),width+' × '+height,
     !still&&fps+' fps',still?start+' F':start+' – '+end+' F'].filter(Boolean).join('　 /　')
   const showSettings=!busy&&!done
@@ -365,6 +385,8 @@ export function Output({s,tool}:{s:Workspace,tool:string}){
     </div>:<div className="render-body" ref={scroll}>
       {!details?<><section className="render-group">
         <h3>{t('出力設定','Output settings')}</h3>
+        {attempt&&!retry&&<Btn icon="left" tip={t('前回の設定に戻ります','Restore the last attempt')}
+          onClick={()=>modeSet(attempt.mode)}>{t('中断した書き出しの設定に戻る','Resume interrupted export settings')}</Btn>}
         <div className="render-row"><span>{t('出力対象','Source')}</span>
           <Menu className="render-scope" tip={(sequence?t('シーケンス','Sequence'):t('シーン','Scene'))+'　'+scopeName+'　'+t('出力対象を変更','Change render source')}
             icon={sequence?'sequence':'scene'} items={[
