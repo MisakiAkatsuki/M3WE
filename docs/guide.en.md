@@ -232,6 +232,15 @@ Pause playback and hover over a preset to preview it. **Clicking a preset replac
 
 Use **Compositing** in a scene to change its color wherever it appears. To change just one cut, select it in the sequence and use **Cut effects**.
 
+### Inspect highlights and shadows
+
+1. Pause on the frame to check. Choose **Compare → Inspect color and clipping…** in the viewer. To compare an export, first choose **View → Output camera**.
+2. Move the pointer over the frame to read the original RGB and alpha values. Click to pin the eyedropper. Use the arrow keys to move one pixel or Shift and an arrow key to move ten pixels. Click again to unpin it.
+3. Select **Highlights** to mark bright areas in pink or **Shadows** to mark dark areas in cyan. By default all three channels must be at least 250 or at most 5. Choose **255 / 0** to check only pure white and pure black.
+4. Choose **Compare PNG…** to open an exported image. Drag the divider to reveal the PNG on the left and the current frame on the right. For images of the same size, the panel shows the number of pixels with different RGBA values and the largest channel difference. Pixels that are fully transparent in both images are ignored. Choose **Show largest difference** to pin the eyedropper on the pixel with the largest difference.
+
+The panel reads 8-bit values before display conversion and previews both images using the same display setting. The histogram and overlays exclude fully transparent pixels and apply only to the current frame. Overlays do not appear in exports or After Effects.
+
 ### Blur only the background
 
 In the scene, set the adjustment layer’s **Target** to **Entire image** and add **Blur** or **Depth of field**. Set **Blur area** to **Background only**. For depth-dependent blur, set **Depth map** to **From scene**. A focus value of 0 keeps the camera’s target in focus.

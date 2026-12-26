@@ -3,6 +3,7 @@ import {showWave} from './AudioTrack'
 import {PoseShelf} from './PoseShelf'
 import {initOutput,monitorItems} from './Projector'
 import {VmdExport} from './VmdExport'
+import {ColorInspector} from './ColorInspector'
 import {PendingKeys} from './PendingKeys'
 import {createRoot} from 'react-dom/client'
 import {createPortal} from 'react-dom'
@@ -598,6 +599,7 @@ function Application(){
     {tool==='access'&&<AccessPanel s={s}/>}
     {tool==='vmd-review'&&<VmdExport s={s}/>}
     {tool==='pending-keys'&&<PendingKeys s={s} key={s.tab}/>}
+    {tool==='color-inspector'&&<ColorInspector s={s} key={s.tab+':'+s.quality.profile}/>}
     {tool==='batch'&&<Batch s={s} key={s.tab+s.actor}/>}
     {tool?.startsWith('output-')&&<Output key={s.tab+':'+s.project.active} s={s} tool={tool}/>}
     {tool==='motion'&&s.motion&&<Motion s={s} m={s.motion} key={s.tab}/>}
