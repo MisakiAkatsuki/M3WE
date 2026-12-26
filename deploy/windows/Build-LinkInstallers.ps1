@@ -58,11 +58,13 @@ foreach($edition in @('M3WE','MMD')) {
             "/DEDITION=$edition","/DPAYLOAD=$source","/DSOURCE=$root","/DGUIDE=$guide")
     if ($mmd){$opts+='/DMMD'}
     if ($Test) {
-        $reg="HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\studio.m3we.link.$edition.26.0.isolated"
+        $reg="HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\studio.m3we.link.$edition.MediaCore.isolated"
         if(Test-Path -LiteralPath $reg){throw 'An isolated test is already registered.'}
         $stage=Join-Path $out "Test $edition"
-        $folder=Join-Path $stage "Plug-ins/$title"
-        $null=[IO.Directory]::CreateDirectory("$stage/Plug-ins")
+        $shared=Join-Path $stage 'Adobe/Common/Plug-ins/7.0/MediaCore'
+        $folder=Join-Path $shared $title
+        $local=Join-Path $stage 'Host/Plug-ins'
+        $null=[IO.Directory]::CreateDirectory($local)
         $opts+="/DTRIAL=$stage"
     }
     & $MakeNsis @opts "$PSScriptRoot/AfterEffects.nsi"
@@ -85,9 +87,21 @@ foreach($edition in @('M3WE','MMD')) {
         Write-Output $setup
         continue
     }
+    # Refuse an existing per-version copy before any files are written.
+    $legacy=Join-Path $local $title
+    $null=[IO.Directory]::CreateDirectory($legacy)
+    $example=Join-Path $legacy $entries[0]
+    [IO.File]::WriteAllText($example,'per-version copy')
+    Invoke-Fixture $setup 80
+    if ((Test-Path -LiteralPath $folder) -or (Test-Path -LiteralPath $reg) -or
+        [IO.File]::ReadAllText($example) -cne 'per-version copy') {throw 'Legacy copy changed'}
+    [IO.File]::Delete($example)
     Invoke-Fixture $setup
     Test-Payload $entries $source $folder
-    if((Get-Item -LiteralPath $reg).GetValue('DisplayVersion') -ne $label){throw 'Missing entry'}
+    $record=Get-Item -LiteralPath $reg
+    if ($record.GetValue('DisplayVersion') -ne $label -or
+        $record.GetValue('InstallLocation') -ne $folder -or $record.GetValue('InstallCount') -ne 1 -or
+        [IO.Directory]::GetFiles($legacy).Count -ne 0) {throw 'Missing shared entry or host-specific copy'}
     if(Test-Path -LiteralPath "$folder/ImporterM3WE.prm"){throw 'Unexpected shared plug-in'}
     if(!$mmd -and (Test-Path -LiteralPath "$folder/MMDFileHost.exe")){throw 'Unexpected worker'}
     # Simulate a loaded effect. Reject the upgrade before replacing the first file.
@@ -99,11 +113,12 @@ foreach($edition in @('M3WE','MMD')) {
     [IO.File]::WriteAllText("$folder/$($entries[0])",'previous plug-in')
     Invoke-Fixture $setup
     Test-Payload $entries $source $folder
+    if ((Get-Item -LiteralPath $reg).GetValue('InstallCount') -ne 2) {throw 'Incorrect upgrade state'}
     Invoke-Fixture "$folder/Uninstall.exe"
     if ((Test-Path -LiteralPath $reg) -or [IO.File]::ReadAllText($note) -cne 'kept'){throw 'Removal damaged other files'}
     foreach ($name in $entries){if(Test-Path -LiteralPath "$folder/$name"){throw "Still installed: $name"}}
     Invoke-Fixture $setup 80
-    Write-Output "$edition isolated install, locked-file refusal, upgrade, removal and foreign folder protection passed."
+    Write-Output "$edition shared install, legacy conflict, locked-file refusal, upgrade, removal and foreign folder protection passed."
 }
 if (!$Test) {
     # Keep a separate product's record only if its previous checksum still matches.

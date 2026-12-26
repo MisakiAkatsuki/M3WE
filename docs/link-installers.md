@@ -7,7 +7,7 @@ Windows x64 と Apple シリコン搭載 Mac が対象です。インストー�
 | M3WE 統合版 | 本体と、選択した After Effects 用プラグイン。M3WE Link は初期選択、MMD Link は任意です。 |
 | MMD Link 単体版 | PMM の読み込み、VMD の読み書きに使うプラグインと描画プログラム。M3WE 本体のインストールは不要です。 |
 
-Windows では登録済みの After Effects 25 以降を検出します。本体は現在のユーザーに導入し、プラグインの設定時にだけ管理者の許可を求めます。Mac では本体を `~/Applications`、プラグインをホーム内の Adobe MediaCore に入れます。統合版のプラグイン選択は標準の場所にある After Effects 2025～2030 を対象にします。
+Windows では登録済みの After Effects 25 以降を検出します。本体は現在のユーザーに導入します。プラグインは管理者の許可を得て、PC 内の各バージョンで共用する `C:\Program Files\Adobe\Common\Plug-ins\7.0\MediaCore` に導入します。Mac では本体を `~/Applications`、プラグインをホーム内の Adobe MediaCore に入れます。統合版のプラグイン選択は標準の場所にある After Effects 2025～2030 を対象にします。
 
 ## 1. 各 OS でプラグインをビルドする
 

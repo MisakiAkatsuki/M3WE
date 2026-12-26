@@ -98,9 +98,9 @@ AE のプロジェクト設定で **GPU アクセラレーション（CUDA）** 
 ## 導入と取り外し
 
 1. Windows で M3WE 本体をインストールします。初回は同じ Windows ユーザーで作品を開き、参照するモデルや音声が見つかることを確認してください。
-2. After Effects を閉じて **M3WELink_バージョン_x64-setup.exe** を実行し、使う After Effects を選びます。更新時も同じ操作で 2 ファイルを一緒に入れ替えます。複数のバージョンに入れる場合は 1 つずつ実行します。
-3. 「ファイル → 読み込み → M3WE Project」を使います。Adobe 共通の MediaCore への導入は任意です。標準のファイル選択や元の音声が必要な場合に、下記の手順で別途設定します。
-4. 削除するときは Windows の「設定」→「アプリ」から対象の **M3WE Link for After Effects** を選びます。手動で入れた MediaCore のファイルは別途取り外します。
+2. After Effects と Premiere Pro を終了し、統合版で **M3WE Link** を選ぶか、**M3WELink_バージョン_x64-setup.exe** を実行します。管理者の許可を得て、Adobe 共通の `MediaCore\M3WE Importer` に導入します。この PC の対応するすべての After Effects で同じプラグインを使用します。
+3. After Effects を起動し、「ファイル → 読み込み → M3WE Project」から作品を開きます。標準のフッテージ読み込みや元の音声も必要な場合は、下記の手順で `ImporterM3WE.prm` を別途追加できます。
+4. 削除するときは Windows の「設定」→「アプリ」から対象の **M3WE Link for After Effects** を選びます。削除はすべてのバージョンに反映されます。手動で追加した `ImporterM3WE.prm` は別途取り外します。
 
 ### 手動で配置する場合
 
@@ -112,7 +112,7 @@ Windows x64 用です。After Effects 27.0.1 で動作を確認しています�
 | `M3WE Importer - Render.aex` | 「エフェクト → SUNRISE MOON → M3WE Link」、カメラ・ライト・出力の指定 |
 | `ImporterM3WE.prm` | 任意。標準の「読み込み → ファイル...」やドラッグ＆ドロップで使うフッテージ読み込みと、元の音声の受け渡し |
 
-**AE 専用で使う場合** は After Effects を終了し、2 本の `.aex` を同じ AE の `Support Files\Plug-ins` 配下に配置して起動します。すでに開発用の専用フォルダーから読み込んでいる場合は重複して置かないでください。この構成では「読み込み → M3WE Project (.m3we)...」を使います。音声は別途読み込みます。
+**手動で配置する場合** は Adobe の映像ソフトを終了し、2 本の `.aex` を `C:\Program Files\Adobe\Common\Plug-ins\7.0\MediaCore\M3WE Importer` にまとめて配置します。すでに開発用の専用フォルダーから読み込んでいる場合は重複して置かないでください。この構成では「読み込み → M3WE Project (.m3we)...」を使います。音声は別途読み込みます。
 
 **標準のフッテージとして扱う場合** は、上記に加えて Adobe 製品を終了し、`ImporterM3WE.prm` を Adobe 共通の `C:\Program Files\Adobe\Common\Plug-ins\7.0\MediaCore` に配置します。ここに置いたプラグインは他の Adobe 製品からも認識されます。標準の読み込みでコンポジションに配置した後、カメラなどを変更するにはレイヤーに「SUNRISE MOON → M3WE Link」を適用します。**Scene Settings** でシーンを切り替えても音声は元のフッテージ全体のものです。個別のシーンに合わせる場合は、レイヤーの音声をオフにし、必要な音声を別途配置してください。フッテージを使った AEP を開く環境にも同じ読み込みプラグインが必要です。
 
