@@ -6,11 +6,13 @@ After Effects で PMM を開き、VMD のモーションを読み書きできま
 
 ## 導入
 
-Windows x64 向けです。After Effects を閉じて **MMDLink_バージョン_x64-setup.exe** を実行し、使う After Effects のバージョンを選びます。更新時も同じ操作で 3 ファイルを一緒に入れ替えます。複数のバージョンに入れたい場合は、1 つずつ実行してください。削除するときは Windows の「設定」→「アプリ」から対象の **MMD Link for After Effects** を選びます。
+After Effects と Premiere Pro を終了し、統合版で **MMD Link** を選ぶか、単体版の **MMDLink_バージョン_x64-setup.exe** を実行します。管理者の許可を得て、Adobe 共通の `MediaCore\MMD Importer & Exporter` に導入します。この PC の対応するすべての After Effects で同じプラグインを使用します。
+
+更新には新しいインストーラーを使います。削除するときは Windows の「設定」→「アプリ」から **MMD Link for After Effects** を選びます。更新や削除はすべてのバージョンに反映されます。
 
 ### 手動で配置する場合
 
-After Effects を終了し、`MMD Importer & Exporter` フォルダーを、使用する After Effects の `Support Files\Plug-ins` にコピーします。以下の 3 ファイルは同じフォルダーに置いてください。すでに読み込まれている場合は、重複して配置しないでください。
+After Effects を終了し、`MMD Importer & Exporter` フォルダーを、`C:\Program Files\Adobe\Common\Plug-ins\7.0\MediaCore` にコピーします。以下の 3 ファイルは同じフォルダーに置いてください。すでに読み込まれている場合は、重複して配置しないでください。
 
 | ファイル | 役割 |
 |---|---|

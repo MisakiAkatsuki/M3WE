@@ -10,8 +10,8 @@ If you already have an MMD project or motion file, see [File formats and working
 
 Use Windows 11 on an x64 PC with a GPU and driver that support Vulkan or DirectX 12. If the WebView2 Runtime is missing, the installer needs an internet connection to download it.
 
-1. If you plan to install the After Effects plug-ins, close After Effects first.
-2. Run the M3WE installer (`.exe`). It installs the editor for your Windows account. Adding plug-ins requires administrator approval.
+1. Close After Effects and Premiere Pro before installing the plug-ins.
+2. Run the M3WE installer (`.exe`). It installs the editor for your Windows account. With administrator approval, the installer adds the plug-ins to Adobe’s shared **MediaCore** folder.
 3. Open M3WE from the Start menu.
 
 ### Mac
@@ -296,11 +296,11 @@ In M3WE, choose **Help → Check After Effects integration** and select the vers
 - **M3WE Link** renders projects using the installed editor. If you launched another copy, check the path and version of the linked editor.
 - **MMD Link** uses its own renderer. If files are missing, reinstall MMD Link with the combined or standalone installer.
 
-The check covers the standard install locations and shared plug-in directories. If there are multiple copies, check which one After Effects loads. Click **Check again** after installation to refresh the list.
+M3WE checks Adobe’s shared plug-in folders and the folder for the selected version of After Effects. If there are multiple copies, check which one After Effects loads. Click **Check again** after installation to refresh the list.
 
 ### Link an M3WE project
 
-Select **M3WE Link** in the combined installer. On Windows, choose the version of After Effects you want to use. The plug-in uses M3WE on the same computer to render frames. You can close the editor while using the plug-in.
+Select **M3WE Link** in the combined installer. Install it once for all supported versions of After Effects. The plug-in uses M3WE on the same computer to render frames. You can close the editor while using the plug-in.
 
 1. In After Effects, choose **File → Import → M3WE Project (.m3we)...** and select a saved project.
 2. Set **Import As** to **Footage** to use the selected scene or sequence as one layer. Choose **Composition** to edit the cuts as separate layers.

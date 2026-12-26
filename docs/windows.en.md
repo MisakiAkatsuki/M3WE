@@ -30,7 +30,9 @@ Check the terms for each asset you use. Press F1 for basic controls, F2 for keyb
 
 ## Work with After Effects
 
-Quit After Effects, run the installer for the plug-in you need and select the host version. Run it once per host version. Windows may ask for administrator approval.
+Close After Effects and Premiere Pro, then select the plug-ins you need. With administrator approval, the installer adds each plug-in to `C:\Program Files\Adobe\Common\Plug-ins\7.0\MediaCore`. Install it once for all supported versions of After Effects on this PC.
+
+If you previously installed a Link plug-in for a single version of After Effects, uninstall that copy in **Settings → Apps → Installed apps** first. Move any manually installed copies outside the Plug-ins folder.
 
 - [M3WE Link](../plugins/after-effects/m3we-link/README.md) uses the editor installed under the same Windows account. In **File → Import → M3WE Project (.m3we)...**, choose **Composition** to edit individual cuts or **Footage** to use one layer.
 - [MMD Link](../plugins/after-effects/mmd-link/README.md) runs independently. In **File → Import**, choose **MMD Project** for PMM files or **MMD Motion** to bring in VMD keys. You can edit camera and light keys and export them to VMD.

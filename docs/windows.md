@@ -30,7 +30,9 @@ Windows 11 の x64 環境を想定しています。WebView2 ランタイムと�
 
 ## After Effects で使う
 
-After Effects を終了し、用途に合うインストーラーで対象のバージョンを選びます。複数のバージョンで使う場合は 1 つずつ導入します。インストール先によっては管理者の許可が必要です。
+After Effects と Premiere Pro を終了して、必要なプラグインを選びます。管理者の許可を得て、Adobe 共通の `C:\Program Files\Adobe\Common\Plug-ins\7.0\MediaCore` に導入します。この PC の対応するすべての After Effects で使えるため、バージョンごとのインストールは不要です。
+
+以前の版を特定の After Effects に個別にインストールした場合は、先に Windows の「インストールされているアプリ」から該当の Link を削除してください。手動で配置したコピーは Plug-ins フォルダーの外に移します。
 
 - [M3WE Link](../plugins/after-effects/m3we-link/README.md) は同じユーザーで導入した M3WE 本体を使います。「ファイル → 読み込み → M3WE Project (.m3we)...」で作品を選び、カットを分けて編集するなら「コンポジション」、映像を 1 レイヤーで使うなら「フッテージ」を選びます。
 - [MMD Link](../plugins/after-effects/mmd-link/README.md) は単独で使えます。「ファイル → 読み込み」の MMD Project で PMM を開きます。カメラやライトのキーをやり取りするときは MMD Motion で VMD を読み込み、編集後に VMD を書き出します。

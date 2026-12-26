@@ -1,5 +1,4 @@
-; Installer for ONE edition and ONE registered copy of After Effects.
-; MMD includes its own worker. No installation touches MediaCore.
+; Both editions install once into the 64-bit Adobe shared plug-in directory.
 Unicode true
 !include "MUI2.nsh"
 !include "LogicLib.nsh"
@@ -18,16 +17,21 @@ Unicode true
 !define RENDER "${EDITION} Importer - Render.aex"
 !define WORKER "MMDFileHost.exe"
 !define OWNER "studio.m3we.link.${EDITION}"
-!define ENTRY "Software\Microsoft\Windows\CurrentVersion\Uninstall\${OWNER}"
 !ifdef TRIAL
   RequestExecutionLevel user
   !define ROOT HKCU
   !define SUFFIX ".isolated"
+  !define ADOBE "${TRIAL}\Adobe"
 !else
   RequestExecutionLevel admin
   !define ROOT HKLM
   !define SUFFIX ""
+  !define ADOBE "$PROGRAMFILES64\Adobe"
 !endif
+!define SCOPE "MediaCore"
+!define ENTRY "Software\Microsoft\Windows\CurrentVersion\Uninstall\${OWNER}.${SCOPE}${SUFFIX}"
+!define SHARED "${ADOBE}\Common\Plug-ins\7.0\MediaCore"
+!define MUI_ICON "${SOURCE}\app\assets\M3WE.ico"
 Name "${EDITOR} for After Effects"
 OutFile "${OUTFILE}"
 BrandingText "MisakiAkatsuki"
@@ -41,53 +45,81 @@ SetCompressor /SOLID lzma
 ShowInstDetails nevershow
 ShowUninstDetails nevershow
 ManifestDPIAware true
-Var Host
-Var Selector
 Var Backup
-Var ProductKey
 Var Stage
 Var Base
+Var Legacy
 
-Page custom HostPage HostConfirm
-!insertmacro MUI_PAGE_INSTFILES
+!define SHORTEN_PERCENT 60
+!include "CompactWizard.nsh"
+Page custom SharedPage
+!insertmacro CompactProgress
 !insertmacro MUI_UNPAGE_CONFIRM
 !insertmacro MUI_UNPAGE_INSTFILES
 !insertmacro MUI_LANGUAGE "English"
 !insertmacro MUI_LANGUAGE "Japanese"
-LangString Choose ${LANG_ENGLISH} "Choose After Effects"
-LangString Choose ${LANG_JAPANESE} "After Effects の選択"
-LangString Note ${LANG_ENGLISH} "Close After Effects. Run this installer again for each version."
-LangString Note ${LANG_JAPANESE} "After Effects を終了してください。複数のバージョンに入れるときは、1 つずつ実行します。"
-!ifdef MMD
-  LangString Usage ${LANG_ENGLISH} "Open PMM files and import or export VMD files. Includes the renderer. M3WE is not required."
-  LangString Usage ${LANG_JAPANESE} "PMM の読み込みと VMD の読み書きに使います。描画プログラムを含むため、M3WE 本体は不要です。"
-!else
-  LangString Usage ${LANG_ENGLISH} "Open M3WE projects from File > Import > M3WE Project. Requires the M3WE editor."
-  LangString Usage ${LANG_JAPANESE} "「ファイル → 読み込み → M3WE Project」から作品を開けます。M3WE 本体が必要です。"
-!endif
+LangString Choose ${LANG_ENGLISH} "Install ${EDITOR}"
+LangString Choose ${LANG_JAPANESE} "${EDITOR} のインストール"
+LangString Note ${LANG_ENGLISH} "Close After Effects and Premiere Pro."
+LangString Note ${LANG_JAPANESE} "After Effects と Premiere Pro を終了してください。"
+LangString Place ${LANG_ENGLISH} "Installation folder (shared by all After Effects versions)"
+LangString Place ${LANG_JAPANESE} "インストール先（After Effects 共通）"
+LangString Conflict ${LANG_ENGLISH} "A separate copy was found. Remove it before installing the shared copy."
+LangString Conflict ${LANG_JAPANESE} "個別に導入されたコピーが見つかりました。先に次の場所のプラグインを取り外してください。"
 LangString Absent ${LANG_ENGLISH} "No registered After Effects installation was found (version 25 or later)."
 LangString Absent ${LANG_JAPANESE} "After Effects 25 以降のインストール先が見つかりません。"
-LangString Mismatch ${LANG_ENGLISH} "Another copy or a newer version already exists. Check the Plug-ins folder. No files were changed."
-LangString Mismatch ${LANG_JAPANESE} "別のコピーまたは新しいバージョンがあるため、変更を中止しました。Plug-ins フォルダーをご確認ください。"
+LangString Mismatch ${LANG_ENGLISH} "Another copy or a newer version already exists. Check the shared plug-in folder. No files were changed."
+LangString Mismatch ${LANG_JAPANESE} "別のコピーまたは新しいバージョンがあるため、変更を中止しました。共通のインストール先をご確認ください。"
 LangString Locked ${LANG_ENGLISH} "Close After Effects and check permissions and disk space, then try again."
 LangString Locked ${LANG_JAPANESE} "After Effects を閉じ、空き容量と書き込み権限を確認してからもう一度お試しください。"
 
-; The destination is always derived from Adobe's machine-wide registration.
-; No /D, user registry value, or free-form path is used for elevated writes.
-Function ResolveHost
-  StrCpy $Base ""
-  !ifdef TRIAL
-    StrCpy $0 "${TRIAL}\Plug-ins"
-  !else
-    ReadRegStr $0 HKLM "Software\Adobe\After Effects\$Host" "PluginInstallPath"
-    StrCmp $0 "" done
-    IfFileExists "$0\..\AfterFX.exe" 0 done
+!macro CheckLegacy DIR
+  StrCpy $Legacy "${DIR}"
+  IfFileExists "$Legacy\${MAIN}" conflict
+  IfFileExists "$Legacy\${RENDER}" conflict
+  !ifndef MMD
+    IfFileExists "$Legacy\M3WE Import.aex" conflict
+    IfFileExists "$Legacy\M3WE Effect.aex" conflict
   !endif
-  IfFileExists "$0\*.*" 0 done
-  GetFullPathName $Base "$0\."
-  StrCpy $INSTDIR "$Base\${PRODUCT}"
-  StrCpy $ProductKey "${ENTRY}.$Host${SUFFIX}"
-  done:
+!macroend
+
+; Scan registered copies only to detect conflicts. Never write to a path
+; supplied by a host, a registry value, command-line arguments or the user.
+Function CheckHosts
+  StrCpy $2 0
+  StrCpy $3 0
+  next:
+    !ifdef TRIAL
+      IntCmp $2 0 0 finish finish
+      StrCpy $0 "${TRIAL}\Host\Plug-ins"
+      IntOp $2 $2 + 1
+    !else
+      EnumRegKey $1 HKLM "Software\Adobe\After Effects" $2
+      StrCmp $1 "" finish
+      IntOp $2 $2 + 1
+      ReadRegStr $0 HKLM "Software\Adobe\After Effects\$1" "PluginInstallPath"
+      StrCmp $0 "" next
+      IfFileExists "$0\..\AfterFX.exe" 0 next
+    !endif
+    IfFileExists "$0\*.*" 0 next
+    !insertmacro CheckLegacy "$0"
+    !insertmacro CheckLegacy "$0\${PRODUCT}"
+    !ifndef TRIAL
+      StrCpy $1 $1 2
+      IntCmp $1 25 0 next 0
+    !endif
+    StrCpy $3 1
+    Goto next
+  finish:
+    StrCmp $3 1 found
+    MessageBox MB_ICONEXCLAMATION "$(Absent)" /SD IDOK
+    SetErrorLevel 2
+    Quit
+  conflict:
+    MessageBox MB_ICONEXCLAMATION "$(Conflict)$\r$\n$Legacy" /SD IDOK
+    SetErrorLevel 80
+    Quit
+  found:
 FunctionEnd
 
 Function .onInit
@@ -95,73 +127,30 @@ Function .onInit
   ${IfNot} ${RunningX64}
     Abort
   ${EndIf}
-  !ifdef TRIAL
-    StrCpy $Host "26.0"
-    Call ResolveHost
-  !else
+  !ifndef TRIAL
     IfSilent 0 +3
       SetErrorLevel 87
       Abort
   !endif
+  StrCpy $Base "${SHARED}"
+  StrCpy $INSTDIR "$Base\${PRODUCT}"
+  Call CheckHosts
 FunctionEnd
 
-Function HostPage
+Function SharedPage
   !insertmacro MUI_HEADER_TEXT "$(Choose)" "$(Note)"
   nsDialogs::Create 1018
   Pop $0
   StrCmp $0 error failed
-  ${NSD_CreateLabel} 0 2u 100% 30u "$(Usage)"
+  ${NSD_CreateLabel} 0 6u 100% 14u "$(Place)"
   Pop $0
-  ${NSD_CreateLabel} 0 40u 100% 12u "After Effects"
+  nsDialogs::CreateControl "EDIT" ${DEFAULT_STYLES}|${ES_MULTILINE}|${ES_READONLY}|${WS_TABSTOP} 0 0 22u 100% 31u "$INSTDIR"
   Pop $0
-  ${NSD_CreateDropList} 0 55u 100% 95u ""
-  Pop $Selector
-  StrCpy $2 0
-  StrCpy $3 ""
-  next:
-    !ifdef TRIAL
-      IntCmp $2 0 0 finish finish
-      StrCpy $Host "26.0"
-    !else
-      EnumRegKey $Host HKLM "Software\Adobe\After Effects" $2
-      StrCmp $Host "" finish
-    !endif
-    IntOp $2 $2 + 1
-    StrCpy $1 $Host 2
-    IntCmp $1 25 0 next 0
-    Call ResolveHost
-    StrCmp $Base "" next
-    ${NSD_CB_AddString} $Selector "$Host"
-    ${VersionCompare} "$Host" "$3" $1
-    StrCmp $1 1 0 next
-    StrCpy $3 $Host
-    Goto next
-  finish:
-    StrCmp $3 "" failed
-    ${NSD_CB_SelectString} $Selector "$3"
-    ${NSD_CreateLabel} 0 88u 100% 48u ""
-    Pop $4
-    ${NSD_OnChange} $Selector HostChange
-    Push $Selector
-    Call HostChange
-    nsDialogs::Show
-    Return
+  nsDialogs::Show
+  Return
   failed:
-    MessageBox MB_ICONEXCLAMATION "$(Absent)"
     SetErrorLevel 2
     Quit
-FunctionEnd
-Function HostChange
-  Pop $0
-  ${NSD_GetText} $Selector $Host
-  Call ResolveHost
-  ${NSD_SetText} $4 "$INSTDIR"
-FunctionEnd
-Function HostConfirm
-  ${NSD_GetText} $Selector $Host
-  Call ResolveHost
-  StrCmp $Base "" 0 +2
-  Abort
 FunctionEnd
 
 !macro Each OP
@@ -220,18 +209,25 @@ FunctionEnd
   ${EndIf}
 !macroend
 
-Section "Install"
-  Call ResolveHost
-  StrCmp $Base "" mismatch
-  !insertmacro RefuseLink "$Base"
+!macro GuardDestination
+  !insertmacro RefuseLink "${ADOBE}"
+  !insertmacro RefuseLink "${ADOBE}\Common"
+  !insertmacro RefuseLink "${ADOBE}\Common\Plug-ins"
+  !insertmacro RefuseLink "${ADOBE}\Common\Plug-ins\7.0"
+  !insertmacro RefuseLink "${SHARED}"
   !insertmacro RefuseLink "$INSTDIR"
+!macroend
+
+Section "Install"
+  Call CheckHosts
+  !insertmacro GuardDestination
   IfFileExists "$Base\${MAIN}" mismatch
   IfFileExists "$Base\${RENDER}" mismatch
   ${If} ${FileExists} "$INSTDIR\*.*"
     ReadINIStr $0 "$INSTDIR\Installed.ini" "Link" "Owner"
     StrCmp $0 "${OWNER}" 0 mismatch
-    ReadINIStr $0 "$INSTDIR\Installed.ini" "Link" "Host"
-    StrCmp $0 $Host 0 mismatch
+    ReadINIStr $0 "$INSTDIR\Installed.ini" "Link" "Scope"
+    StrCmp $0 "${SCOPE}" 0 mismatch
     ReadINIStr $0 "$INSTDIR\Installed.ini" "Link" "Version"
     ${VersionCompare} "$0" "${VERSION}" $1
     StrCmp $1 1 mismatch
@@ -239,10 +235,13 @@ Section "Install"
   ${EndIf}
   StrCpy $Backup "$INSTDIR\(previous)"
   StrCpy $Stage "$INSTDIR\(incoming)"
+  !insertmacro RefuseLink "$Backup"
+  !insertmacro RefuseLink "$Stage"
   IfFileExists "$Backup\*.*" mismatch
   IfFileExists "$Stage\*.*" mismatch
   ClearErrors
   CreateDirectory "$INSTDIR"
+  IfErrors locked
   CreateDirectory "$Backup"
   CreateDirectory "$Stage"
   IfErrors locked
@@ -258,7 +257,7 @@ Section "Install"
   File /oname=AE-NOTICES.md "${SOURCE}\docs\ae-notices.md"
   File /oname=Guide.md "${GUIDE}"
   WriteINIStr "$Stage\Installed.ini" "Link" "Owner" "${OWNER}"
-  WriteINIStr "$Stage\Installed.ini" "Link" "Host" "$Host"
+  WriteINIStr "$Stage\Installed.ini" "Link" "Scope" "${SCOPE}"
   WriteINIStr "$Stage\Installed.ini" "Link" "Version" "${VERSION}"
   WriteINIStr "$Stage\Installed.ini" "Link" "Display" "${LABEL}"
   WriteUninstaller "$Stage\Uninstall.exe"
@@ -266,13 +265,18 @@ Section "Install"
   IfErrors discard
   !insertmacro Each BackupFile
   !insertmacro Each Publish
-  WriteRegStr ${ROOT} "$ProductKey" "DisplayName" "${EDITOR} for After Effects $Host"
-  WriteRegStr ${ROOT} "$ProductKey" "DisplayVersion" "${LABEL}"
-  WriteRegStr ${ROOT} "$ProductKey" "Publisher" "MisakiAkatsuki"
-  WriteRegStr ${ROOT} "$ProductKey" "InstallLocation" "$INSTDIR"
-  WriteRegStr ${ROOT} "$ProductKey" "UninstallString" '"$INSTDIR\Uninstall.exe"'
-  WriteRegDWORD ${ROOT} "$ProductKey" "NoModify" 1
-  WriteRegDWORD ${ROOT} "$ProductKey" "NoRepair" 1
+  WriteRegStr ${ROOT} "${ENTRY}" "DisplayName" "${EDITOR} for After Effects"
+  WriteRegStr ${ROOT} "${ENTRY}" "DisplayVersion" "${LABEL}"
+  WriteRegStr ${ROOT} "${ENTRY}" "Publisher" "MisakiAkatsuki"
+  WriteRegStr ${ROOT} "${ENTRY}" "InstallLocation" "$INSTDIR"
+  WriteRegStr ${ROOT} "${ENTRY}" "UninstallString" '"$INSTDIR\Uninstall.exe"'
+  WriteRegDWORD ${ROOT} "${ENTRY}" "NoModify" 1
+  WriteRegDWORD ${ROOT} "${ENTRY}" "NoRepair" 1
+  IfErrors rollback
+  ReadRegDWORD $1 ${ROOT} "${ENTRY}" "InstallCount"
+  ClearErrors
+  IntOp $1 $1 + 1
+  WriteRegDWORD ${ROOT} "${ENTRY}" "InstallCount" $1
   IfErrors rollback
   !insertmacro Each Retire
   RMDir "$Backup"
@@ -283,9 +287,9 @@ Section "Install"
     !insertmacro Each Restore
     ReadINIStr $0 "$INSTDIR\Installed.ini" "Link" "Display"
     ${If} $0 != ""
-      WriteRegStr ${ROOT} "$ProductKey" "DisplayVersion" "$0"
+      WriteRegStr ${ROOT} "${ENTRY}" "DisplayVersion" "$0"
     ${Else}
-      DeleteRegKey ${ROOT} "$ProductKey"
+      DeleteRegKey ${ROOT} "${ENTRY}"
     ${EndIf}
   discard:
     !insertmacro Each Discard
@@ -305,20 +309,22 @@ SectionEnd
 
 Section "Uninstall"
   SetRegView 64
-  !insertmacro RefuseLink "$INSTDIR"
+  StrCmp $INSTDIR "${SHARED}\${PRODUCT}" 0 mismatch
+  !insertmacro GuardDestination
   ReadINIStr $0 "$INSTDIR\Installed.ini" "Link" "Owner"
   StrCmp $0 "${OWNER}" 0 mismatch
-  ReadINIStr $Host "$INSTDIR\Installed.ini" "Link" "Host"
-  StrCmp $Host "" mismatch
-  StrCpy $ProductKey "${ENTRY}.$Host${SUFFIX}"
-  ReadRegStr $0 ${ROOT} "$ProductKey" "InstallLocation"
+  ReadINIStr $0 "$INSTDIR\Installed.ini" "Link" "Scope"
+  StrCmp $0 "${SCOPE}" 0 mismatch
+  ReadRegStr $0 ${ROOT} "${ENTRY}" "InstallLocation"
   StrCmp $0 $INSTDIR 0 mismatch
   !insertmacro Each Check
   SetOutPath "$TEMP"
+  ClearErrors
   !insertmacro Each UninstallFile
+  IfErrors locked
   IfFileExists "$INSTDIR\${MAIN}" locked
   IfFileExists "$INSTDIR\${RENDER}" locked
-  DeleteRegKey ${ROOT} "$ProductKey"
+  DeleteRegKey ${ROOT} "${ENTRY}"
   RMDir "$INSTDIR"
   SetErrorLevel 0
   Goto done
