@@ -386,7 +386,7 @@ export function Output({s,tool}:{s:Workspace,tool:string}){
       {!details?<><section className="render-group">
         <h3>{t('出力設定','Output settings')}</h3>
         {attempt&&!retry&&<Btn icon="left" tip={t('前回の設定に戻ります','Restore the last attempt')}
-          onClick={()=>modeSet(attempt.mode)}>{t('中断した書き出しの設定に戻る','Resume interrupted export settings')}</Btn>}
+          onClick={()=>modeSet(attempt.mode)}>{t('中断時の設定を復元','Restore previous settings')}</Btn>}
         <div className="render-row"><span>{t('出力対象','Source')}</span>
           <Menu className="render-scope" tip={(sequence?t('シーケンス','Sequence'):t('シーン','Scene'))+'　'+scopeName+'　'+t('出力対象を変更','Change render source')}
             icon={sequence?'sequence':'scene'} items={[
