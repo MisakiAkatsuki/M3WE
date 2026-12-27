@@ -36,7 +36,7 @@ node deploy/inventory.mjs
 
 ## 本体の自動更新を準備する
 
-本体、プラグイン、インストーラーに個人の証明書を付けません。自動更新には、インストーラーとは別の匿名の署名ファイル（`.sig`）を使います。記録するのは時刻、ファイル名、版番号です。M3WE は `https://sunrisemoon.net/program/m3we/updates/latest.json` で最新の版を確認します。自分の OS と CPU に対応するファイルを取得し、配布元の URL、ファイルの署名と版番号を検証してからインストールします。リダイレクトは許可しません。
+自動更新では、Windows と Mac の本体にそれぞれ署名ファイル（`.sig`）を付けます。OS のコード署名とは別に、ファイル名、版番号、時刻を含む署名を検証します。M3WE は [GitHub Releases の更新情報](https://github.com/MisakiAkatsuki/M3WE/releases/latest/download/latest.json)から対応する本体を選びます。転送先はこのリポジトリの版別 URL と GitHub の配布用サーバー上の同じリポジトリのファイルに限ります。
 
 配布用ビルドでは `Build-Rust.ps1` が開発環境のパスを置き換えます。パッケージに含める実行ファイル、プラグイン、インストーラーに個人フォルダーのパスや証明書が残っている場合は検査で止まります。MMD Link の補助プログラムも[専用の手順](../plugins/after-effects/mmd-link/README.md)で作成してください。
 
@@ -67,14 +67,49 @@ node deploy/release.mjs verify-stage ./updates
 
 Mac のアーカイブは、展開や実行をせずに内容、権限、版番号、アプリと拡張の識別子、SHA-256 を検査します。両方のファイルの署名と版番号が一致すると、版ごとのサブフォルダー、共通の `latest.json` と `SHA256SUMS` ができます。これらのコマンドで配信は始まりません。
 
-配信の承認後は、先に版ごとのフォルダーを配布先の `/program/m3we/updates/` に配置します。両 OS のファイルが指定の URL からリダイレクトなしで取得でき、ハッシュが一致することを確かめてから、最後に共通の `latest.json` を差し替えます。配信前に本体の動作と更新後の再起動を各 OS で確認してください。
+### GitHub Releases で公開する
 
-### GitHub で Windows 用の下書きを作る場合
+公開するたびに両 OS で同じソースをビルドし、インストーラーと本体の更新を実機で確認します。配信用の秘密鍵と After Effects SDK は手元に置きます。GitHub に渡すのは、完成したインストーラーと署名済みの更新用ファイルです。
 
-1. `windows-release` 環境のアクセス権と承認方法を確認します。配信を許可する段階で、ローカル版と同じ署名鍵を `TAURI_SIGNING_PRIVATE_KEY`、必要に応じてパスワードを `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` として保護された環境に登録します。DPAPI で保護したファイル自体は署名ツールに渡せません。
-2. main の対象コミットで **Windows checks** が成功したことを確認します。PR の実行結果は使えません。成果物が期限切れの場合は、同じコミットで再度確認が必要です。
-3. main で [Prepare signed draft](../.github/workflows/release.yml) を手動実行します。`version` には版名、`checks` には上記の実行 ID を指定します。コミットとハッシュの照合後、検証済みのファイルに署名し、未公開のリリースを作成します。
-4. インストーラー、`.exe.sig`、`latest.json`、`SHA256SUMS` と変更履歴を照合します。この下書きは Windows 用の中間成果物です。GitHub に下書きを作ってもアプリからは更新できません。両 OS の更新情報をまとめる手順を別途行ってください。
+1. [統合版と MMD Link 単体版](link-installers.md)を両 OS で作ります。空の `inputs` フォルダーに次の 8 点だけを用意します。以下は `20261227.3` の例です。
+
+| 用途 | ファイル |
+|---|---|
+| Windows の統合版と単体版 | `M3WE_20261227.3_x64-full-setup.exe`、`MMDLink_20261227.3_x64-setup.exe` |
+| Mac の統合版と単体版 | `M3WE_20261227.3_arm64.pkg`、`MMDLink_20261227.3_arm64.pkg` |
+| 更新用の本体と署名 | `updates/v20261227.3/` 内の `.exe`、`.app.tar.gz` と、それぞれの `.sig` |
+
+2. 次のコマンドで配布用 ZIP を作ります。出力先に新しいフォルダー名を指定します。各 ZIP のインストーラーと日英の README、両 OS の更新署名、版番号、変更履歴を確認します。最後に表示される `inputs-sha256: …` は、検証した 8 点の名前とハッシュをまとめた照合値です。
+
+```powershell
+$label = node deploy/release.mjs label
+py -3 deploy/publish.py prepare ./inputs ./candidate
+```
+
+3. GitHub CLI で、添付ファイルを受け渡す下書きを 1 件作ります。タグ名には `transfer-` と版名を指定し、この下書きは公開しません。既存の同名の下書きを使う場合は不足分だけを追加します。
+
+```powershell
+$repo = 'MisakiAkatsuki/M3WE'
+$files = (Get-ChildItem -LiteralPath ./inputs -File).FullName
+gh release create "transfer-$label" --repo $repo --draft --title "M3WE $label build inputs" --notes "Build inputs" @files
+```
+
+4. 公開を決めたら、検証したソースが main の先端にあることを確認します。`$digest` には手順 2 の 64 桁の値を指定します。**次のタグを push すると一般公開と自動更新の配信が始まります。**
+
+```powershell
+git fetch origin main
+git tag -a "v$label" origin/main -m "M3WE $label" -m "inputs-sha256: $digest"
+git push origin "refs/tags/v$label"
+```
+
+5. [Publish Windows and macOS](../.github/workflows/release.yml) がタグと main、下書きの 8 点と照合値を確認し、Linux で ZIP と更新情報を作ります。新しいリリースに 4 本の ZIP、更新用の本体 2 点、`latest.json` がそろい、GitHub のハッシュと一致すると公開します。タグの push で起動しなかった場合は、実行中の処理と公開用の下書きがないことを確認してから、同じタグを指定して `gh workflow run release.yml --repo $repo --ref "v$label"` を実行できます。
+6. [最新版](https://github.com/MisakiAkatsuki/M3WE/releases/latest)とサイトから各 ZIP を取得し、更新を確認します。配布物の原本を保管し、受け渡しに使った `transfer-` の下書きだけを削除します。
+
+### 旧版からの移行
+
+20261227.2 以前の本体は公式サイトの `/program/m3we/updates/latest.json` を読みます。ここには GitHub Releases に対応した 20261227.3 の情報を残し、同じ場所の `v20261227.3/` に両 OS の更新用本体を維持します。旧版は転送先を追えないため、どちらも HTTPS で直接配信します。以後の更新先は GitHub Releases です。
+
+移行用の更新情報を復元するときは、20261227.3 のソースと元の署名済みファイル 4 点を使います。`legacy/v20261227.3/` に 4 点を置き、`node deploy/release.mjs legacy ./legacy` と `node deploy/release.mjs verify-legacy ./legacy` を実行します。先に本体 2 点を配信してハッシュを確認し、最後に `latest.json` を配置します。
 
 ## 本体と After Effects 用プラグインをまとめて配布する
 
