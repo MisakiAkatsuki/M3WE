@@ -1,5 +1,27 @@
 # M3WE の変更履歴
 
+## 20261227.2
+
+### 日本語
+
+- 作品やモデルを開くと、近くの `Data` フォルダーからMMDの共通トゥーンを自動で探します。モデル固有の画像を優先します。「プレビューの画質」→「スタイルと影」で検出先を確認したり、別のフォルダーを指定したりできます。
+- 「MMD互換」の物理演算で、髪などの揺れを決める関節のばねと回転の計算を見直しました。固定済みの動きはそのまま再生できます。
+
+### English
+
+- M3WE now looks for shared MMD toon textures in nearby `Data` folders when you open a project or model. Model-specific textures take priority. You can check the detected folder or choose another under Preview quality → Style and shadows.
+- MMD-compatible physics now accounts for joint spring forces and angular velocity when simulating hair and other moving parts. Previously baked motion plays back unchanged.
+
+## 20261227.1
+
+### 日本語
+
+- 表情エディターの正面ライトを弱め、斜め上から顔を照らすようにしました。頬の陰影を残しながら、目や口の動きを確認できます。シーンの照明や通常のレンダリング結果は変わりません。
+
+### English
+
+- The front light in the expression editor is softer and angled from above, giving the cheeks more definition while keeping the eyes and mouth easy to see. Scene lighting and rendered output are unchanged.
+
 ## 20261226.4
 
 ### 日本語
