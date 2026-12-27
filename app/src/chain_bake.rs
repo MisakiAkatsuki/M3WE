@@ -285,7 +285,7 @@ mod tests {
         scene.actors.push(Actor { model:m, motion:Default::default(), accessory:vec![] });
         let renderer = Renderer::new()?;
         let kernel = Kernel::build(&renderer.device)?;
-        for (hz,modern) in [(30,false),(120,true)] {
+        for (hz,modern) in [(30,false),(60,false),(120,true)] {
             let options = physics::Options { hz, modern, direction: Vec3::new(0.,-0.8,0.6), ..Default::default() };
             let run=||GpuBaker{kernel:Some(kernel.clone()),..renderer.gpu_baker()};
             let mut gpu=run().freeze(&scene,0,18,&options,|_|true)?;
