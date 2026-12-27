@@ -1300,7 +1300,7 @@ fn preview_quality_keeps_meshes_and_matches_a_fresh_renderer() -> Result<()> {
     let models = doc.scene.actors.iter().map(|a| &a.model).collect::<Vec<_>>();
     let setup = |quality| -> Result<Renderer> {
         let mut r = Renderer::for_preview(quality)?;
-        r.shared_toon = doc.output.shared_toon.clone();
+        r.shared_toon = doc.output.toon_folder().clone();
         r.style = doc.output.style.clone();
         r.draw_order.clone_from(&doc.scene.draw_order);
         r.surfaces.clone_from(&doc.output.surfaces);
@@ -1545,7 +1545,7 @@ fn tab_preview_reuses_meshes_and_reuploads_when_budget_is_unknown() -> Result<()
     let camera = doc.projected_output(&poses, at);
     let models = doc.scene.actors.iter().map(|a| &a.model).collect::<Vec<_>>();
     let mut gpu = Renderer::for_preview(LiveQuality::default())?;
-    gpu.shared_toon = doc.output.shared_toon.clone();
+    gpu.shared_toon = doc.output.toon_folder().clone();
     gpu.style = doc.output.style.clone();
     gpu.draw_order.clone_from(&doc.scene.draw_order);
     gpu.surfaces.clone_from(&doc.output.surfaces);
@@ -1554,7 +1554,7 @@ fn tab_preview_reuses_meshes_and_reuploads_when_budget_is_unknown() -> Result<()
     let before = render(&mut gpu)?;
     let device = gpu.device.clone();
     let original = gpu.meshes[0].vertex_buffer.clone();
-    let toon = &doc.output.shared_toon;
+    let toon = doc.output.toon_folder();
     let (a, b) = ((1, 0), (2, 0));
     ensure!(gpu.tab_headroom(0), "前のタブを保持する描画メモリの余裕がありません");
     assert!(!gpu.switch_tab(Some(a), b, &None));

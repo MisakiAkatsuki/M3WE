@@ -739,7 +739,9 @@ pub(crate) fn open_pmm_with(
 ) -> Result<(Scene, crate::project::Settings)> {
     let file = crate::project::local(path, false)?.canonicalize()?;
     let bytes = read_file(&file)?;
-    decode_pmm(&file, &bytes, choices, None)
+    let (scene, mut settings) = decode_pmm(&file, &bytes, choices, None)?;
+    settings.job.resolve_toon(Some(&file), &scene.actors);
+    Ok((scene, settings))
 }
 
 // Duplicate export parses the exact bytes whose hash was verified. Do not

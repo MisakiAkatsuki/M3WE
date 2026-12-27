@@ -234,7 +234,7 @@ impl Layers {
 enum Value {
     Group(Vec<Value>),
     Playback(bool),
-    Toon(Option<PathBuf>),
+    Toon { folder: Option<PathBuf>, auto: bool },
     Composite(std::sync::Arc<crate::compositing::Stack>),
     Look(crate::render::Look),
     Dxr(crate::render::DxrStyle),
@@ -254,11 +254,18 @@ enum Value {
 }
 
 impl Value {
+    fn toon(job: &Job) -> Self {
+        Self::Toon { folder: job.toon_folder().clone(), auto: job.auto_toon() }
+    }
     fn put(&self, d: &mut Document) {
         match self {
             Self::Group(values) => {for value in values {value.put(d);}},
             Self::Playback(playback) => d.follow.playback=*playback,
-            Self::Toon(path) => d.output.shared_toon.clone_from(path),
+            Self::Toon { folder, auto } => {
+                d.output.shared_toon = if *auto { None } else { folder.clone() };
+                d.output.detected_toon = if *auto { folder.clone() } else { None };
+                d.output.disable_auto_toon = !auto && folder.is_none();
+            }
             Self::Composite(stack) => d.output.compositing = stack.clone(),
             Self::Look(look) => d.output.style.look = *look,
             Self::Dxr(style) => d.output.style.dxr = *style,
@@ -319,7 +326,7 @@ impl Original {
         diff(Value::Dxr(a.style.dxr),Value::Dxr(b.style.dxr));
         diff(Value::HighResolution(a.style.high_resolution_shadows),Value::HighResolution(b.style.high_resolution_shadows));
         diff(Value::Edges(a.style.edges),Value::Edges(b.style.edges));
-        diff(Value::Toon(a.shared_toon.clone()),Value::Toon(b.shared_toon.clone()));
+        diff(Value::toon(a),Value::toon(b));
         diff(Value::Ground(Ground::read(&a.style)),Value::Ground(Ground::read(&b.style)));
         (!from.is_empty()).then(||OutputChange {from:Value::Group(from),to:Value::Group(to)})
     }
@@ -355,8 +362,8 @@ impl Document {
             else {change.apply(self,false);}
         }
     }
-    pub(crate) fn set_shared_toon(&mut self,path:Option<PathBuf>){
-        self.change_output(Value::Toon(self.output.shared_toon.clone()),Value::Toon(path));
+    pub(crate) fn set_shared_toon(&mut self,folder:Option<PathBuf>,auto:bool){
+        self.change_output(Value::toon(&self.output), Value::Toon { folder, auto });
     }
 }
 
@@ -428,7 +435,7 @@ impl Document {
         }
         to.put(self);
         if self.output_state.original.is_some() && matches!(to,Value::WorkBackground(..)|Value::Layers(..)
-            |Value::Screen(..)|Value::Color(..)|Value::Look(..)|Value::Dxr(..)|Value::Toon(..)
+            |Value::Screen(..)|Value::Color(..)|Value::Look(..)|Value::Dxr(..)|Value::Toon{..}
             |Value::HighResolution(..)|Value::Edges(..)|Value::Ground(..)|Value::ShadowMode(..)){return;}
         self.commit_output_setting(OutputChange { from, to });
     }

@@ -1068,6 +1068,7 @@ impl Document {
             }
         };
         let actor = detach_actor(&mut self.scene, removed);
+        self.refresh_toon();
         self.follow.detach_actor(removed);
         if self.scene.actors.is_empty() {
             self.follow.edit = false;

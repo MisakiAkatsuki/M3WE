@@ -967,6 +967,11 @@ impl Document {
         true
     }
 
+    pub(crate) fn refresh_toon(&mut self) {
+        let source = self.path.as_deref().or(self.imported_project.as_deref());
+        self.output.resolve_toon(source, &self.scene.actors);
+    }
+
     pub(crate) fn append_actor(&mut self, actor: crate::motion::Actor, focus: bool, solo: bool) {
         let index = self.scene.actors.len();
         let mut change = Box::new(Addition {
@@ -976,6 +981,7 @@ impl Document {
             selection: (self.target.clone(), self.axis, self.edit_cursor()),
         });
         self.scene.actors.push(actor);
+        self.refresh_toon();
         let previous = change.selection.clone();
         if focus {
             self.leave_model_preview();
@@ -1483,6 +1489,7 @@ impl Document {
                 let fit = self.fit_work_pending;
                 if let Some(actor) = change.stored.take() {
                     self.scene.actors.push(actor);
+                    self.refresh_toon();
                 } else {
                     // Any non-undoable structural removal clears the history.
                     let last = self.scene.actors.len() - 1;

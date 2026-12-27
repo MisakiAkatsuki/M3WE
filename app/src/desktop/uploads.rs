@@ -109,7 +109,7 @@ impl Editor {
         if state.failure.is_some(){return Ok(false)}
         let Some(gpu)=self.gpu.as_mut() else{self.init_gpu()?;return Ok(false)};
         let d=&self.tabs[self.index];
-        let toon=&d.output.shared_toon;
+        let toon=d.output.toon_folder();
         if self.owner.is_some()||gpu.has_cached_tab(id){
             let outgoing=self.owner.take().map(|i|state.key(i));
             if gpu.switch_tab(outgoing,key,toon){

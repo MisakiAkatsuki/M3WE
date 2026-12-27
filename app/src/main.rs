@@ -495,6 +495,7 @@ fn cli(args: &[String]) -> Result<()> {
         merge(&mut config, overrides);
         let mut job: export::Job = serde_json::from_value(config)?;
         job.reel=settings.job.reel.clone();
+        job.detected_toon=settings.job.detected_toon.clone();
         job.omit_scene_audio=mute;
         if job.ae { job.ae_ranges = settings.work_ranges; }
         job.version = 0;
@@ -640,7 +641,7 @@ fn cli(args: &[String]) -> Result<()> {
     let mut r = render::Renderer::new()?;
     let ready = Instant::now();
     r.style = settings.job.style.clone();
-    r.shared_toon = settings.job.shared_toon.clone();
+    r.shared_toon = settings.job.toon_folder().clone();
     r.surfaces.clone_from(&settings.job.surfaces);
     r.draw_order.clone_from(&s.draw_order);
     r.upload(&s.actors.iter().map(|a| &a.model).collect::<Vec<_>>())?;

@@ -680,6 +680,7 @@ impl Pending {
             }
             _ => Document::actor_target(&d.scene, i),
         };
+        d.refresh_toon();
         d.cache = self.cache;
         d.parenting = Default::default();
         // A matching name on the new model is not consent to move keys there.

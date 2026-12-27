@@ -31,13 +31,13 @@ impl Device {
 pub(super) enum Change {
     Msaa{enable:bool}, Filter{filter:LiveFilter}, Device{device:Device},
     Color{profile:crate::render::present::DisplayColor},
-    Deform{enable:bool}, Toon, Refresh, Clear, ReloadTextures, Cap{pixels:u32},
+    Deform{enable:bool}, Toon, AutoToon, Refresh, Clear, ReloadTextures, Cap{pixels:u32},
     Springs{enable:bool}, Rays{enable:bool}, Dxr{style:crate::render::DxrStyle},
 }
 
 pub(super) enum Prepared {
     Msaa(MsaaUpdate), Levels(LiveFilter,MipmapUpdate), Springs((u64,u64)), RestoredSprings,
-    Toon(u64,Option<PathBuf>,ToonUpdate),
+    Toon(u64,Option<PathBuf>,bool,ToonUpdate),
     Textures(u64,ToonUpdate),
     Device(Device,(u64,u64),Instant,Box<Renderer>),
 }
@@ -108,8 +108,10 @@ impl Editor {
     }
     pub(super) fn quality_state(&self)->Value {
         let support=self.gpu.as_ref().and_then(|r|r.live_support());
-        let path=self.d().output.shared_toon.as_deref();
-        json!({"device":self.live.device,"profile":self.prefs.display_color,"busy":self.live.pending,"toon":path.map(|p|p.to_string_lossy()),
+        let job=&self.d().output;
+        let path=job.toon_folder().as_deref().and_then(Path::to_str)
+            .map(|name|name.strip_prefix(r"\\?\").unwrap_or(name));
+        json!({"device":self.live.device,"profile":self.prefs.display_color,"busy":self.live.pending,"autoToon":job.auto_toon(),"toon":path,
             "deform":!self.live.cpu_skin, "models":self.gpu.as_ref().map_or(0,|gpu|gpu.gpu_actors()),
             "springs":self.live.springs,"preparingSprings":self.live.preparing_springs,"springCount":self.live.spring_count,
             "gpuBake":self.live.use_springs()&&self.owner==Some(self.d().mcp_id),
@@ -170,7 +172,7 @@ impl Editor {
         let (device,cpu,springs,rays)=live;
         let device_changed=self.live.device!=device;
         let quality_changed=self.prefs.quality!=saved.quality;
-        let pipeline_changed=quality_changed||device_changed||self.gpu.as_ref().is_some_and(|g|g.shared_toon!=self.d().output.shared_toon);
+        let pipeline_changed=quality_changed||device_changed||self.gpu.as_ref().is_some_and(|g|&g.shared_toon!=self.d().output.toon_folder());
         let reset=pipeline_changed || (self.live.cpu_skin,self.live.springs,self.live.rays)!=(cpu,springs,rays);
         self.prefs.display_color=saved.display_color;
         self.prefs.preview_cap=saved.preview_cap;
@@ -200,7 +202,7 @@ impl Editor {
                 if let Some(task)=gpu.msaa_change(saved.quality.msaa){gpu.accept_msaa(task.prepare());}
                 gpu.set_live_filter(saved.quality.filter);
             }
-            if self.gpu.as_ref().is_some_and(|g|g.shared_toon!=self.d().output.shared_toon){
+            if self.gpu.as_ref().is_some_and(|g|&g.shared_toon!=self.d().output.toon_folder()){
                 self.invalidate_preview(self.d().mcp_id,false);
             }
         }
@@ -220,7 +222,7 @@ impl Editor {
             let key=self.residency.key(id);
             let quality=self.prefs.quality;
             let models=d.scene.actors.iter().map(|a|a.model.preview_copy()).collect::<Vec<_>>();
-            let dir=d.output.shared_toon.clone();
+            let dir=d.output.toon_folder().clone();
             return self.background_quality(move||{
                 let start=Instant::now();
                 let mut next=device.create(quality)?;
@@ -324,15 +326,18 @@ impl Editor {
                 let task=gpu.reload_request(&models).context(if self.prefs.english(){"Textures are still loading."}else{"テクスチャを準備中です"})?;
                 self.background_quality(move||Ok(Prepared::Textures(id,task.reload()?)))
             }
-            Change::Toon|Change::Refresh|Change::Clear=>{
+            Change::Toon|Change::AutoToon|Change::Refresh|Change::Clear=>{
+                let auto=matches!(change,Change::AutoToon)
+                    || (matches!(change,Change::Refresh) && d.output.auto_toon());
                 let path=match change{
                     Change::Toon=>{
                         let mut picker=rfd::FileDialog::new().set_parent(&self.window)
                             .set_title(if self.prefs.english(){"Folder containing toon01.bmp – toon10.bmp"}else{"toon01.bmp ～ toon10.bmp のフォルダー"});
-                        if let Some(dir)=d.output.shared_toon.as_ref(){picker=picker.set_directory(dir);}
+                        if let Some(dir)=d.output.toon_folder().as_ref(){picker=picker.set_directory(dir);}
                         let Some(dir)=picker.pick_folder() else{return Ok(())};
                         Some(dir)
                     }
+                    _ if auto=>crate::project::find_toon(d.path.as_deref().or(d.imported_project.as_deref()),&d.scene.actors),
                     Change::Refresh=>Some(d.output.shared_toon.clone().context("トゥーンのフォルダーを選択してください")?),
                     _=>None,
                 };
@@ -341,7 +346,7 @@ impl Editor {
                 self.background_quality(move||{
                     let dir=path.map(|p|crate::project::toon_dir(&p)).transpose()?;
                     let update=task.prepare(dir.clone())?;
-                    Ok(Prepared::Toon(id,dir,update))
+                    Ok(Prepared::Toon(id,dir,auto,update))
                 })
             }
         }
@@ -388,11 +393,11 @@ impl Editor {
                     (false,_)=>format!("テクスチャを {count} 枚読み込み直しました。{missing} 枚は読み込めませんでした。"),
                 });
             }
-            Prepared::Toon(tab,dir,update)=>{
+            Prepared::Toon(tab,dir,auto,update)=>{
                 ensure!(id==tab&&self.owner==Some(tab),"{unavailable}");
                 ensure!(self.gpu.as_mut().ok_or_else(renderer)?.accept_toon(update),"{unavailable}");
                 let d=self.dm();
-                d.set_shared_toon(dir);
+                d.set_shared_toon(dir,auto);
             }
             Prepared::Device(device,key,start,next)=>{
                 ensure!(self.residency.key(id)==key,"{unavailable}");
