@@ -116,8 +116,87 @@ fn bounded(v:vec3f,lo:vec3f,hi:vec3f,k:vec3f)->vec3f {
 fn shift(a:Pose,n:vec3f,t:vec3f,amount:f32,bound:f32)->Pose {
     return Pose(a.p+n*(a.mass*amount),a.mass,turn(a.q,cap(t*amount,bound)));
 }
+// As in Constraint::solve_motion, the accumulated impulse covers a whole
+// tick. The spring does not get stronger when more rows are iterated.
+fn motionImpulse(value:f32,lo:f32,hi:f32,speed:f32,spring:f32,weight:f32,previous:f32)->vec2f {
+    if weight<=0. {return vec2f(0.,previous);}
+    let recovery=.475;
+    if lo==hi {return vec2f((speed+(value-lo)*recovery)/weight,previous);}
+    var sum:f32;
+    if lo<hi && value<lo {
+        sum=min(0.,previous+(speed+(value-lo)*recovery)/weight);
+    } else if lo<hi && value>hi {
+        sum=max(0.,previous+(speed+(value-hi)*recovery)/weight);
+    } else {
+        let force=value*clamp(spring,0.,1./weight);
+        let next=value+speed-(force-previous)*weight;
+        sum=force;
+        if lo<hi && (next<lo || next>hi) {sum+=(next-clamp(next,lo,hi))/weight;}
+    }
+    return vec2f(sum-previous,sum);
+}
+fn jointMotion(index:u32,dt:f32,first:bool) {
+    let c=limits[bases.y+index];
+    if c.armB.w==0. {return;}
+    let i=c.ids.x;
+    let j=c.ids.y;
+    let a=world[i];
+    let b=world[j];
+    let ai=rig[bases.x+i].inertia.xyz;
+    let bi=rig[bases.x+j].inertia.xyz;
+    var l=Multiplier();
+    if !first {l=multipliers[bases.y+index];}
+    var va=incoming[i].v*dt;
+    var vb=incoming[j].v*dt;
+    var wa=incoming[i].w*dt;
+    var wb=incoming[j].w*dt;
+    let qa=mul(a.q,c.frameA);
+    let qb=mul(b.q,c.frameB);
+    let angles=euler(normalize(mul(inv(qb),qa)));
+    let x=rotate(qb,unit(0u));
+    let z=rotate(qa,unit(2u));
+    let y=cross(z,x);
+    var axes=mat3x3f(rotate(qa,unit(0u)),rotate(qa,unit(1u)),z);
+    if dot(y,y)>1e-8 {
+        let n=normalize(y);
+        axes=mat3x3f(cross(n,z),n,cross(x,n));
+    }
+    let dt2=dt*dt;
+    for(var k=0u;k<3u;k++) {
+        let n=axes[k];
+        let ta=angular(a,ai,n);
+        let tb=angular(b,bi,n);
+        let impulse=motionImpulse(angles[k],c.angleMin[k],c.angleMax[k],dot(wa-wb,n),
+            c.angular[k]*dt2,dot(ta+tb,n),l.angle[k]);
+        l.angle[k]=impulse.y;
+        wa-=ta*impulse.x;
+        wb+=tb*impulse.x;
+    }
+    let ra=rotate(a.q,c.armA.xyz);
+    let rb=rotate(b.q,c.armB.xyz);
+    let offset=b.p+rb-a.p-ra;
+    for(var k=0u;k<3u;k++) {
+        let n=rotate(qa,unit(k));
+        let ca=cross(ra,n);
+        let cb=cross(rb,n);
+        let ta=angular(a,ai,ca);
+        let tb=angular(b,bi,cb);
+        let speed=dot(vb-va,n)+dot(wb,cb)-dot(wa,ca);
+        let impulse=motionImpulse(dot(offset,n),c.lower[k],c.upper[k],speed,c.linear[k]*dt2,
+            a.mass+b.mass+dot(ta,ca)+dot(tb,cb),l.distance[k]);
+        l.distance[k]=impulse.y;
+        va+=n*(a.mass*impulse.x);
+        vb-=n*(b.mass*impulse.x);
+        wa+=ta*impulse.x;
+        wb-=tb*impulse.x;
+    }
+    multipliers[bases.y+index]=l;
+    if a.mass>0. {incoming[i].v=va/dt; incoming[i].w=cap(wa,.785398163397)/dt;}
+    if b.mass>0. {incoming[j].v=vb/dt; incoming[j].w=cap(wb,.785398163397)/dt;}
+}
 fn joint(index:u32,dt2:f32,first:bool) {
     let c=limits[bases.y+index];
+    if flags.y==0u && c.armB.w!=0. {return;}
     let i=c.ids.x;
     let j=c.ids.y;
     var a=world[i];
@@ -995,6 +1074,8 @@ fn solve(@builtin(local_invocation_index) id:u32,@builtin(workgroup_id) group:ve
     let dt=info.dt;
     let hz=f32(info.period*30u);
     let steps=info.counts.z;
+    let stages=info.flags.w&0xffffu;
+    let motionStages=select(0u,info.flags.w>>16u,info.flags.y==0u);
     let moving=id<n && d.position.w>0.;
     let retention=select(select(d.material.xy,d.rates.xy,info.period==1u),d.rates.zw,info.period==4u);
     let cache=history[bases.x+i];
@@ -1016,21 +1097,41 @@ fn solve(@builtin(local_invocation_index) id:u32,@builtin(workgroup_id) group:ve
             }
             s.v=(s.v+clocks[group.x].forces[step].xyz*dt)*retention.x;
             s.w*=retention.y;
-            p.p+=s.v*dt;
-            p.q=turn(p.q,s.w*dt);
+            if motionStages==0u {
+                p.p+=s.v*dt;
+                p.q=turn(p.q,s.w*dt);
+            }
         } else if id<n {
             p=mixPose(prev,keyed,1./f32(steps-step));
             s=Speed((p.p-prev.p)*hz,spin(mul(p.q,inv(prev.q)))*hz);
         }
         if id<n {world[id]=p;incoming[id]=Entry(s.v,0.,s.w,0u);}
         workgroupBarrier();
+        if motionStages>0u {
+            // The same invocation owns a joint's multiplier on every pass.
+            // Only velocities cross invocation boundaries between batches.
+            for(var iter=0u;iter<10u;iter++) {
+                for(var k=0u;k<motionStages;k++) {
+                    let span=limits[bases.y+k].ids.zw;
+                    if id<span.y {jointMotion(span.x+id,dt,iter==0u);}
+                    workgroupBarrier();
+                }
+            }
+            if moving {
+                s=Speed(incoming[id].v,incoming[id].w);
+                p.p+=s.v*dt;
+                p.q=turn(p.q,s.w*dt);
+                world[id]=p;
+            }
+            workgroupBarrier();
+        }
         var hits=Contacts();
         var projected=vec3f(0.);
         var undo=vec4f(0.,0.,0.,1.);
         let passes=select(5u,8u,info.flags.y!=0u);
         for(var iteration=0u;iteration<passes;iteration++) {
-            for(var k=0u;k<info.flags.w;k++) {
-                let stage=select(k,info.flags.w-k-1u,(iteration&1u)!=0u);
+            for(var k=0u;k<stages;k++) {
+                let stage=select(k,stages-k-1u,(iteration&1u)!=0u);
                 let span=limits[bases.y+stage].ids.zw;
                 if id<span.y {joint(span.x+id,dt*dt,iteration==0u);}
                 workgroupBarrier();

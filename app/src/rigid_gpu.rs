@@ -34,7 +34,7 @@ pub(crate) struct Rigid {
 pub(crate) struct Limit {
     ids: [u32; 4],   // pair and batch span
     arm_a: [f32; 4], // w = point joint
-    arm_b: [f32; 4],
+    arm_b: [f32; 4], // w = solve relative velocities before integration in MMD mode
     frame_a: [f32; 4],
     frame_b: [f32; 4],
     axial_a: [f32; 4],
@@ -209,7 +209,7 @@ pub(crate) fn layout(m: &Model) -> Result<Option<Layout>> {
         bins[batch].push(Limit {
             ids: [a as u32, b as u32, 0, 0],
             arm_a: c.arm_a.extend((j.kind == 2) as u32 as f32).to_array(),
-            arm_b: c.arm_b.extend(0.).to_array(),
+            arm_b: c.arm_b.extend(u8::from(c.free) as f32).to_array(),
             frame_a: c.frame_a.to_array(),
             frame_b: c.frame_b.to_array(),
             axial_a: c.axial_a.extend(0.).to_array(),
@@ -225,7 +225,11 @@ pub(crate) fn layout(m: &Model) -> Result<Option<Layout>> {
     if bins.is_empty() && m.impulses.is_empty() {
         return Ok(None);
     }
-    let batches = bins.len() as u32;
+    // The rigid clock has one u32 for both counts. Each is at most CAPACITY.
+    // The upper half skips the velocity loop on entirely bone-aligned rigs.
+    let motion = bins.iter().rposition(|bin| bin.iter().any(|c| c.arm_b[3] != 0.))
+        .map_or(0, |i| i as u32 + 1);
+    let batches = bins.len() as u32 | (motion << 16);
     let spans: Vec<_> = bins.iter().map(|b| b.len() as u32).collect();
     let mut limits: Vec<_> = bins.into_iter().flatten().collect();
     // An impulse-only model can have no joints. Bind a valid empty slot

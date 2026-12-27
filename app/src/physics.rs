@@ -394,6 +394,7 @@ impl Particle {
 #[derive(Clone, Copy, Default, Debug)]
 struct Constraint {
     index: usize,
+    free: bool,
     arm_a: V,
     arm_b: V,
     frame_a: Q,
@@ -424,8 +425,12 @@ impl Constraint {
         };
         let (arm_a, frame_a, axial_a) = attach(j.a);
         let (arm_b, frame_b, axial_b) = attach(j.b);
+        // Bone-aligned bodies keep the positional solve. Their anchors are
+        // explicitly reattached to the skeleton at the end of each frame.
+        let free = j.kind != 2 && m.bodies[j.a].mode != 2 && m.bodies[j.b].mode != 2;
         Some(Self {
             index,
+            free,
             arm_a,
             arm_b,
             frame_a,
@@ -434,6 +439,71 @@ impl Constraint {
             axial_b,
             ..Default::default()
         })
+    }
+    // For ordinary six-axis joints, solve the velocities of the two bodies
+    // before moving either pivot. Work in displacements per tick throughout.
+    fn solve_motion(&mut self, j: &JointLimit, a: &mut Particle, b: &mut Particle, dt: f32) {
+        let (ma, mb) = (a.mass(), b.mass());
+        if ma + mb == 0. {
+            return;
+        }
+        let dt2 = if j.kind == 0 { dt * dt } else { 0. };
+        let (pa, pb) = (a.state.world, b.state.world);
+        let (qa, qb) = (pa.q * self.frame_a, pb.q * self.frame_b);
+        let mut va = a.incoming * dt;
+        let mut vb = b.incoming * dt;
+        let mut wa = a.incoming_spin * dt;
+        let mut wb = b.incoming_spin * dt;
+
+        // The X and Z rotations belong to opposite joint frames. At the
+        // singularity use the parent frame instead of normalizing a zero axis.
+        let (x, y, z) = (qb.conjugate() * qa).normalize().to_euler(EulerRot::XYZ);
+        let angles = V::new(x, y, z);
+        let (first, last) = (qb * V::X, qa * V::Z);
+        let mid = last.cross(first);
+        let axes = if mid.length_squared() > 1e-8 {
+            let n = mid.normalize();
+            [n.cross(last), n, first.cross(n)]
+        } else {
+            AXES.map(|e| qa * e)
+        };
+        for (i, axis) in axes.into_iter().enumerate() {
+            let ta = a.angular(axis);
+            let tb = b.angular(axis);
+            let impulse = motion_impulse(
+                angles[i], j.angle_min[i], j.angle_max[i], (wa - wb).dot(axis),
+                j.angular_spring[i] * dt2, (ta + tb).dot(axis), &mut self.angular_lambda[i],
+            );
+            wa -= ta * impulse;
+            wb += tb * impulse;
+        }
+        let ra = pa.q * self.arm_a;
+        let rb = pb.q * self.arm_b;
+        let offset = pb.p + rb - pa.p - ra;
+        for (i, unit) in AXES.into_iter().enumerate() {
+            let n = qa * unit;
+            let ca = ra.cross(n);
+            let cb = rb.cross(n);
+            let ta = a.angular(ca);
+            let tb = b.angular(cb);
+            let speed = (vb - va).dot(n) + wb.dot(cb) - wa.dot(ca);
+            let impulse = motion_impulse(
+                offset.dot(n), j.lower[i], j.upper[i], speed, j.linear_spring[i] * dt2,
+                ma + mb + ta.dot(ca) + tb.dot(cb), &mut self.linear_lambda[i],
+            );
+            va += n * (ma * impulse);
+            vb -= n * (mb * impulse);
+            wa += ta * impulse;
+            wb -= tb * impulse;
+        }
+        if ma > 0. {
+            a.incoming = va / dt;
+            a.incoming_spin = capped(wa, std::f32::consts::FRAC_PI_4) / dt;
+        }
+        if mb > 0. {
+            b.incoming = vb / dt;
+            b.incoming_spin = capped(wb, std::f32::consts::FRAC_PI_4) / dt;
+        }
     }
     fn solve(
         &mut self,
@@ -557,6 +627,35 @@ impl Constraint {
             }
         }
     }
+}
+// A locked or overextended axis recovers part of the error each tick.
+// Inside its range a spring contributes once, regardless of iteration count.
+// Clamp its impulse to avoid reversing a stiff joint through equilibrium.
+fn motion_impulse(
+    value: f32, lo: f32, hi: f32, speed: f32, spring: f32, inv: f32, sum: &mut f32,
+) -> f32 {
+    if inv <= 0. {
+        return 0.;
+    }
+    const RECOVERY: f32 = 0.475;
+    let previous = *sum;
+    if lo == hi {
+        return (speed + (value - lo) * RECOVERY) / inv;
+    }
+    *sum = if lo < hi && value < lo {
+        (previous + (speed + (value - lo) * RECOVERY) / inv).min(0.)
+    } else if lo < hi && value > hi {
+        (previous + (speed + (value - hi) * RECOVERY) / inv).max(0.)
+    } else {
+        let force = value * spring.clamp(0., inv.recip());
+        let next = value + speed - (force - previous) * inv;
+        if lo < hi && (next < lo || next > hi) {
+            force + (next - next.clamp(lo, hi)) / inv
+        } else {
+            force
+        }
+    };
+    *sum - previous
 }
 fn residual(value: V, lo: V, hi: V, k: V) -> V {
     let mut target = value / (V::ONE + k.max(V::ZERO) / 5.);
@@ -1207,14 +1306,30 @@ impl Solver {
                 s.omega *= body.angular_decay;
                 body.incoming = s.velocity;
                 body.incoming_spin = s.omega;
-                s.world.p += s.velocity * dt;
-                s.world.q = turn(s.world.q, s.omega * dt);
             }
         }
         self.contacts.clear();
         for c in &mut self.constraints {
             c.linear_lambda = V::ZERO;
             c.angular_lambda = V::ZERO;
+        }
+        let has_motion = !o.modern && self.constraints.iter().any(|c| c.free);
+        if has_motion {
+            // Iterate in model order so motion travels from root to tip.
+            for _ in 0..10 {
+                for c in self.constraints.iter_mut().filter(|c| c.free) {
+                    let j = &m.joints[c.index];
+                    let (a, b) = pair(&mut self.particles, j.a, j.b);
+                    c.solve_motion(j, a, b, dt);
+                }
+            }
+        }
+        for body in &mut self.particles {
+            if body.mass() > 0. {
+                let p = &mut body.state.world;
+                p.p += body.incoming * dt;
+                p.q = turn(p.q, body.incoming_spin * dt);
+            }
         }
         let passes = if o.modern { 8 } else { 5 };
         for pass in 0..passes {
@@ -1223,6 +1338,9 @@ impl Solver {
             let n = self.constraints.len();
             for j in 0..n {
                 let c = &mut self.constraints[if pass % 2 == 0 { j } else { n - 1 - j }];
+                if c.free && !o.modern {
+                    continue;
+                }
                 let def = &m.joints[c.index];
                 let (a, b) = pair(&mut self.particles, def.a, def.b);
                 c.solve(def, a, b, dt * dt, o.modern);
@@ -3012,6 +3130,53 @@ mod tests {
         }
         scene.actors.push(Actor { model, motion: Motion::default(), accessory: vec![] });
         scene
+    }
+
+    fn motion_pair(limit: JointLimit) -> (Actor, [Joint; 2]) {
+        let mut actor = falling_pair().actors.remove(0);
+        let pivot = V::Y * 10.;
+        for i in 0..2 {
+            actor.model.bones[i].pos = pivot;
+            actor.model.bodies[i].position = pivot;
+            actor.model.bodies[i].mode = i as u8;
+        }
+        actor.model.joints.push(JointLimit { a: 0, b: 1, position: pivot, ..limit });
+        (actor, [Joint { p: pivot, q: Q::IDENTITY }; 2])
+    }
+
+    #[test]
+    fn mmd_joint_recovers_without_snapping_or_reversing() {
+        let (actor, rig) = motion_pair(JointLimit::default());
+        let o = Options { acceleration: 0., floor: false, hz: 60, ..Default::default() };
+        let mut solver = Solver::new(&actor, &o, &rig, 0.);
+        solver.particles[1].state.world.p.x = 0.4;
+        solver.particles[1].state.world.q = Q::from_rotation_z(-0.2);
+        for tick in 1..=4 {
+            solver.step(&actor, &rig, &o, tick, 1.);
+            let pose = solver.particles[1].state.world;
+            let remaining = 0.525f32.powi(tick as i32);
+            assert!((pose.p.x - 0.4 * remaining).abs() < 1e-5);
+            assert!((spin(pose.q).z + 0.2 * remaining).abs() < 1e-5);
+        }
+    }
+
+    #[test]
+    fn mmd_joint_applies_one_spring_per_tick_and_brakes_only_the_limited_axis() {
+        let (actor, rig) = motion_pair(JointLimit {
+            lower: V::new(1., -0.2, 1.), upper: V::new(-1., 0.2, -1.),
+            linear_spring: V::X * 36., ..Default::default()
+        });
+        for hz in [30, 60, 120] {
+            let o = Options { acceleration: 0., floor: false, hz, ..Default::default() };
+            let mut solver = Solver::new(&actor, &o, &rig, 0.);
+            solver.particles[1].state.world.p.x = 0.5;
+            solver.particles[1].state.velocity = V::new(0., 36., 3.);
+            solver.step(&actor, &rig, &o, 1, 1.);
+            let body = solver.particles[1].state;
+            assert!((body.velocity.x + 18. / hz as f32).abs() < 1e-5);
+            assert!((body.world.p.y - 10.2).abs() < 1e-5);
+            assert!((body.velocity.z - 3.).abs() < 1e-5);
+        }
     }
 
     #[test]
