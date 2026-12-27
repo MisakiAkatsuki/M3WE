@@ -106,7 +106,12 @@ pub struct Job {
     pub simulate_still: bool,
     pub use_plate: bool,
     pub style: crate::render::Style,
+    /// Only a folder explicitly chosen by the user is a saved reference.
     pub shared_toon: Option<PathBuf>,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub disable_auto_toon: bool,
+    #[serde(skip)]
+    pub(crate) detected_toon: Option<PathBuf>,
     pub plate: Option<PathBuf>,
     pub plate_visible: bool,
     pub still_plate: Option<PlateLayer>,
@@ -157,6 +162,8 @@ impl Default for Job {
             use_plate: false,
             style: Default::default(),
             shared_toon: None,
+            disable_auto_toon: false,
+            detected_toon: None,
             plate: None,
             plate_visible: true,
             still_plate: None,
@@ -505,7 +512,7 @@ impl Surface {
         renderer.capture_aspect = Some(width as f32 / height as f32);
         renderer.surfaces.clone_from(&job.surfaces);
         renderer.draw_order.clone_from(&s.draw_order);
-        renderer.shared_toon = job.shared_toon.clone();
+        renderer.shared_toon = job.toon_folder().clone();
         renderer.style.mipmaps = job.mipmaps;
         renderer.style.transparent = assembly.is_some() || job.use_plate || job.transparent && job.format.alpha();
         renderer.upload(&s.actors.iter().map(|a| &a.model).collect::<Vec<_>>())?;

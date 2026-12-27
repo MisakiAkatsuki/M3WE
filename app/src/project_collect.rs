@@ -204,6 +204,9 @@ impl Files {
             self.media.insert(path.clone(), dest.clone());
             *path = root.join(dest);
         }
+        // A portable copy must bring the resolved textures along even when
+        // the source only relied on the adjacent MMD installation.
+        job.shared_toon = job.toon_folder().clone();
         if let Some(dir) = &mut job.shared_toon {
             if !self.toons.contains_key(dir) {
                 let dest = Path::new("Textures").join(format!("Toon{:03}", self.toons.len()+1));
@@ -321,6 +324,72 @@ mod tests {
         d.output.shared_toon=Some(dir.to_owned());
         d.output_state.work_background.layer=Some(crate::export::PlateLayer{path:dir.join("trace.mov"),..Default::default()});
         Ok(d)
+    }
+
+    #[test]
+    fn shared_toon_discovery_respects_model_slots_and_explicit_choices() -> Result<()> {
+        let root = Temp::create()?;
+        let mut d = example(&root.0.join("UserFile/Model/Character"), false, 1)?;
+        d.output.shared_toon = None;
+        let data = root.0.join("Data");
+        fs::create_dir(&data)?;
+        let ramp = image::RgbImage::new(2, 32);
+        ramp.save(data.join("toon10.bmp"))?;
+        fs::write(data.join("toon01.bmp"), b"invalid")?;
+        for m in &mut d.scene.actors[0].model.materials { m.shared_toon = 0; }
+        d.refresh_toon();
+        assert!(d.output.toon_folder().is_none());
+        ramp.save(data.join("toon01.bmp"))?;
+        d.refresh_toon();
+        assert_eq!(d.output.toon_folder().as_ref(), Some(&data));
+        let stored: crate::export::Job = serde_json::from_value(serde_json::to_value(&d.output)?)?;
+        assert!(stored.auto_toon() && stored.toon_folder().is_none());
+
+        let local = root.0.join("Scene/Data");
+        fs::create_dir_all(&local)?;
+        ramp.save(local.join("toon01.bmp"))?;
+        d.imported_project = Some(root.0.join("Scene/scene.pmm"));
+        d.refresh_toon();
+        assert_eq!(d.output.toon_folder().as_ref(), Some(&local));
+        d.begin_settings();
+        d.set_shared_toon(None, false);
+        assert!(d.output.toon_folder().is_none());
+        d.finish_settings(false);
+        assert_eq!(d.output.toon_folder().as_ref(), Some(&local));
+        d.set_shared_toon(Some(data.clone()), false);
+        d.refresh_toon();
+        assert_eq!(d.output.toon_folder().as_ref(), Some(&data));
+        d.set_shared_toon(None, false);
+        let mut off: crate::export::Job = serde_json::from_value(serde_json::to_value(&d.output)?)?;
+        off.resolve_toon(None, &d.scene.actors);
+        assert!(!off.auto_toon() && off.toon_folder().is_none());
+        d.history(false);
+        assert_eq!(d.output.toon_folder().as_ref(), Some(&data));
+        d.history(false);
+        assert!(d.output.auto_toon());
+        assert_eq!(d.output.toon_folder().as_ref(), Some(&local));
+        Ok(())
+    }
+
+    #[test]
+    fn collected_auto_toon_is_portable_without_pinning_the_source() -> Result<()> {
+        let tmp = Temp::create()?;
+        let mut d = example(&tmp.0.join("MMD/UserFile/Model"), false, 5)?;
+        d.output.shared_toon = None;
+        d.scene.actors[0].model.materials[0].shared_toon = 1;
+        let data = tmp.0.join("MMD/Data");
+        fs::create_dir(&data)?;
+        image::RgbImage::new(2, 32).save(data.join("toon02.bmp"))?;
+        let original = fs::read(data.join("toon02.bmp"))?;
+        d.refresh_toon();
+        let (file, _) = Collection::capture(&d, false)?.write(&tmp.0, "Copy", false, |_,_|true)?;
+        fs::rename(tmp.0.join("MMD"), tmp.0.join("Removed"))?;
+        let (_, settings) = open(&file)?;
+        let copied = settings.job.shared_toon.unwrap();
+        assert!(copied.starts_with(file.parent().unwrap()));
+        assert_eq!(fs::read(copied.join("toon02.bmp"))?, original);
+        assert!(d.output.auto_toon() && d.output.shared_toon.is_none());
+        Ok(())
     }
 
     #[test]

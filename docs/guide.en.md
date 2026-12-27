@@ -343,6 +343,10 @@ If M3WE can’t find assets when it opens a project, choose the common parent fo
 
 Save the original image in your image editor. In M3WE, choose **Scene → Reload all textures**. If any image fails to load, M3WE keeps the previous textures. Check the file locations and formats before trying again.
 
+**If shadows look different in MMD**, check **Preview quality → Style and shadows → Shared toon textures**. M3WE looks for the numbered textures (`toon01.bmp` through `toon10.bmp`) in a `Data` folder beside the project or model, or next to MMD’s `UserFile` folder. The model’s own textures take priority.
+
+Select **Folder…** to use a different location, **Off** to disable shared textures, or **Auto-detect** to resume searching each time you open the project. Collect the project and its assets to take the same textures to another computer.
+
 ## Updates and frequently asked questions
 
 ### How do I check for a new version?

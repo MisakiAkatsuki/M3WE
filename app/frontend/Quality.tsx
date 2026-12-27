@@ -27,7 +27,7 @@ export const displayColors={srgb:'sRGB',displayP3:'Display P3',rec709:'Rec.709'}
 export type QualityState={
   profile:keyof typeof displayColors,
   dxrAvailable:boolean,dxr:Dxr,
-  device:Api,busy:boolean,toon:string|null,
+  device:Api,busy:boolean,toon:string|null,autoToon:boolean,
   deform:boolean,models:number,accelerated:number,
   memoryCap:number|null,
   support:{msaa:boolean,aniso:boolean,active:{msaa:boolean,filter:Filter}}|null
@@ -140,12 +140,19 @@ export function Quality({s,page}:{s:Workspace,page:QualityPage}){
           </div>}
         </section>
         <section>
-          <b className="section-title">{t('作品の共通トゥーン','Project toon textures')}</b>
-          <div title={q.toon??''} className="text">{q.toon??t('フォルダー未指定','No folder selected')}</div>
+          <div className="strip">
+            <b className="section-title">{t('共通トゥーン','Shared toon textures')}</b>
+            <span className="spring"/>
+            <span>{q.autoToon?t('自動検出','Automatic'):q.toon?t('手動指定','Manual'):t('オフ','Off')}</span>
+          </div>
+          <div title={q.toon??''} className="text">{q.toon??(q.autoToon?t('共通トゥーンは未検出です','No shared toon textures found'):t('モデル固有の設定のみ','Model textures only'))}</div>
           <div className="strip">
             <Btn icon="open" disabled={lock} tip={t('toon01.bmp などのあるフォルダーを選択','Locate a folder containing toon01.bmp and related files')} onClick={()=>update('toon')}>{t('フォルダー…','Folder…')}</Btn>
-            <Btn tip={t('共通トゥーンを読み直す','Reload toon textures')} disabled={lock||!q.toon} onClick={()=>update('refresh')}>{t('再読込','Reload')}</Btn>
-            <Btn tip={t('共通トゥーンの指定を解除','Clear toon folder')} disabled={lock||!q.toon} onClick={()=>update('clear')}>{t('解除','Clear')}</Btn>
+            {q.autoToon
+              ?<Btn tip={t('作品とモデルの場所から Data を探し直す','Search again near the project and models')} disabled={lock} onClick={()=>update('refresh')}>{t('再検出','Rescan')}</Btn>
+              :<Btn tip={t('作品とモデルの場所から Data を探す','Find Data near the project and models')} disabled={lock} onClick={()=>update('autoToon')}>{t('自動検出','Auto-detect')}</Btn>}
+            {!q.autoToon&&q.toon&&<Btn tip={t('指定したフォルダーから読み直す','Reload the selected folder')} disabled={lock} onClick={()=>update('refresh')}>{t('再読込','Reload')}</Btn>}
+            <Btn tip={t('共通トゥーンを使わない','Turn off shared toon textures')} disabled={lock||(!q.autoToon&&!q.toon)} onClick={()=>update('clear')}>{t('オフ','Off')}</Btn>
           </div>
         </section>
       </>}

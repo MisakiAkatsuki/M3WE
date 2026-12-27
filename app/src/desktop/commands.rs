@@ -744,9 +744,9 @@ impl Editor{
                 let redo=matches!(action,Redo);
                 self.composite.draft=None;
                 let count=self.d().scene.actors.len();
-                let toon=self.d().output.shared_toon.clone();
+                let toon=self.d().output.toon_folder().clone();
                 if !self.dm().step_pending_pose(redo){self.dm().history(redo);}
-                if self.d().scene.actors.len()!=count||self.d().output.shared_toon!=toon{self.invalidate_preview(self.d().mcp_id,false);}
+                if self.d().scene.actors.len()!=count||self.d().output.toon_folder()!=&toon{self.invalidate_preview(self.d().mcp_id,false);}
                 self.refresh_audio();
             }
             Camera{output}=>{

@@ -151,7 +151,7 @@ fn pictures(d: &Document, slots: [usize; 5], dir: &Path, log: &mut File) -> Resu
     let model = &actor.model;
     let mut renderer = Renderer::new()?;
     renderer.style = d.output.style.clone();
-    renderer.shared_toon = d.output.shared_toon.clone();
+    renderer.shared_toon = d.output.toon_folder().clone();
     renderer.upload(&[model])?;
     let mut images = Vec::<image::RgbaImage>::new();
     let mut results = vec![];

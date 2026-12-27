@@ -48,7 +48,8 @@ fn render(doc:&mut Document,stop:&AtomicBool)->Result<(String,String)> {
         target:camera.target, rotation:camera.rotation, distance:camera.distance, fov:camera.fov,
         perspective:true, curves:[crate::scene::LINE;6], ..Default::default()
     });
-    let job=crate::export::Job {width:960,height:540,transparent:true,..Default::default()};
+    let mut job=crate::export::Job {width:960,height:540,transparent:true,..Default::default()};
+    job.resolve_toon(None,&doc.scene.actors);
     let frame=crate::export::preview_layer(&doc.scene,&job,&mut doc.cache,0,None,None,None,
         |_|!stop.load(Ordering::Relaxed))?;
     Ok((output::image_url(&frame.pixels,960,false)?,output::image_url(&frame.pixels,128,false)?))

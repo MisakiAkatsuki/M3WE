@@ -343,6 +343,58 @@ pub fn toon_dir(path: &Path) -> Result<PathBuf> {
     dir.context("toon01.bmp ～ toon10.bmp のあるフォルダーを指定してください")
 }
 
+// Limit discovery to the open scene and its resolved models. In particular,
+// never follow the original PMM path kept for a future round trip.
+pub(crate) fn find_toon(source: Option<&Path>, actors: &[Actor]) -> Option<PathBuf> {
+    let mut seen = HashSet::new();
+    let mut slots = [false; 10];
+    let models: Vec<_> = actors.iter().filter_map(|a| {
+        let mut uses_common = false;
+        for m in &a.model.materials {
+            if let Some(slot) = slots.get_mut(m.shared_toon as usize) {
+                *slot = true;
+                uses_common = true;
+            }
+        }
+        uses_common.then_some(a.model.path.as_path())
+    }).collect();
+    if models.is_empty() { return None; }
+    for path in source.into_iter().chain(models) {
+        let Some(parent) = path.parent().filter(|p| p.is_absolute()) else { continue };
+        let mmd = parent.ancestors().find(|p| {
+            p.file_name().is_some_and(|name| name.eq_ignore_ascii_case("UserFile"))
+        }).and_then(Path::parent);
+        for base in std::iter::once(parent).chain(mmd) {
+            if base.parent().is_none() || !seen.insert(base) { continue; }
+            let dir = base.join("Data");
+            if let Ok(dir) = toon_dir(&dir)
+                && slots.iter().enumerate().any(|(i, used)| {
+                    let file = dir.join(format!("toon{:02}.bmp", i + 1));
+                    *used && image::image_dimensions(file)
+                        .is_ok_and(|(w, h)| (1..=8192).contains(&w) && (1..=8192).contains(&h))
+                })
+            {
+                return Some(dir);
+            }
+        }
+    }
+    None
+}
+
+impl crate::export::Job {
+    pub(crate) fn auto_toon(&self) -> bool {
+        self.shared_toon.is_none() && !self.disable_auto_toon
+    }
+
+    pub(crate) fn toon_folder(&self) -> &Option<PathBuf> {
+        if self.auto_toon() { &self.detected_toon } else { &self.shared_toon }
+    }
+
+    pub(crate) fn resolve_toon(&mut self, source: Option<&Path>, actors: &[Actor]) {
+        self.detected_toon = if self.auto_toon() { find_toon(source, actors) } else { None };
+    }
+}
+
 fn media_input(p: &Path) -> Result<()> {
     ensure!(
         p.is_absolute(),
@@ -770,6 +822,7 @@ fn load_scene(path:&Path,choices:&crate::relink::Choices,mut doc:Document,base:u
     crate::clips::validate(&scene, &doc.settings.clips)?;
     crate::lip::refresh_layers(&mut scene, &doc.settings.lyrics);
     crate::clips::layers::refresh(&mut scene, &doc.settings.clips);
+    doc.settings.job.resolve_toon(Some(path), &scene.actors);
     Ok((scene, doc.settings))
 }
 
@@ -792,7 +845,11 @@ pub fn open(path: &Path) -> Result<(Scene, Settings)> {
         }
         _ => bail!("M3WE プロジェクト（.m3we）、PMM、PMD、PMX、X、VAC のいずれかを選択してください"),
     }
-    .map(|s| (s, Settings::default()))
+    .map(|s| {
+        let mut settings = Settings::default();
+        settings.job.resolve_toon(Some(&path), &s.actors);
+        (s, settings)
+    })
 }
 
 // A file that appeared during a new save must not become an overwrite.
