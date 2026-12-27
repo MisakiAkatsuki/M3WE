@@ -567,6 +567,14 @@ struct MapVertex {
     }
     return MapVertex(clip,v.position,v.normal,v.uv,opacity,min(kind,7u),select(slot,slot>>1u,kind==7u));
 }
+@vertex fn map_interior(v:Vertex, @builtin(instance_index) id:u32)->MapVertex{
+    // The stencil already tests the expanded ink. Sample the actual wall,
+    // without displacing its position or filling across a lip morph.
+    let clip=camera.world_to_clip*vec4f(v.position,1.);
+    let covered=v.edge_scale>0. && v.mouth_detail<=0.;
+    let opacity=select(0.,v.opacity*material.edge_color.a,covered);
+    return MapVertex(clip,v.position,-v.normal,v.uv,opacity,id>>24u,id&0xffffffu);
+}
 @fragment fn map_fragment(v: MapVertex)->@location(0) vec4f{
     let texel=read_texel(v.uv);
     var alpha=saturate(texel.a*material.diffuse.a*v.opacity);

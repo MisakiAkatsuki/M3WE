@@ -4,19 +4,87 @@ use super::*;
 
 const FORMAT: gpu::TextureFormat = gpu::TextureFormat::Rgba32Float;
 pub(super) const ACTOR_IDS: u32 = 6;
+
+#[test]
+#[ignore = "requires a GPU adapter"]
+fn surface_maps_follow_visible_cuff_interiors() -> Result<()> {
+    // A single-sided sheet viewed from the back, with another actor behind it.
+    let mut scene = crate::test_scene::scene();
+    scene.actors.push(scene.actors[0].clone());
+    let sheet = &mut scene.actors[0].model;
+    sheet.indices.reverse();
+    for v in &mut sheet.vertices {
+        v.normal = Vec3::Z;
+    }
+    for mat in &mut sheet.materials {
+        mat.double_sided = false;
+    }
+    let mut poses = crate::scene::pose(&scene, 0.);
+    for p in &mut poses[1].positions {
+        p.z += 5.;
+    }
+    let mut r = Renderer::new()?;
+    r.upload(&[&scene.actors[0].model, &scene.actors[1].model])?;
+    let camera = Camera { target: Vec3::Y * 7., distance: -20., ..Default::default() };
+    let pixel = 64 * 128 + 68;
+    let sample = |r: &mut Renderer| -> Result<_> {
+        let image = r.draw(&poses, &camera, 128, 128)?;
+        let id = r.surface_map(&poses, 128, 128, 1)?[pixel];
+        let depth = r.surface_map(&poses, 128, 128, 0)?[pixel][3];
+        Ok((image[pixel * 4], id[0], depth))
+    };
+    r.style.edges = false;
+    let background @ (lit, actor, z) = sample(&mut r)?;
+    assert!(lit > 0);
+    assert_eq!(actor, 2.);
+    assert!((z - 25.).abs() < 0.001);
+    r.style.edges = true;
+    let (ink, actor, z) = sample(&mut r)?;
+    assert!(ink < lit);
+    assert_eq!(actor, 1.);
+    assert!((z - 20.).abs() < 0.001);
+    assert!((r.surface_map(&poses, 128, 128, 4)?[pixel][2] + 1.).abs() < 0.001);
+    r.surfaces.push((0, SurfaceOptions { edges: false, ..Default::default() }));
+    assert_eq!(sample(&mut r)?, background);
+
+    // A global line override must not turn a one-sided detail into an
+    // occluder. Some models layer these details over the skin and eyes.
+    for mat in &mut scene.actors[0].model.materials {
+        mat.edge = false;
+    }
+    r.upload(&[&scene.actors[0].model, &scene.actors[1].model])?;
+    r.surfaces[0].1 = SurfaceOptions { all_edges: true, ..Default::default() };
+    let (_, actor, z) = sample(&mut r)?;
+    assert_eq!((actor, z), (background.1, background.2));
+    Ok(())
+}
+
 pub(super) struct Pipelines {
     faces: [gpu::RenderPipeline; 2],
-    outline: Option<[gpu::RenderPipeline; 2]>,
+    rear: gpu::RenderPipeline,
+    extra: gpu::RenderPipeline,
 }
+#[derive(Clone, Copy, PartialEq)]
+enum Layer { Body, Ink, Coverage, Interior }
 pub(super) fn pipelines(src: &PipelineSource, format: gpu::TextureFormat, samples: u32) -> Pipelines {
     let d = &src.device;
-    let pipeline = |cull_mode, bias, ink: bool| {
+    let pipeline = |cull_mode, bias, layer| {
+        let interior = layer == Layer::Interior;
+        let coverage = layer == Layer::Coverage;
+        let mut stencil = gpu::StencilState::default();
+        if coverage {
+            stencil.write_mask = 1;
+            stencil.back.pass_op = gpu::StencilOperation::Replace;
+        } else if interior {
+            stencil.read_mask = 1;
+            stencil.back.compare = gpu::CompareFunction::Equal;
+        }
         d.create_render_pipeline(&gpu::RenderPipelineDescriptor {
             label: Some("Surface data"),
             layout: Some(&src.cast_layout),
             vertex: gpu::VertexState {
                 module: &src.shader,
-                entry_point: Some("map_vertex"),
+                entry_point: Some(if interior { "map_interior" } else { "map_vertex" }),
                 buffers: &Vertex::LAYOUT,
                 compilation_options: Default::default(),
             },
@@ -27,11 +95,11 @@ pub(super) fn pipelines(src: &PipelineSource, format: gpu::TextureFormat, sample
                     format,
                     // Keep discrete actor IDs intact and accumulate only the
                     // fractional foreground coverage of antialiased contours.
-                    blend: ink.then_some(gpu::BlendState {
+                    blend: (layer == Layer::Ink).then_some(gpu::BlendState {
                         color: gpu::BlendComponent::REPLACE,
                         alpha: gpu::BlendComponent::OVER,
                     }),
-                    write_mask: gpu::ColorWrites::ALL,
+                    write_mask: if coverage { gpu::ColorWrites::empty() } else { gpu::ColorWrites::ALL },
                 })],
                 compilation_options: Default::default(),
             }),
@@ -41,10 +109,11 @@ pub(super) fn pipelines(src: &PipelineSource, format: gpu::TextureFormat, sample
                 ..Default::default()
             },
             depth_stencil: Some(gpu::DepthStencilState {
-                format: if samples > 1 { DEPTH } else { gpu::TextureFormat::Depth32Float },
-                depth_write_enabled: true,
-                depth_compare: gpu::CompareFunction::LessEqual,
-                stencil: Default::default(),
+                format: if samples > 1 || format == FORMAT { DEPTH } else { gpu::TextureFormat::Depth32Float },
+                depth_write_enabled: !coverage,
+                // A coplanar back face must not replace the visible front.
+                depth_compare: if interior { gpu::CompareFunction::Less } else { gpu::CompareFunction::LessEqual },
+                stencil,
                 bias,
             }),
             multisample: gpu::MultisampleState { count: samples, ..Default::default() },
@@ -52,15 +121,15 @@ pub(super) fn pipelines(src: &PipelineSource, format: gpu::TextureFormat, sample
             cache: None,
         })
     };
-    let standard = |face| pipeline(face, gpu::DepthBiasState::default(), false);
+    let standard = |face| pipeline(face, gpu::DepthBiasState::default(), Layer::Body);
     let (one, two) = rayon::join(|| standard(Some(gpu::Face::Back)), || standard(None));
-    Pipelines {
-        faces: [one, two],
-        outline: (format != FORMAT).then(|| [
-            pipeline(Some(gpu::Face::Front), gpu::DepthBiasState::default(), true),
-            pipeline(Some(gpu::Face::Back), CONTOUR_BIAS, true),
-        ]),
-    }
+    let back = |layer| pipeline(Some(gpu::Face::Front), gpu::DepthBiasState::default(), layer);
+    let (rear, extra) = if format == FORMAT {
+        (back(Layer::Coverage), back(Layer::Interior))
+    } else {
+        (back(Layer::Ink), pipeline(Some(gpu::Face::Back), CONTOUR_BIAS, Layer::Ink))
+    };
+    Pipelines { faces: [one, two], rear, extra }
 }
 pub(super) struct Pass {
     extent: gpu::Extent3d,
@@ -105,7 +174,7 @@ impl Pass {
         };
         let color = texture(FORMAT, gpu::TextureUsages::COPY_SRC | gpu::TextureUsages::TEXTURE_BINDING);
         let view = color.create_view(&Default::default());
-        let depth = texture(gpu::TextureFormat::Depth32Float, gpu::TextureUsages::empty())
+        let depth = texture(DEPTH, gpu::TextureUsages::empty())
             .create_view(&Default::default());
         let pipelines = pipelines(src, FORMAT, 1);
         Ok(Self {
@@ -149,7 +218,10 @@ impl Renderer {
                         // The composite reads this same depth surface, directly on the GPU.
                         store: if kind==ACTOR_IDS {gpu::StoreOp::Store} else {gpu::StoreOp::Discard},
                     }),
-                    stencil_ops: None,
+                    stencil_ops: (kind != ACTOR_IDS).then_some(gpu::Operations {
+                        load: gpu::LoadOp::Clear(0),
+                        store: gpu::StoreOp::Discard,
+                    }),
                 }),
                 timestamp_writes: None,
                 occlusion_query_set: None,
@@ -170,10 +242,17 @@ impl Renderer {
             ensure!(next <= 0x1000000, "マテリアルIDの数が上限を超えています");
             // Draw the bodies first, just as in the beauty pass. A thin
             // contour can cross another part or a different foreground model.
-            for outlines in [false, true] {
-                if outlines && (kind != ACTOR_IDS || !self.style.edges) {
-                    break;
-                }
+            let layers: &[Layer] = if !self.style.edges {
+                &[Layer::Body]
+            } else if kind == ACTOR_IDS {
+                &[Layer::Body, Layer::Ink]
+            } else {
+                // Intersect visible ink with the original geometry. An expanded
+                // stroke alone has no surface data, and a hidden fold has no ink.
+                pass.set_stencil_reference(1);
+                &[Layer::Body, Layer::Coverage, Layer::Interior]
+            };
+            for &layer in layers {
                 for &i in &self.draw_indices {
                     let mesh = &self.meshes[i];
                     // Additive light volumes do not occlude the stage in the beauty
@@ -187,7 +266,12 @@ impl Renderer {
                         if part.active[0][3] <= 0. {
                             continue;
                         }
-                        if outlines && (part.active[3][2] == 0. || part.active[7][3] <= 0.) {
+                        if layer != Layer::Body && (part.active[3][2] == 0. || part.active[7][3] <= 0.) {
+                            continue;
+                        }
+                        // Forcing lines must not fill model-authored one-sided details
+                        // such as skin and eye overlays.
+                        if matches!(layer, Layer::Coverage | Layer::Interior) && (!part.edge || part.double_sided) {
                             continue;
                         }
                         let slot = if kind == ACTOR_IDS {
@@ -207,19 +291,22 @@ impl Renderer {
                             _ => &part.material,
                         };
                         pass.set_bind_group(1, group, &[]);
-                        if !outlines {
+                        if layer == Layer::Body {
                             pass.set_pipeline(&pipelines.faces[part.double_sided as usize]);
                             pass.draw_indexed(part.indices.clone(), 0, id..id + 1);
-                        } else if let Some([ink, contour]) = &pipelines.outline {
+                        } else if layer == Layer::Interior {
+                            pass.set_pipeline(&pipelines.extra);
+                            pass.draw_indexed(part.indices.clone(), 0, id..id + 1);
+                        } else {
                             // Actor IDs fit in 16 bits. Reserve the low bit for
                             // the rear fill. The shader culls it at full width.
-                            let edge = (7 << 24) | (slot << 1);
+                            let edge = (7 << 24) | (if layer == Layer::Ink { slot << 1 } else { 0 });
                             let count = part.rear_instances(poses[i].opacity, f32::INFINITY);
-                            pass.set_pipeline(ink);
+                            pass.set_pipeline(&pipelines.rear);
                             pass.draw_indexed(part.indices.clone(), 0, edge..edge + count);
-                            if part.needs_contour() && poses[i].opacity >= 0.999 {
+                            if layer == Layer::Ink && part.needs_contour() && poses[i].opacity >= 0.999 {
                                 let fill = (8 << 24) | slot;
-                                pass.set_pipeline(contour);
+                                pass.set_pipeline(&pipelines.extra);
                                 pass.draw_indexed(part.indices.clone(), 0, fill..fill + 1);
                             }
                         }
