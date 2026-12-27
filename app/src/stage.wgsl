@@ -639,7 +639,8 @@ struct FarShadow {
 struct OutlineVertex { clip:vec4f, coverage:f32 };
 fn outline_vertex(v:Vertex,layer:u32)->OutlineVertex {
     let contour=layer==2u;
-    let edge_scale=select(v.edge_scale,1.,material.flags.z>0.5 && v.edge_scale<=0.);
+    let added_contour=contour && material.flags.z<0.;
+    let edge_scale=select(v.edge_scale,1.,material.flags.z!=0. && v.edge_scale<=0.);
     let center=camera.world_to_clip*vec4f(v.position,1.);
     if edge_scale<=0. || center.w<=0. { return OutlineVertex(center,0.); }
     let normal=camera.world_to_clip*vec4f(v.normal,0.);
@@ -652,11 +653,12 @@ fn outline_vertex(v:Vertex,layer:u32)->OutlineVertex {
     let style=camera.shadow_params.z;
     let style_scale=select(1.,select(0.77,0.42,style>1.5),style>0.5);
     let fixed_width=material.accessory.z<0.;
-    let model_width=0.026*style_scale*material.accessory.z*min(edge_scale,100.);
+    let base_width=0.026;
+    let model_width=base_width*style_scale*material.accessory.z*min(edge_scale,100.);
     // The two sides of a closed mouth can be closer than a pixel. Preserve
     // the authored extrusion on lip morphs so the inner wall cannot poke
     // through the painted line when the camera pulls back.
-    if !fixed_width && contour && v.mouth_detail<=0. {
+    if !fixed_width && contour && !added_contour && v.mouth_detail<=0. {
         return OutlineVertex(center,0.);
     }
     if !fixed_width && layer==0u && v.mouth_detail>0. {
@@ -692,6 +694,16 @@ fn outline_vertex(v:Vertex,layer:u32)->OutlineVertex {
         coverage*=room;
     }
     let forward=cross(camera.right.xyz,camera.up.xyz);
+    let dz=camera.world_to_clip*vec4f(forward,0.);
+    if added_contour {
+        // Only add a silhouette to an unlined, one-sided sheet. Extruding
+        // front-facing vertices would draw seams inside a layered face.
+        var view=forward;
+        if abs(dz.w)>0.5 { view=normalize(v.position-camera.eye.xyz); }
+        let silhouette=1.-smoothstep(0.35,0.60,abs(dot(v.normal,view)));
+        width*=silhouette;
+        coverage*=silhouette;
+    }
     var clip=center;
     var setback=0.55;
     if fixed_width || contour {
@@ -705,6 +717,13 @@ fn outline_vertex(v:Vertex,layer:u32)->OutlineVertex {
         // with a larger setback fills only the gap between the projected
         // silhouette and the next surface (e.g. a chin over the neck).
         setback=0.65+width*select(1.1,2.85,contour);
+        if added_contour {
+            // Keep a model-space gap behind the painted surface. Fading
+            // the line or zooming in on a fixed-width outline must not
+            // pull it through overlapping pieces of the same face.
+            let pen=-material.flags.z*base_width*output_per_world;
+            setback=max(setback,4.*max(pen,extent));
+        }
     } else {
         clip+=normal*(width/output_per_world);
         // Smooth normals at a tight crease can point into the camera and
@@ -713,7 +732,6 @@ fn outline_vertex(v:Vertex,layer:u32)->OutlineVertex {
     }
     // Convert locally to clip depth, including orthographic views. A
     // constant depth bias can bury the entire line at a distance.
-    let dz=camera.world_to_clip*vec4f(forward,0.);
     let slope=abs(dz.z-dz.w*(center.z/center.w));
     let guard=select(2.e-7,5.e-6,v.mouth_detail>0.);
     clip.z+=max(guard*center.w,slope*(setback/output_per_world));

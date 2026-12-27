@@ -54,8 +54,31 @@ fn surface_maps_follow_visible_cuff_interiors() -> Result<()> {
     }
     r.upload(&[&scene.actors[0].model, &scene.actors[1].model])?;
     r.surfaces[0].1 = SurfaceOptions { all_edges: true, ..Default::default() };
-    let (_, actor, z) = sample(&mut r)?;
-    assert_eq!((actor, z), (background.1, background.2));
+    assert_eq!(sample(&mut r)?, background);
+
+    // The override still outlines a visible, front-facing surface.
+    let front = &mut scene.actors[1].model;
+    for mat in &mut front.materials {
+        mat.double_sided = false;
+        mat.edge = false;
+    }
+    poses[0].opacity = 0.;
+    let front_pose = &mut poses[1];
+    for (p, n) in front_pose.positions.iter().zip(&mut front_pose.normals) {
+        *n = Vec3::new(p.x.signum(), 0., -0.25).normalize();
+    }
+    r.upload(&[&scene.actors[0].model, &scene.actors[1].model])?;
+    r.surfaces.clear();
+    let plain = r.draw(&poses, &camera, 128, 128)?;
+    for fixed_width in [false, true] {
+        r.surfaces = vec![(1, SurfaceOptions {
+            all_edges: true, fixed_width, width: 20., width_px: 4., ..Default::default()
+        })];
+        let lined = r.draw(&poses, &camera, 128, 128)?;
+        assert_eq!(lined[pixel * 4], plain[pixel * 4]);
+        assert!(lined.chunks_exact(4).zip(plain.chunks_exact(4))
+            .any(|(a,b)| a[0] < b[0] || a[3] > b[3]));
+    }
     Ok(())
 }
 
@@ -302,9 +325,11 @@ impl Renderer {
                             // the rear fill. The shader culls it at full width.
                             let edge = (7 << 24) | (if layer == Layer::Ink { slot << 1 } else { 0 });
                             let count = part.rear_instances(poses[i].opacity, f32::INFINITY);
-                            pass.set_pipeline(&pipelines.rear);
-                            pass.draw_indexed(part.indices.clone(), 0, edge..edge + count);
-                            if layer == Layer::Ink && part.needs_contour() && poses[i].opacity >= 0.999 {
+                            if count > 0 {
+                                pass.set_pipeline(&pipelines.rear);
+                                pass.draw_indexed(part.indices.clone(), 0, edge..edge + count);
+                            }
+                            if layer == Layer::Ink && part.needs_contour(poses[i].opacity) {
                                 let fill = (8 << 24) | slot;
                                 pass.set_pipeline(&pipelines.extra);
                                 pass.draw_indexed(part.indices.clone(), 0, fill..fill + 1);

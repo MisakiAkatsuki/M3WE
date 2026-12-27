@@ -430,7 +430,8 @@ impl SurfaceOptions {
         (0.0..=100.0).contains(&self.width) && (0.0..=32.0).contains(&self.width_px)
             && self.line_color.is_none_or(|rgb| rgb <= 0xffffff)
     }
-    fn adjust(self, constants: &mut MaterialData, edge: bool) {
+    fn adjust(self, constants: &mut MaterialData, part: &Part, edge_unit: f32) {
+        let edge = part.edge;
         let width = if self.all_edges && (!edge || constants[3][2] <= 0.) {
             1.
         } else {
@@ -439,7 +440,7 @@ impl SurfaceOptions {
         // The GPU material stores positive model widths and negative output pixels.
         // A material with no outline stays off unless explicitly included.
         constants[3][2] = if self.edges && (edge || self.all_edges) && width > 0. {
-            if self.fixed_width { -self.width_px } else { width * self.width }
+            if self.fixed_width { -self.width_px } else { width * self.width * edge_unit }
         } else {
             0.
         };
@@ -461,7 +462,9 @@ impl SurfaceOptions {
             constants[3][3] = 0.;
         }
         constants[8][1] = if self.textures { 0. } else { 1. };
-        constants[8][2] = if self.all_edges { 1. } else { 0. };
+        // Zero keeps the vertex mask. In All mode a negative value encodes
+        // the scale of an unlined sheet, even when stroke width is in pixels.
+        constants[8][2] = if !self.all_edges { 0. } else if part.front_outline_only() { -edge_unit } else { 1. };
         constants[8][3] = if self.toon { 1. } else { 0. };
     }
 }
@@ -776,9 +779,18 @@ struct Part {
     screen: Option<ScreenBindings>,
 }
 impl Part {
+    // One-sided face details often have a hidden side just above the skin.
+    // Adding a line must not turn the entire back of such a sheet into ink.
+    fn front_outline_only(&self) -> bool {
+        !self.edge && !self.double_sided
+    }
+
     // Instance zero is the expanded stroke. An opaque part with a
     // single-sided surface can also show its original unexpanded back.
     fn rear_instances(&self, opacity: f32, min_width: f32) -> u32 {
+        if self.front_outline_only() {
+            return 0;
+        }
         let width = self.active[3][2];
         if !self.double_sided && width > -min_width && opacity >= 0.999
             && self.active[0][3] >= 0.999 && self.active[7][3] >= 0.999
@@ -790,9 +802,12 @@ impl Part {
         }
     }
 
-    fn needs_contour(&self) -> bool {
+    fn needs_contour(&self, opacity: f32) -> bool {
+        if self.front_outline_only() {
+            return true;
+        }
         let width = self.active[3][2];
-        (width < 0. || (width > 0. && self.has_lip_morph))
+        opacity >= 0.999 && (width < 0. || (width > 0. && self.has_lip_morph))
             && self.active[0][3] >= 0.999 && self.active[7][3] >= 0.999
     }
 }
@@ -4149,10 +4164,7 @@ impl Renderer {
                             original[8][0],
                         )
                     });
-                    mesh.surface.adjust(&mut data, part.edge);
-                    if !mesh.surface.fixed_width {
-                        data[3][2] *= mesh.edge_unit;
-                    }
+                    mesh.surface.adjust(&mut data, part, mesh.edge_unit);
                     if part.active != data {
                         if part.cast_ground
                             && (part.active[0][3] != data[0][3] || part.active[8][1] != data[8][1])
@@ -4627,8 +4639,10 @@ impl Renderer {
                         pass.set_bind_group(1, material, &[]);
                         if matches!(layer, Layer::Outline) {
                             let count = part.rear_instances(pose.opacity, frame.output_pixels[2]);
-                            pass.draw_indexed(part.indices.clone(), 0, 0..count);
-                            if part.needs_contour() && pose.opacity >= 0.999 {
+                            if count > 0 {
+                                pass.draw_indexed(part.indices.clone(), 0, 0..count);
+                            }
+                            if part.needs_contour(pose.opacity) {
                                 pass.set_pipeline(&self.pipelines.ink_contour);
                                 pass.draw_indexed(part.indices.clone(), 0, 2..3);
                             }
