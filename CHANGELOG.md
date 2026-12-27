@@ -4,12 +4,10 @@
 
 ### 日本語
 
-- Windows 版と Mac 版の更新を GitHub Releases から受け取れるようになりました。ビルド2以前をお使いの方も「ヘルプ」→「更新を確認…」から移行できます。
 - 「ヘルプ」に公式サイト、GitHub、操作ガイドへのリンクを追加しました。F1 でクイックヘルプを開き、項目名を選ぶと操作ガイドの該当箇所を開けます。
 
 ### English
 
-- M3WE for Windows and Mac now gets updates from GitHub Releases. If you use build 2 or earlier, choose Help → Check for updates… to install this version.
 - The Help menu now links to the website, GitHub and the User Guide. Press F1 and select a linked heading in Quick Help to open the corresponding section of the guide.
 
 ## 20261227.2
