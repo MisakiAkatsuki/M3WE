@@ -17,6 +17,7 @@
 !/deploy/*.mjs
 !/deploy/ae_payload.py
 !/deploy/package_macos.py
+!/deploy/publish.py
 !/app/tauri.windows.conf.json
 !/app/tauri.macos.conf.json
 !/app/README.md

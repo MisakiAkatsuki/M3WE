@@ -34,7 +34,9 @@ pub(super) const SUPPORTED: bool = cfg!(any(
 mod mac;
 
 type UpdateResult<T> = std::result::Result<T, &'static str>;
-const RELEASES: &str = "https://sunrisemoon.net/program/m3we/updates";
+const RELEASES: &str = "https://github.com/MisakiAkatsuki/M3WE/releases";
+// The immutable repository ID also identifies the owner of a GitHub asset URL.
+const ASSET_PREFIX: &str = "https://release-assets.githubusercontent.com/github-production-release-asset/1510362730/";
 const WINDOWS: &str = "windows-x86_64";
 const MAC: &str = "darwin-aarch64";
 const TARGET: &str = if cfg!(windows) { WINDOWS } else { MAC };
@@ -61,17 +63,52 @@ fn allowed(version: &str, target: &str, url: &str) -> bool {
         _ => return false,
     };
     dated_build(version).is_some_and(|label|
-        url == format!("{RELEASES}/v{label}/M3WE_{label}_{suffix}"))
+        url == format!("{RELEASES}/download/v{label}/M3WE_{label}_{suffix}"))
 }
 
-// Bound both declared and streamed sizes. Never follow a redirect, even to
-// another HTTPS host. Only the fixed feed and the checked platform URL enter here.
+fn feed() -> String { format!("{RELEASES}/latest/download/latest.json") }
+
+fn tagged_feed(url: &str) -> bool {
+    let Some(label) = url.strip_prefix(&format!("{RELEASES}/download/v"))
+        .and_then(|s|s.strip_suffix("/latest.json")) else {return false};
+    let Some((date,build))=label.split_once('.') else {return false};
+    if date.len()!=8 || !date.starts_with("20") || !date.bytes().all(|b|b.is_ascii_digit()) {
+        return false
+    }
+    let Ok(md)=date[4..].parse::<u16>() else {return false};
+    dated_build(&format!("{}.{md}.{build}", &date[2..4])).as_deref()==Some(label)
+}
+
+// Only follow GitHub's latest -> tagged manifest -> repository asset chain.
+// A package starts at its exact versioned URL and may only reach the asset host.
+fn next_location(current:&str, location:&str) -> bool {
+    if current == feed() && tagged_feed(location) {return true}
+    if !current.starts_with(&format!("{RELEASES}/")) {return false}
+    let Some(path)=location.strip_prefix(ASSET_PREFIX) else {return false};
+    let asset=path.split('?').next().unwrap_or_default();
+    !asset.is_empty() && asset.bytes().all(|c|c.is_ascii_alphanumeric() || c==b'-')
+        && !location.contains('#') && !location.contains('\\')
+}
+
+// Do not let the HTTP client follow redirects automatically. Validate the
+// original Location before URL normalization and never log temporary CDN tokens.
 async fn fetch(url: &str, limit: usize, timeout: u64, mut progress: impl FnMut(usize, Option<u64>))
     -> UpdateResult<Vec<u8>> {
     use reqwest::{Client, StatusCode, redirect::Policy};
     let client = Client::builder().https_only(true).redirect(Policy::none())
         .timeout(Duration::from_secs(timeout)).build().map_err(|_| "network")?;
-    let mut response = client.get(url).send().await.map_err(|_| "network")?;
+    let started=std::time::Instant::now();
+    let mut current=url.to_owned();
+    let mut response = loop {
+        let remaining=Duration::from_secs(timeout).checked_sub(started.elapsed()).ok_or("network")?;
+        let res=client.get(&current).timeout(remaining).send().await.map_err(|_|"network")?;
+        if !res.status().is_redirection() {break res}
+        if !matches!(res.status().as_u16(),301|302|303|307|308) {return Err("source")}
+        let location=res.headers().get(reqwest::header::LOCATION)
+            .and_then(|v|v.to_str().ok()).ok_or("source")?;
+        if !next_location(&current,location) {return Err("source")}
+        current=location.to_owned();
+    };
     match response.status() {
         StatusCode::OK => {}
         StatusCode::NOT_FOUND | StatusCode::NO_CONTENT => return Err("unpublished"),
@@ -95,7 +132,7 @@ async fn check(window: &WebviewWindow) -> UpdateResult<Option<Update>> {
     mac::installed()?;
     let updater = window.app_handle().updater_builder().target(TARGET)
         .build().map_err(|_| "config")?;
-    let bytes = fetch(&format!("{RELEASES}/latest.json"), MANIFEST_LIMIT, 12, |_, _| {}).await?;
+    let bytes = fetch(&feed(), MANIFEST_LIMIT, 12, |_, _| {}).await?;
     let raw: Value = serde_json::from_slice(&bytes).map_err(|_| "source")?;
     // Tauri compares numeric versions, rejects old/equal builds and requires
     // a signed version when restoring metadata. No client-supplied manifest.
@@ -270,14 +307,14 @@ mod tests {
     #[test]
     fn updates_require_the_exact_tag_product_and_tls() {
         for (target,suffix) in [(WINDOWS,"x64-setup.exe"), (MAC,"aarch64.app.tar.gz")] {
-            let valid = format!("{RELEASES}/v20261225.2/M3WE_20261225.2_{suffix}");
+            let valid = format!("{RELEASES}/download/v20261225.2/M3WE_20261225.2_{suffix}");
             assert!(allowed("26.1225.2",target,&valid));
             assert!(!allowed("26.1225.3",target,&valid));
             assert!(!allowed("26.1225.2",if target==MAC { WINDOWS } else { MAC },&valid));
             for altered in [
-                valid.replace("https:","http:"), valid.replace(".net/",".net.example.org/"),
-                valid.replace(".net/",".net:443/"), valid.replace("//","//name@"),
-                valid.replace("/updates/","/other/"), valid.replace("/updates/","/a/../updates/"),
+                valid.replace("https:","http:"), valid.replace(".com/",".com.example.org/"),
+                valid.replace(".com/",".com:443/"), valid.replace("//","//name@"),
+                valid.replace("/M3WE/","/other/"), valid.replace("/download/","/a/../download/"),
                 valid.replace("/v20261225.2/","/v20261225.3/"), valid.replace("M3WE_","Other_"),
                 format!("{valid}?a=1"), format!("{valid}#fragment")
             ] {
@@ -293,12 +330,33 @@ mod tests {
     }
 
     #[test]
+    fn only_github_tag_and_this_repository_asset_are_allowed() {
+        let tagged=format!("{RELEASES}/download/v20270101.1/latest.json");
+        let cdn=format!("{ASSET_PREFIX}ab-cd-12?token=123&name=latest.json");
+        let package=format!("{RELEASES}/download/v20270101.1/M3WE_20270101.1_x64-setup.exe");
+        assert!(next_location(&feed(),&tagged));
+        assert!(next_location(&tagged,&cdn));
+        assert!(next_location(&package,&cdn));
+        assert!(!next_location(&package,&tagged));
+        assert!(!next_location(&cdn,&cdn));
+        assert!(!next_location(&tagged,&tagged));
+        for bad in [
+            tagged.replace("/M3WE/","/Other/"), tagged.replace("0101.","0230."),
+            tagged.replace(".1/",".01/"), format!("{tagged}?x"), format!("{tagged}#fragment"),
+            cdn.replace("1510362730","1510362731"),cdn.replace("https:","http:"),
+            cdn.replace(".com/",".com.evil.invalid/"),cdn.replace(".com/",".com@evil.invalid/"),
+            cdn.replace("ab-cd-12","../other"),cdn.replace("ab-cd-12","%2e%2e"),
+            format!("{ASSET_PREFIX}?x"),format!("{cdn}#fragment"),
+        ] { assert!(!next_location(&feed(),&bad)); }
+    }
+
+    #[test]
     fn both_platforms_require_the_same_feed_key_and_signed_version() {
         let win: Value = serde_json::from_str(include_str!("../../tauri.windows.conf.json")).unwrap();
         let mac: Value = serde_json::from_str(include_str!("../../tauri.macos.conf.json")).unwrap();
         for config in [&win,&mac] {
             let updater = &config["plugins"]["updater"];
-            assert_eq!(updater["endpoints"],json!([format!("{RELEASES}/latest.json")]));
+            assert_eq!(updater["endpoints"],json!([feed()]));
             assert_eq!(updater["requireSignedVersion"],true);
             assert!(updater["pubkey"].as_str().is_some_and(|key| !key.is_empty()));
         }
