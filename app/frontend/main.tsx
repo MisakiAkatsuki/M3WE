@@ -9,7 +9,7 @@ import {createRoot} from 'react-dom/client'
 import {createPortal} from 'react-dom'
 import {toolDialog} from './Panel'
 import {usePlatformMenu} from './platformMenu'
-import {Guide} from './Guide'
+import {Guide,openHelp} from './Guide'
 import {LinkDiagnostics} from './LinkDiagnostics'
 import {SystemInfo} from './SystemInfo'
 import {UpdatePanel,UpdateStatus,openUpdates,updatesSupported} from './Updates'
@@ -283,8 +283,13 @@ function statusMenus(s:Workspace,change:(m:Mode)=>void,timelineLarge:boolean,mod
       ...fileEntries(s)])
     ]],
     [t('ヘルプ','Help'),[
-      {label:t('M3WEの使い方','M3WE help'),shortcut:'F1',run:()=>pane.set('help-guide')},
+      {label:t('クイックヘルプ','Quick Help'),keywords:'クイックヘルプ M3WEの使い方 ヘルプ quick help',shortcut:'F1',run:()=>pane.set('help-guide')},
+      {label:t('操作ガイド','User Guide'),keywords:'操作ガイド マニュアル 説明書 user guide manual online',run:()=>openHelp('guide')},
       shortcuts,
+      '',
+      {label:t('M3WE公式サイト','M3WE Website'),keywords:'公式サイト 配布 ダウンロード website download',run:()=>openHelp('site')},
+      {label:'GitHub',keywords:'リポジトリ ソースコード repository source code',run:()=>openHelp('github')},
+      '',
       ...(navigator.userAgent.includes('Windows')?[{label:t('動作環境の確認…','System information…'),keywords:'GPU ドライバー FFmpeg 診断 driver environment diagnostics MP4 ProRes',run:()=>pane.set('system-info')}]:[]),
       {label:t('After Effects 連携の確認…','Check After Effects integration…'),keywords:'AE M3WE Link MMD Link プラグイン インストール 診断 重複 plug-ins diagnostics',run:()=>pane.set('link-diagnostics')},
       '',

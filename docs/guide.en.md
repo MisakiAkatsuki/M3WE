@@ -26,7 +26,9 @@ M3WE requires a Mac with Apple silicon and macOS 13 or later. It uses Metal for 
 
 M3WE initially follows your system language and appearance. To change either, open **View** and choose **Language** or **Appearance**.
 
-Press **F1** to search the help topics. To run a command directly, press `Ctrl+P` on Windows or `⌘P` on Mac and type a name or extension such as “lip sync” or “VMD”.
+Press **F1** to search Quick Help. Select a topic marked with an arrow to open the matching section of the user guide in your browser. Select **User Guide** to open the table of contents.
+
+To run a command directly, press `Ctrl+P` on Windows or `⌘P` on Mac and type a name or extension such as “lip sync” or “VMD”.
 
 On Windows, choose **Help → System information** to see the active GPU, driver and graphics API. The dialog lists registered MP4 encoders and tests both ProRes profiles with FFmpeg. **Copy results** excludes project names and file paths.
 

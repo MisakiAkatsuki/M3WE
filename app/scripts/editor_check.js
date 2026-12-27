@@ -65,6 +65,18 @@ void (async()=>{
     const rect=help.getBoundingClientRect()
     expect(Math.abs(rect.left+rect.right-innerWidth)<2&&Math.abs(rect.top+rect.bottom-innerHeight)<2,'Help is not centered')
     expect(help.contains(document.activeElement),'Help did not take focus')
+    const guide=help.querySelector('.strip [role=link]')
+    expect(guide?.textContent===(start.english?'User Guide':'操作ガイド'),'Guide link is missing')
+    const links=[...help.querySelectorAll('.guide-copy [role=link]')]
+    for(const topic of (start.english?['Adjust easing','Edit lip sync']:['補間を調整','口パクを作る'])){
+      expect(links.some(link=>link.textContent===topic&&link.getAttribute('aria-label')?.includes(topic)),'Missing guide link: '+topic)
+    }
+    const modelLink=links.find(link=>link.textContent===(start.english?'Add a model':'モデルを追加'))
+    const labelRange=document.createRange()
+    labelRange.selectNodeContents(modelLink.firstChild)
+    const labelRect=labelRange.getBoundingClientRect()
+    const arrow=modelLink.querySelector('svg').getBoundingClientRect()
+    expect(arrow.left>=labelRect.right-1&&arrow.top<labelRect.bottom&&arrow.bottom>labelRect.top,'Guide arrow wrapped below the label')
     helpOpener.focus()
     expect(help.contains(document.activeElement),'Focus left the modal dialog')
     const closeHelp=help.querySelector('header button')
@@ -100,6 +112,8 @@ void (async()=>{
       ['import motion',/モーションを読み込む|Import motion/],
       ['.VSQX',/歌唱データ|Import vocal track/],
       ['VPR',/歌唱データ|Import vocal track/],['.vprx',/歌唱データ|Import vocal track/],
+      ['クイックヘルプ',/クイックヘルプ|Quick Help/],['manual',/操作ガイド|User Guide/],
+      ['公式サイト',/M3WE公式サイト|M3WE Website/],['GitHub',/GitHub/],
     ])await query(search,text,pattern)
     key(search,'Escape')
     await wait(step,()=>!get('.palette'))

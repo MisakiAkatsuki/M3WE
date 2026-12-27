@@ -7,6 +7,10 @@
 .guide-copy dl>div{display:grid;grid-template-columns:9em 1fr;gap:12px;padding:9px 8px;line-height:1.6;overflow-wrap:anywhere}
 .guide-copy dl>div+div{border-top:1px solid var(--edge)}
 .guide-copy dt{font-weight:600;color:var(--text)}
+.guide-link{color:var(--accent);background:transparent;cursor:pointer}
+.guide-link:is(:hover,:focus-visible){text-decoration:underline;text-underline-offset:2px}
+.guide-copy .guide-link{display:inline;white-space:normal;line-height:inherit;height:auto;padding:0;border:0;text-align:left;scroll-margin-block:32px}
+.guide-copy .guide-link svg{display:inline-block;margin-left:3px;vertical-align:-2px}
 .guide-copy dd{text-align:left}
 .guide-copy dd,.about-info dt{color:var(--soft)}
 .guide-copy>p{padding:8px}
