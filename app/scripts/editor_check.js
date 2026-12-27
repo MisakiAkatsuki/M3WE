@@ -71,6 +71,12 @@ void (async()=>{
     for(const topic of (start.english?['Adjust easing','Edit lip sync']:['補間を調整','口パクを作る'])){
       expect(links.some(link=>link.textContent===topic&&link.getAttribute('aria-label')?.includes(topic)),'Missing guide link: '+topic)
     }
+    const modelLink=links.find(link=>link.textContent===(start.english?'Add a model':'モデルを追加'))
+    const labelRange=document.createRange()
+    labelRange.selectNodeContents(modelLink.firstChild)
+    const labelRect=labelRange.getBoundingClientRect()
+    const arrow=modelLink.querySelector('svg').getBoundingClientRect()
+    expect(arrow.left>=labelRect.right-1&&arrow.top<labelRect.bottom&&arrow.bottom>labelRect.top,'Guide arrow wrapped below the label')
     helpOpener.focus()
     expect(help.contains(document.activeElement),'Focus left the modal dialog')
     const closeHelp=help.querySelector('header button')
