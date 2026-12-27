@@ -1,5 +1,17 @@
 # M3WE の変更履歴
 
+## 20261228.1
+
+### 日本語
+
+- 袖口の内側に髪や背景のデータが入る問題を修正しました。デプス、ノーマル、モデルID、材質IDなどのマップに、画面に見えている内側の面が反映されます。
+- 輪郭線を「全材質」にしたとき、一部のモデルで目元などに黒い三角形が出る問題を修正しました。
+
+### English
+
+- Depth, normal, object ID and material ID maps now show the visible inside of open surfaces such as cuffs. Previously, hair or scenery behind the opening could appear in these maps.
+- Fixed black triangles that could appear around the eyes on some models when outlines were set to All.
+
 ## 20261227.3
 
 ### 日本語
