@@ -18,10 +18,11 @@ assert.equal(JSON.parse(read('app/package-lock.json')).packages[''].version,vers
 assert.equal(read('app/Cargo.toml').match(/^version\s*=\s*"([^"]+)"/m)?.[1],version)
 const config=JSON.parse(read('app/tauri.windows.conf.json'))
 const settings=config.plugins.updater
-const root='https://sunrisemoon.net/program/m3we/updates'
+const root='https://github.com/MisakiAkatsuki/M3WE/releases'
+const legacy='https://sunrisemoon.net/program/m3we/updates'
 const apple=JSON.parse(read('app/tauri.macos.conf.json')).plugins.updater
 for(const target of [settings,apple]){
-  assert.deepEqual(target.endpoints,[root+'/latest.json'])
+  assert.deepEqual(target.endpoints,[root+'/latest/download/latest.json'])
   assert.equal(target.requireSignedVersion,true)
   assert.equal(target.dangerousInsecureTransportProtocol,undefined)
   assert.equal(target.pubkey,settings.pubkey)
@@ -87,7 +88,8 @@ function update(packages,name){
   const trusted=comment.slice('trusted comment: '.length)
   assert(verify(null,Buffer.concat([detached,Buffer.from(trusted)]),key,Buffer.from(globalSig,'base64')),'Invalid version signature')
   assert(trusted.split('\t').includes('version:'+version),'Expected signed version '+version)
-  return {signature,url:root+'/'+folder+'/'+name}
+  const source=['legacy','verify-legacy'].includes(command)?legacy:root+'/download'
+  return {signature,url:source+'/'+folder+'/'+name}
 }
 function metadata(combined,write){
   const packages=combined?path.join(dir,folder):dir
@@ -128,9 +130,9 @@ switch(command){
     break
   }
   case 'manifest': case 'verify': metadata(false,command==='manifest'); break
-  case 'stage': case 'verify-stage':
+  case 'stage': case 'verify-stage': case 'legacy': case 'verify-legacy':
     assert(process.argv[3],'Expected a dedicated update directory')
-    metadata(true,command==='stage')
+    metadata(true,command==='stage'||command==='legacy')
     break
-  default: throw Error('Expected version, label, candidate, manifest, verify, stage or verify-stage')
+  default: throw Error('Expected version, label, candidate, manifest, verify, stage, verify-stage, legacy or verify-legacy')
 }
