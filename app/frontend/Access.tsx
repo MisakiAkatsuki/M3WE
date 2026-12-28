@@ -61,9 +61,9 @@ export function AccessPanel({s}:{s:Workspace}){
     <p>{t('このユーザーと同じ権限で動く、同じパソコン上のアプリが、開いているすべての作品にアクセスできます。M3WEを終了すると接続は解除されます。','Apps on this computer running under your account with the same privileges can access all open projects. Access ends when you quit M3WE.')}</p>
     <section>
       <label><input type="radio" name="access" checked={choice==='read'} onChange={()=>select('read')}/><strong>{accessName('read')}</strong></label>
-      <p>{t('接続したアプリは、作品名、トラック、キー、マーカー、現在のプレビュー画像を取得できます。','Connected apps can read project names, tracks, keys, markers and the current preview image.')}</p>
+      <p>{t('接続したアプリは、作品名、トラック、キー、セリフ、読み込み済みのプリセット一覧、プレビュー画像を取得できます。','Connected apps can read project names, tracks, keys, dialogue, loaded preset names and previews.')}</p>
       <label><input type="radio" name="access" checked={choice==='edit'} onChange={()=>select('edit')}/><strong>{accessName('edit')}</strong></label>
-      <p>{t('参照に加え、タブの切り替えや再生、シーン・区間・キー・クリップの編集を許可します。取り消せるのはこの接続で行った編集だけです。接続したアプリから作品を保存することはできません。','Connected apps can also switch tabs, control playback, and edit scenes, cuts, keys, markers and clips. They can undo only edits made during this grant. They cannot save projects.')}</p>
+      <p>{t('参照に加え、タブの切り替えや再生、シーン・区間・動き・表情の編集を許可します。取り消せるのはこの接続で行った編集だけです。接続したアプリから作品を保存することはできません。','Connected apps can also switch tabs, control playback, and edit scenes, cuts, motion and expressions. They can undo only edits made during this grant. They cannot save projects.')}</p>
     </section>
     <section>
       <strong>{t('接続コマンド','Client command')}</strong>
