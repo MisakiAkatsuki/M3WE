@@ -146,6 +146,12 @@ void (async()=>{
     expect(document.activeElement===scene,'Esc did not return to the current item')
     sequence.click()
     await wait('sequence at 455F',()=>scope(true))
+    const details=await wait('scene summary',()=>get('.project-details .scene-summary'))
+    const row=(await state()).project.scenes[0]
+    const camera=start.english?row.cameras+(row.cameras===1?' camera':' cameras'):'カメラ '+row.cameras
+    expect(row.cameras===1&&details.children[1].textContent===camera,'Unexpected camera count')
+    expect(details.children[0].textContent.includes(String(row.models))&&
+      details.children[2].textContent===(start.english?(row.audio?'Audio':'No audio'):(row.audio?'音声あり':'音声なし')),'Scene summary mismatch')
     const cutSearch=await findCommands()
     await query(cutSearch,start.english?'Split scene cut':'区間を分割',/区間を分割|Split scene cut/)
     expect(!get('#commands [aria-selected=true]').disabled,'Cannot split an interior frame')

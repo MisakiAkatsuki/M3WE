@@ -42,6 +42,8 @@ export function useAccess(grant:Workspace['access'],panel:boolean){
 export function AccessPanel({s}:{s:Workspace}){
   const [choice,select]=useState<'read'|'edit'>(s.access==='read'?'edit':'read')
   const [busy,wait]=useState(false)
+  const [command,setCommand]=useState('')
+  useEffect(()=>{void invoke<string>('mcp_command').then(setCommand)},[])
   async function change(grant:Workspace['access']){
     if(busy)return
     wait(true)
@@ -61,11 +63,11 @@ export function AccessPanel({s}:{s:Workspace}){
       <label><input type="radio" name="access" checked={choice==='read'} onChange={()=>select('read')}/><strong>{accessName('read')}</strong></label>
       <p>{t('接続したアプリは、作品名、トラック、キー、マーカー、現在のプレビュー画像を取得できます。','Connected apps can read project names, tracks, keys, markers and the current preview image.')}</p>
       <label><input type="radio" name="access" checked={choice==='edit'} onChange={()=>select('edit')}/><strong>{accessName('edit')}</strong></label>
-      <p>{t('参照に加え、タブの切り替え、再生、キーやマーカーの編集、取り消しを許可します。接続したアプリから作品を保存することはできません。','Connected apps can also switch tabs, control playback, edit keys and markers, and undo changes. They cannot save projects.')}</p>
+      <p>{t('参照に加え、タブの切り替えや再生、シーン・区間・キーの編集と取り消しを許可します。接続したアプリから作品を保存することはできません。','Connected apps can also switch tabs, control playback, edit scenes, cuts, keys and markers, and undo changes. They cannot save projects.')}</p>
     </section>
     <section>
       <strong>{t('接続コマンド','Client command')}</strong>
-      <code style={{userSelect:'text'}}>M3WE.exe --mcp</code>
+      <code style={{userSelect:'text',display:'block',whiteSpace:'pre-wrap',overflowWrap:'anywhere'}}>{command}</code>
       <p>{t('接続先のアプリによっては、取得した内容を外部サービスへ送る場合があります。信頼できるアプリだけを使用してください。','A client may send project data to an external service. Only use clients you trust.')}</p>
       <div className="strip">
         <span className="spring"/><button onClick={()=>pane.set(null)}>{t('閉じる','Close')}</button>

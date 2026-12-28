@@ -145,7 +145,7 @@ struct CutCopy {
 
 struct SequenceChange {
     edit: crate::assembly::EditList,
-    cursor: (u32, u32, u32),
+    range: (u32, u32),
     copy: Option<CutCopy>,
 }
 
@@ -930,7 +930,7 @@ impl Document {
         let copy=copy.map(|id|CutCopy{id,previous:book.meta.last_scene,parked:None});
         let old=std::mem::replace(&mut self.book.as_mut().unwrap().meta.edit,check.edit);
         self.push_history(HistoryChange::Sequence(Box::new(SequenceChange{
-            edit:old,cursor:(self.frame,self.start,self.last),copy,
+            edit:old,range:(self.start,self.last),copy,
         })));
         self.refresh_sequence()
     }
@@ -1467,6 +1467,9 @@ impl Document {
             self.timeline.clear_key_pick();
             self.sel.clear();
         }
+        // Refreshing a shorter sequence can clamp the playhead. Remember its
+        // position before the refresh and restore it only in settings_view.
+        let sequence_frame = matches!(entry.change, HistoryChange::Sequence(_)).then_some(self.frame);
         match &mut entry.change {
             HistoryChange::Tracks(edit) | HistoryChange::Property(edit) => {
                 let same_graph = self.timeline.graph_visible() && !self.timeline.speed
@@ -1542,12 +1545,11 @@ impl Document {
                         }
                     }
                     std::mem::swap(&mut book.meta.edit,&mut other.edit);
-                    let cursor=(self.frame,self.start,self.last);
+                    let range=(self.start,self.last);
                     if self.refresh_sequence().is_ok(){
-                        self.frame=other.cursor.0.min(self.scene.end);
-                        self.last=other.cursor.2.min(self.scene.end);
-                        self.start=other.cursor.1.min(self.last);
-                        other.cursor=cursor;
+                        self.last=other.range.1.min(self.scene.end);
+                        self.start=other.range.0.min(self.last);
+                        other.range=range;
                     }
                 }
             }
@@ -1605,7 +1607,7 @@ impl Document {
             }
             self.axis = if self.target == Target::Light && *axis < 3
                 && self.scene.rig.kind() == crate::rig::Kind::Ambient { 3 } else { *axis };
-            let reverse_frame = self.frame;
+            let reverse_frame = sequence_frame.unwrap_or(self.frame);
             self.restore_cursor(cursor);
             cursor.frame = reverse_frame;
             self.graph.left = left;

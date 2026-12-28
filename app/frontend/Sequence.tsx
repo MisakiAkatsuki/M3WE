@@ -203,6 +203,11 @@ export function ProjectPanel({s}:{s:Workspace}){
              run:()=>editProject(s,'remove',{id})}
           ]}/>
         </div>
+        <span className="scene-summary">
+          <span>{t('モデル '+item.models,item.models+(item.models===1?' model':' models'))}</span>
+          <span>{t('カメラ '+item.cameras,item.cameras+(item.cameras===1?' camera':' cameras'))}</span>
+          <span>{item.audio?t('音声あり','Audio'):t('音声なし','No audio')}</span>
+        </span>
         <span>{item.end+1} F　{timecode(item.end+1)}</span>
         <div className="project-pair">
           <Btn icon="scene" tip={t('シーンを開く','Open scene')+'　'+item.name} onClick={()=>open(id)}>{t('開く','Open')}</Btn>
