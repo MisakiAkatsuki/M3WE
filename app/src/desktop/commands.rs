@@ -22,7 +22,8 @@ pub(super) enum Action {
     Inspector{id:String,request:super::dialog::Request},
     Sequence{command:super::sequence::Command},
     Composite{control:super::composite::Control},
-    Access{grant:String,#[serde(default)] confirmed:bool,#[serde(default)] render:bool},
+    Access{grant:String,#[serde(default)] confirmed:bool,#[serde(default)] render:bool,directory:Option<PathBuf>},
+    AccessLocation{pick:bool},
     SaveDecision{token:String,except:Option<Vec<String>>,#[serde(default)] choices:closing::KeyChoices},
     ReadSavePending{token:String,id:String},
     Recovery{command:String,id:Option<String>},
@@ -176,8 +177,9 @@ impl Editor{
         self.act_from(action,None)
     }
     pub(super) fn act_from(&mut self,action:Action,basis:Option<u64>)->Result<Value>{
-        if let Action::Access{grant,confirmed,render}=action{
-            self.set_access(&grant,confirmed,render)?;
+        if let Action::AccessLocation{pick}=action{return self.access_location(pick)}
+        if let Action::Access{grant,confirmed,render,directory}=action{
+            self.set_access(&grant,confirmed,render,directory)?;
             return Ok(self.snapshot())
         }
         use Action::*;
@@ -351,7 +353,7 @@ impl Editor{
                 self.sequence_edit(command)?;
                 if review{return Ok(self.snapshot())}
             }
-            Inspector{..}|Composite{..}|SaveDecision{..}|Access{..}|Quality{..}|Layout{..}|Screen{..}|Samples{..}|PresetTrace{..}=>unreachable!(),
+            Inspector{..}|Composite{..}|SaveDecision{..}|Access{..}|AccessLocation{..}|Quality{..}|Layout{..}|Screen{..}|Samples{..}|PresetTrace{..}=>unreachable!(),
             Pmd{command,revision}=>{
                 if matches!(command,super::pmd::Command::Open){
                     ensure!(self.loading.is_empty()&&self.change.reading.is_none()&&self.change.pending.is_none(),"素材の読み込みが終わるまでお待ちください");
@@ -405,7 +407,7 @@ impl Editor{
                 for d in &mut self.tabs{d.english_names=self.prefs.english_names;}
                 self.prefs.save()?;
             }
-            Bake{kind}=>self.calculate(kind)?,
+            Bake{kind}=>self.calculate(kind,false)?,
             Force{version,command}=>self.dynamics(command,version)?,
             Handles{command}=>{
                 ensure!(!self.expression,if self.d().english_ui{"Leave the expression editor to change the pose."}else{"ポーズを変更するには「表情編集」を閉じてください。"});

@@ -81,8 +81,9 @@ pub(super) struct Access{
     busy:BTreeSet<String>,
     grant_id:u64,
     output:finishing::Output,
+    picked_directory:Option<PathBuf>,
     inspection:inspection::State,
-    rig_bakes:std::collections::BTreeMap<u64,String>,
+    rig_bakes:std::collections::BTreeMap<u64,rigging::BakeInfo>,
 }
 fn mark_edits(d:&mut Document,prior:(u64,u64),grant:u64){
     // A tab or scene switch can replace the whole Document. Never claim
@@ -113,18 +114,35 @@ pub(super) fn editing(bridge:tauri::State<'_,Bridge>,window:tauri::WebviewWindow
     let _=bridge.tx.send(Mail::Activity(window.label().to_owned(),busy));
 }
 impl Editor{
-    pub(super) fn set_access(&mut self,grant:&str,confirmed:bool,render:bool)->Result<()>{
+    // Only the editor's permission panel can request the native picker.
+    // A tentative choice must not change a live client's grant.
+    pub(super) fn access_location(&mut self,pick:bool)->Result<Value>{
+        if pick{
+            let title=if self.prefs.english(){"Choose a folder for exports from connected apps"}
+                else{"接続したアプリからの書き出し先を選択"};
+            let mut dialog=self.picker(self.d(),"export").set_title(title);
+            if let Some(dir)=self.access.picked_directory.as_ref().or(self.access.output.directory.as_ref()){
+                dialog=dialog.set_directory(dir);
+            }
+            let Some(dir)=dialog.pick_folder() else{return Ok(Value::Null)};
+            self.access.picked_directory=Some(crate::project::local_directory(&dir)?);
+        }else{
+            self.access.picked_directory=None;
+        }
+        Ok(json!({"defaultPath":finishing::default_directory(),"active":self.access.output.directory,
+            "picked":self.access.picked_directory}))
+    }
+    pub(super) fn set_access(&mut self,grant:&str,confirmed:bool,render:bool,directory:Option<PathBuf>)->Result<()>{
         let next=match grant{"off"=>Mode::Off,"read"=>Mode::Read,"edit"=>Mode::Edit,_=>bail!("接続方法を確認してください")};
         let before=self.access.host.mode();
         ensure!(!render || (next==Mode::Edit && confirmed),"画像・動画の書き出しには編集許可が必要です");
-        if next==before && render==self.access.render_allowed(){return Ok(())}
         ensure!(next==Mode::Off || before==Mode::Edit||confirmed,"この起動中に許可する操作を確認してください");
-        let directory=if render{
-            let title=if self.prefs.english(){"Choose a folder for exports from connected apps"}
-                else{"接続したアプリからの書き出し先を選択"};
-            let Some(dir)=self.picker(self.d(),"export").set_title(title).pick_folder() else{return Ok(())};
-            Some(crate::project::local_directory(&dir)?)
-        }else{None};
+        ensure!(render==directory.is_some(),"書き出し先を確認してください");
+        let directory=directory.map(|path|finishing::grant_directory(
+            &path,finishing::default_directory().as_deref(),self.access.picked_directory.as_deref(),
+            self.access.output.directory.as_deref())).transpose()?;
+        self.access.picked_directory=None;
+        if next==before && directory==self.access.output.directory{return Ok(())}
         let tx=self.tx.clone();
         if before!=next{self.access.busy.clear();}
         self.access.output=Default::default();
@@ -292,7 +310,6 @@ impl Editor{
         }
         let grant=self.access.grant_id;
         mark_edits(self.dm(),prior,grant);
-        self.messages.push(format!("MCP   {}　{} F　{}",self.d().name,self.d().frame,name));
         self.send_state();
         Ok(Some(with_context(self.d(),report.unwrap_or_else(||self.client_scene()))))
     }

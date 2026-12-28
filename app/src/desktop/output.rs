@@ -414,17 +414,19 @@ impl Editor{
         let Some(task)=self.exporting.take()else{return};
         if task.client{
             let done=result.as_ref().is_ok_and(|v|v.id==task.id && v.path.is_some());
-            self.access.complete_export(task.id,done,task.cancel.load(Ordering::Relaxed));
+            self.access.complete_export(task.id,done,task.cancel.load(Ordering::Relaxed),result.as_ref().err());
+            // A client polls the job. Do not steal focus, override a manual
+            // export result or publish the destination in the editor's notices.
+            self.send_state();
+            return;
         }
         match result{
             Ok(done) if done.id==task.id=>{
                 if let Some(path)=done.path{
-                    if !task.client{
-                        self.prefs.export_dir=path.parent().map(Path::to_owned);
-                        if let Err(e)=self.prefs.save(){self.messages.push(format!("{e:#}"))}
-                    }
+                    self.prefs.export_dir=path.parent().map(Path::to_owned);
+                    if let Err(e)=self.prefs.save(){self.messages.push(format!("{e:#}"))}
                     let text=if self.prefs.english(){"Export finished."}else{"書き出しが完了しました。"};
-                    if !task.client && let Some(mode)=&task.mode{
+                    if let Some(mode)=&task.mode{
                         self.last_render=Some(json!({"id":task.id,"owner":task.owner.to_string(),"path":path,
                             "name":task.name,"mode":mode,"total":task.total,"settings":task.settings}));
                         let _=self.window.emit("render-finished",json!({"owner":task.owner.to_string(),"path":path}));
@@ -445,7 +447,7 @@ impl Editor{
                 let message=if task.cancel.load(Ordering::Relaxed){
                     if english{"Export cancelled.".to_string()}else{"書き出しを中止しました。".to_string()}
                 }else{format!("{e:#}")};
-                if !task.client && !task.snapshot && task.mode.is_some(){
+                if !task.snapshot && task.mode.is_some(){
                     let event=json!({"owner":task.owner.to_string(),"message":feedback::display(message.clone(),english)});
                     if self.window.emit("render-interrupted",event).is_err(){self.messages.push(message)}
                 }else{

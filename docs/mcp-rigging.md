@@ -49,5 +49,5 @@
 ### 計算結果の固定
 
 1. `bake_physics` に `{"op":"cpu","from":0,"to":60}` を渡します。両端を含む61フレームが対象です。`gpu` を使う場合は、あらかじめアプリでGPU物理演算を有効にしてください。
-2. `get_physics` の `pendingTask` が `null` になり、`frozen` が `[0,60]` と一致したら固定完了です。`range` は設定した範囲です。中止できるのは現在の編集許可でMCPから開始した物理演算だけです。`pendingTask.canCancel` が `true` の場合に `pendingTask.id` を `{"op":"cancel","taskId":"取得したID"}` に指定します。
+2. `get_physics` の `lastBake` で `taskId` と `state` を確認します。`running` は計算中、`complete` は完了、`cancelled` は中止、`failed` は失敗です。失敗時の理由は `error` に入ります。完了後に `frozen` が `[0,60]` と一致することを確認してください。`range` は設定した範囲です。中止できるのは現在の編集許可でMCPから開始した物理演算だけです。`pendingTask.canCancel` が `true` の場合に `pendingTask.id` を `{"op":"cancel","taskId":"取得したID"}` に指定します。
 3. 固定を解除するには `{"op":"thaw","from":0,"to":60}` のように現在の固定範囲を正確に指定します。固定と解除は `undo` で戻せません。別の範囲を固定する場合も先に解除してください。

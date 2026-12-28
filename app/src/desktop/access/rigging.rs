@@ -12,6 +12,29 @@ use crate::{
 };
 use mcp::{number, text_field};
 
+pub(super) struct BakeInfo {
+    id: String,
+    state: &'static str,
+    error: Option<&'static str>,
+}
+impl Access {
+    pub(in crate::desktop) fn finish_bake(
+        &mut self,
+        owner: u64,
+        id: u64,
+        state: &'static str,
+        error: Option<&'static str>,
+    ) {
+        if let Some(task) = self.rig_bakes.get_mut(&owner)
+            && task.id == id.to_string()
+            && task.state == "running"
+        {
+            task.state = state;
+            task.error = error;
+        }
+    }
+}
+
 pub(super) fn register(add: &mut mcp::Register<'_>) {
     let flag = json!({"type":"boolean"});
     let frame = int(0, 1_000_000);
@@ -93,7 +116,7 @@ pub(super) fn register(add: &mut mcp::Register<'_>) {
     );
     add(
         "bake_physics",
-        "cpu・gpu は from～to を固定します。get_physics で完了を確認してください。cancel は canCancel が true の場合に taskId を指定します。thaw は固定済みの from・to が必要です。固定と解除は取り消せません。",
+        "cpu・gpu は from～to を固定します。get_physics の lastBake で結果を確認してください。cancel は canCancel が true の場合に taskId を指定します。thaw は固定済みの from・to が必要です。固定と解除は取り消せません。",
         false,
         json!({"op":choices(&["cpu","gpu","cancel","thaw"]),"from":frame,"to":frame,"taskId":string(20)}),
         &["op"],
@@ -109,11 +132,14 @@ pub(super) fn read(e: &Editor, name: &str, args: &Value) -> Result<Value> {
         "get_rig" => Ok(rig_report(e.d(), args)),
         "get_physics" => {
             let mut pending = e.pending_task();
+            let owned = e.access.rig_bakes.get(&e.d().mcp_id);
             if !pending.is_null() {
-                let owned = e.access.rig_bakes.get(&e.d().mcp_id);
-                pending["canCancel"] = json!(can_cancel(&pending, owned.map(String::as_str)));
+                pending["canCancel"] = json!(can_cancel(&pending, owned.map(|job| job.id.as_str())));
             }
-            Ok(physics_report(e.d(), pending, args))
+            let mut report = physics_report(e.d(), pending, args);
+            report["lastBake"] =
+                json!(owned.map(|job| json!({"taskId":job.id,"state":job.state,"error":job.error})));
+            Ok(report)
         }
         _ => bail!("カメラ・ライト・物理演算の取得方法を確認してください"),
     }
@@ -535,16 +561,16 @@ fn bake(e: &mut Editor, args: &Value) -> Result<()> {
     let owner = e.d().mcp_id;
     // A UI task can replace an earlier MCP task on the same tab. Only the
     // running task started during this edit grant can be cancelled remotely.
-    e.access.rig_bakes.retain(|tab, _| e.calculating.contains_key(tab));
+    e.access.rig_bakes.retain(|tab, _| e.tabs.iter().any(|doc| doc.mcp_id == *tab));
     if op == "cancel" {
         only(args, &["taskId"])?;
         let id = text_field(args, "taskId")?;
         ensure!(
-            pending["id"] == id && can_cancel(&pending, e.access.rig_bakes.get(&owner).map(String::as_str)),
+            pending["id"] == id
+                && can_cancel(&pending, e.access.rig_bakes.get(&owner).map(|job| job.id.as_str())),
             "この編集許可で開始した物理演算の taskId を確認してください"
         );
-        e.calculate(Task::Cancel)?;
-        e.access.rig_bakes.remove(&owner);
+        e.calculate(Task::Cancel, true)?;
         return Ok(());
     }
     only(args, &["from", "to"])?;
@@ -571,12 +597,12 @@ fn bake(e: &mut Editor, args: &Value) -> Result<()> {
         "物理演算で動くボーンがありません"
     );
     let previous = e.dm().freeze_range.replace((start, end));
-    if let Err(err) = e.calculate(task) {
+    if let Err(err) = e.calculate(task, true) {
         e.dm().freeze_range = previous;
         return Err(err);
     }
     let id = text_field(&e.pending_task(), "id")?.to_owned();
-    e.access.rig_bakes.insert(owner, id);
+    e.access.rig_bakes.insert(owner, BakeInfo { id, state: "running", error: None });
     Ok(())
 }
 
@@ -609,6 +635,18 @@ pub(super) fn edit(e: &mut Editor, name: &str, args: &Value) -> Result<Value> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn client_bake_only_reports_the_result_of_the_matching_task() {
+        let mut access = Access::default();
+        access.rig_bakes.insert(2, BakeInfo { id: "7".into(), state: "running", error: None });
+        access.finish_bake(2, 6, "failed", Some("stale"));
+        access.finish_bake(1, 7, "complete", None);
+        assert_eq!(access.rig_bakes[&2].state, "running");
+        access.finish_bake(2, 7, "cancelled", None);
+        access.finish_bake(2, 7, "complete", None);
+        assert_eq!(access.rig_bakes[&2].state, "cancelled");
+    }
 
     #[test]
     fn cancellation_is_limited_to_the_owned_physics_task() {

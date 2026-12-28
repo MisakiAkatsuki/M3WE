@@ -27,14 +27,16 @@
 
 ## 画像や動画を書き出す
 
-M3WE の「AI連携（MCP）」で「参照と編集」を選び、「画像・動画の書き出しも許可」にチェックを入れて保存先を選びます。この許可は同じユーザー権限で動く接続元で共有されます。接続の停止やアプリの終了で解除されます。書き出しを許可すると、選んだフォルダーに画像や動画を繰り返し作成できます。ファイル名はアプリで自動的に決まり、既存のファイルは上書きしません。作品の保存は手動で行います。
+M3WE の「AI連携（MCP）」で「参照と編集」を選び、「画像・動画の書き出しも許可」にチェックを入れます。表示された書き出し先を確認して「編集と書き出しを許可」を押してください。既定ではホームフォルダーに `M3WE Exports` を作成します。別の場所を使うときは「変更…」でローカルのフォルダーを選びます。「既定に戻す」で元の場所に戻せます。許可した後に変更するときは「保存先を適用」を押してください。
+
+接続元から保存先やファイル名は指定できません。書き出しごとに新しい名前を付け、既存のファイルを保護します。この許可は同じユーザー権限で動く接続元で共有されます。接続の停止やアプリの終了で解除されます。作品の保存は手動で行います。
 
 1. `get_render_status` の `allowed` が `true` であることを確認します。
 2. `start_render` に次のように指定します。時刻は 30 fps 基準で、終了フレームを含みます。
    - 0 F の静止画とマップを作る場合は `{"mode":"still","format":"png","start":0,"maps":{"passes":["depth","normal","objectId"]}}`
    - 透過 PNG 連番の場合は `{"mode":"sequence","format":"png","start":0,"end":59,"transparent":true}`
    - 音声付き MP4 の場合は `{"mode":"movie","format":"mp4","width":1280,"height":720,"start":0,"end":59,"fps":30,"audio":true}`
-3. `get_render_status` で同じ作品への直近の出力の `jobId`、`state`、`percent`、`file` を確認します。`complete` は完了、`failed` は失敗、`cancelled` は中止です。エラーの詳細はアプリに表示されます。
+3. `get_render_status` で同じ作品への直近の出力の `jobId`、`state`、`percent`、`file` を確認します。`complete` は完了、`failed` は失敗、`cancelled` は中止です。失敗時は `error` を確認してください。書き出しを開始できなかった場合は `start_render` がエラーを返します。MCP の操作で保存先の選択画面や完了通知は開きません。
 4. `canCancel` が `true` の間は `cancel_render` に `jobId` を指定して中止できます。手動で開始した出力はアプリで操作してください。
 
 `maps.passes` は `normal`、`worldNormal`、`depth`、`depthExr`、`albedo`、`objectId`、`materialId`、`uv`、`position` に対応します。奥行きの範囲は `maps.near` と `maps.far` で指定できます。モデル別マットは `mattes` に `actorId` と `mode`（`isolated` または `visible`）の組を配列で指定します。影は例として `{"shadowMattes":{"models":"separate","ground":true}}` を出力設定に追加します。マップとマットは元のシーンから書き出します。
