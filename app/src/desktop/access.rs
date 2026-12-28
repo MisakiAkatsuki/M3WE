@@ -9,6 +9,7 @@ use anyhow::bail;
 mod scenes;
 mod motion;
 mod expressions;
+mod rigging;
 
 fn int(min:i64,max:i64)->Value{json!({"type":"integer","minimum":min,"maximum":max})}
 fn num(min:f64,max:f64)->Value{json!({"type":"number","minimum":min,"maximum":max})}
@@ -31,6 +32,7 @@ pub(crate) fn register(add:&mut mcp::Register<'_>){
     scenes::register(add);
     motion::register(add);
     expressions::register(add);
+    rigging::register(add);
 }
 
 // A cut or rig can change without moving the active document's save counter.
@@ -74,6 +76,7 @@ pub(super) struct Access{
     captions:crate::ui::ProjectCaptions,
     busy:BTreeSet<String>,
     grant_id:u64,
+    rig_bakes:std::collections::BTreeMap<u64,String>,
 }
 fn mark_edits(d:&mut Document,prior:(u64,u64),grant:u64){
     // A tab or scene switch can replace the whole Document. Never claim
@@ -111,6 +114,7 @@ impl Editor{
         let tx=self.tx.clone();
         self.access.busy.clear();
         self.access.grant_id=mcp::new_id();
+        self.access.rig_bakes.clear();
         let result=self.access.host.listen(next,move||{let _=tx.send(Mail::Client);});
         if result.is_err(){self.send_state();}
         result
@@ -167,6 +171,7 @@ impl Editor{
                 "get_sequence"=>scenes::view(self.d(),args)?,
                 "list_motion_clips"=>motion::read(self,name,args)?,
                 "get_dialogue"|"list_presets"=>expressions::read(self,name,args)?,
+                "get_rig"|"get_physics"=>rigging::read(self,name,args)?,
                 "get_scene"=>self.client_scene(),
                 "get_preview"=>return Ok(None),
                 "list_tracks"=>mcp::list_tracks(self.d(),args)?,
@@ -178,7 +183,7 @@ impl Editor{
         }
         ensure!(self.dialog.is_none() && !self.models.open() && self.d().transfer.queue.is_empty()
             && self.composite.preview(self.d()).is_none(), "編集中の操作を完了してください");
-        ensure!(!self.calculating.contains_key(&self.d().mcp_id), "計算が終わってから操作してください");
+        ensure!(!self.calculating.contains_key(&self.d().mcp_id) || (name=="bake_physics" && args["op"]=="cancel"), "計算が終わってから操作してください");
         ensure!(!self.d().is_sequence() || matches!(name,
             "edit_scene"|"edit_cut"|"seek"|"playback"|"set_playback_range"|"activate_project"|"undo"|"redo"|"set_markers"),
             "キーの編集には元のシーンを開いてください");
@@ -194,6 +199,8 @@ impl Editor{
         let mut command=None;
         match name{
             "edit_scene"|"edit_cut"=>report=Some(scenes::edit(self,name,args)?),
+            "edit_camera"|"edit_light"|"edit_camera_cut"|"set_camera_motion"|"set_camera_projection"|
+            "set_physics"|"set_physics_key"|"bake_physics"=>report=Some(rigging::edit(self,name,args)?),
             "select_actor"|"edit_dialogue"|"set_blink"|"set_gaze"|"place_preset"=>
                 report=Some(expressions::edit(self,name,args)?),
             "select_bones"|"edit_keys"|"set_key_curves"|"create_motion_clip"|"edit_motion_clip"=>
@@ -235,7 +242,9 @@ impl Editor{
             "select_track"=>{
                 let target=mcp::resolve(self.d(),args)?;
                 let bone=matches!(target,Target::Bone(..));
-                let axis=number(args,"axis",if bone{5}else{0}) as usize;
+                let ambient=target==Target::Light&&self.d().scene.rig.kind()==crate::rig::Kind::Ambient;
+                let axis=number(args,"axis",if bone{5}else if ambient{3}else{0}) as usize;
+                ensure!(!ambient||axis>=3,"環境光は色の軸を選択してください");
                 ensure!(axis<target.labels().len(),"軸が範囲外です");
                 if bone{self.handles.translate=axis<3;}
                 command=Some(Action::Choose{target:super::keyframes::Row::Property(target),axis:Some(axis),frames:None,base:None});

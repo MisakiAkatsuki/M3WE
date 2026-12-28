@@ -77,7 +77,7 @@ fn targets(d: &Document, args: &Value) -> Result<Vec<Target>> {
         .map(|id| {
             let target = mcp::resolve(d, &json!({"trackId":id}))?;
             ensure!(
-                mcp::track_id(d, &target).as_deref() == id.as_str(),
+                mcp::track_id(d, &target).as_deref() == id.as_str() || id=="camera" || id=="light",
                 "list_tracks から対象を選び直してください"
             );
             ensure!(seen.insert(target.clone()), "同じトラックが複数回指定されています");

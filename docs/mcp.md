@@ -20,6 +20,10 @@ M3WE の「AI連携（MCP）」で「参照のみ」または「参照と編集�
 
 `get_scene` の `canUndo` と `canRedo` は、今の編集許可で行った操作が履歴の先頭にある場合だけ有効です。手作業や接続を停止する前の操作はアプリで取り消してください。
 
+## カメラ、ライト、物理演算
+
+[カメラ、ライト、物理演算の操作例](mcp-rigging.md) を参照してください。`list_tracks` と `get_rig` は各カメラ・ライトに `camera:2`、`light:1` のような番号付きの ID を返します。`get_keys` と `sample_track` は選択を動かさず読み取れます。編集前に `edit_camera` または `edit_light` の `select` で対象を選びます。`camera` と `light` は現在選択中のトラックを指す従来の指定です。ポイントライトの先頭3軸は位置、環境光の色は 3～5 番の軸です。
+
 ## セリフと表情
 
 `get_scene` の `activeActorId` を `actorId` に指定します。別のモデルは `select_actor` で選択できます。
