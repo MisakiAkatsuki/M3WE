@@ -4,13 +4,13 @@
 
 ### 日本語
 
-- 袖口の内側に髪や背景のデータが入る問題を修正しました。デプス、ノーマル、モデルID、材質IDなどのマップに、画面に見えている内側の面が反映されます。
-- 輪郭線を「全材質」にしたとき、一部のモデルで目元などに黒い三角形が出る問題を修正しました。
+- デプス、ノーマル、モデルID、材質IDの各マップで、画面に表示されている面の一部が正しく書き出されない問題を修正しました。
+- 輪郭線を「全材質」に設定した際に、一部の面が黒く塗りつぶされる問題を修正しました。
 
 ### English
 
-- Depth, normal, object ID and material ID maps now show the visible inside of open surfaces such as cuffs. Previously, hair or scenery behind the opening could appear in these maps.
-- Fixed black triangles that could appear around the eyes on some models when outlines were set to All.
+- Fixed an issue where parts of visible surfaces were missing from exported depth, normal, object ID and material ID maps.
+- Fixed an issue where setting outlines to All could turn some surfaces solid black.
 
 ## 20261227.3
 
@@ -26,23 +26,23 @@
 
 ### 日本語
 
-- 作品やモデルを開くと、近くの `Data` フォルダーからMMDの共通トゥーンを自動で探します。モデル固有の画像を優先します。「プレビューの画質」→「スタイルと影」で検出先を確認したり、別のフォルダーを指定したりできます。
-- 「MMD互換」の物理演算で、髪などの揺れを決める関節のばねと回転の計算を見直しました。固定済みの動きはそのまま再生できます。
+- 作品やモデルを開いたときに、MMDの共通トゥーンを自動検出するようにしました。モデル固有の画像を優先します。「プレビューの画質」→「スタイルと影」で検出先を確認したり、別のフォルダーを指定したりできます。
+- 「MMD互換」モードの物理演算で、関節のばねと回転の計算を改善しました。固定済みの動きはそのまま再生できます。
 
 ### English
 
-- M3WE now looks for shared MMD toon textures in nearby `Data` folders when you open a project or model. Model-specific textures take priority. You can check the detected folder or choose another under Preview quality → Style and shadows.
-- MMD-compatible physics now accounts for joint spring forces and angular velocity when simulating hair and other moving parts. Previously baked motion plays back unchanged.
+- M3WE now automatically detects shared MMD toon textures when you open a project or model. Model-specific textures take priority. You can check the detected folder or choose another under Preview quality → Style and shadows.
+- Improved how MMD-compatible physics calculates joint spring forces and rotation. Previously baked motion plays back unchanged.
 
 ## 20261227.1
 
 ### 日本語
 
-- 表情エディターの正面ライトを弱め、斜め上から顔を照らすようにしました。頬の陰影を残しながら、目や口の動きを確認できます。シーンの照明や通常のレンダリング結果は変わりません。
+- 表情エディターの正面ライトを調整し、顔の陰影を見やすくしました。シーンの照明や通常のレンダリング結果は変わりません。
 
 ### English
 
-- The front light in the expression editor is softer and angled from above, giving the cheeks more definition while keeping the eyes and mouth easy to see. Scene lighting and rendered output are unchanged.
+- Adjusted the front light in the expression editor to make facial shading easier to see. Scene lighting and rendered output are unchanged.
 
 ## 20261226.4
 
