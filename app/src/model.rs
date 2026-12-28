@@ -201,6 +201,8 @@ pub struct Model {
     pub(crate) limb_surfaces: Vec<LimbSurface>,
     pub indices: Vec<u32>,
     pub materials: Vec<Material>,
+    /// A nonnegative material morph index refers past the end of the original PMX.
+    pub(crate) stale_material_index: bool,
     pub(crate) missing_x_materials: Vec<String>,
     pub(crate) texture_links: images::Links,
     pub bones: Vec<Bone>,
@@ -1748,11 +1750,7 @@ impl Binary<'_> {
             } else if kind == 8 {
                 for _ in 0..size {
                     let target = self.index(mi)?;
-                    ensure!(
-                        (-1..model.materials.len() as i32).contains(&target),
-                        "材質モーフの参照先が範囲外です"
-                    );
-                    morph.materials.push(MaterialDelta {
+                    let delta = MaterialDelta {
                         target: (target >= 0).then_some(target as usize),
                         add: self.u8()? != 0,
                         diffuse: self.v4()?,
@@ -1764,7 +1762,14 @@ impl Binary<'_> {
                         tint: self.v4()?,
                         sphere_tint: self.v4()?,
                         toon_tint: self.v4()?,
-                    });
+                    };
+                    // Parts split from a model can retain references to removed materials.
+                    // Read the complete record, but only -1 may affect all materials.
+                    if target == -1 || (target >= 0 && (target as usize) < model.materials.len()) {
+                        morph.materials.push(delta);
+                    } else if target >= 0 {
+                        model.stale_material_index = true;
+                    }
                 }
             } else if kind == 10 {
                 for _ in 0..size {
@@ -1916,6 +1921,52 @@ mod metadata_tests {
                 assert!(!m.materials[2].neutral_toon);
                 assert_eq!(m.materials[2].shared_toon, 7);
             }
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn pmx_material_morph_keeps_valid_offsets_and_morph_slots() -> Result<()> {
+        for width in [1u8, 2, 4] {
+            let mut bytes = b"PMX ".to_vec();
+            bytes.extend(2f32.to_le_bytes());
+            bytes.extend([8, 1, 0, 1, 1, width, 1, 1, 1]);
+            bytes.extend([0; 28]); // No metadata, geometry or textures.
+            bytes.extend(1u32.to_le_bytes());
+            bytes.extend([0; 8 + 44 + 1 + 20]); // One material.
+            bytes.extend([255, 255, 0, 0, 255]);
+            bytes.extend([0; 8 + 4]); // Empty memo, no triangles or bones.
+            bytes.extend(3u32.to_le_bytes());
+            let mut first = 0;
+            for targets in [&[21i32][..], &[-2, 0, 1, -2], &[-1]] {
+                bytes.extend([0; 8]);
+                bytes.extend([4, 8]);
+                bytes.extend((targets.len() as u32).to_le_bytes());
+                for &target in targets {
+                    bytes.extend(&target.to_le_bytes()[..width as usize]);
+                    bytes.push(0);
+                    if first == 0 { first = bytes.len(); }
+                    bytes.extend([0; 112]);
+                }
+            }
+            let end = bytes.len();
+            bytes.extend([0; 12]); // Display frames, rigid bodies and joints.
+            let parse = |rest: &[u8]| -> Result<Model> {
+                let mut model = Model::default();
+                Binary { rest, utf8: false }.pmx(Path::new("."), &mut model)?;
+                Ok(model)
+            };
+            let model = parse(&bytes)?;
+            assert_eq!(model.morphs.len(), 3);
+            assert!(model.stale_material_index);
+            assert!(model.morphs[0].materials.is_empty());
+            assert_eq!(model.morphs[1].materials.len(), 1);
+            assert_eq!(model.morphs[1].materials[0].target, Some(0));
+            assert_eq!(model.morphs[2].materials.len(), 1);
+            assert_eq!(model.morphs[2].materials[0].target, None);
+            assert!(parse(&bytes[..end - 1]).is_err());
+            bytes[first..first + 4].copy_from_slice(&f32::NAN.to_le_bytes());
+            assert!(parse(&bytes).is_err());
         }
         Ok(())
     }
