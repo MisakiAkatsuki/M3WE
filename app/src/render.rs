@@ -991,6 +991,10 @@ struct UploadSettings {
 
 const TEXTURE_BUDGET: usize = 512 << 20;
 
+// Identical model images can have different paths. Keep their bindings and
+// reload semantics separate, but charge the resident GPU allocation once.
+type PaintIndex = HashMap<(image::ImageFormat, [u8; 32]), PaintImage>;
+
 // The raster and ray passes must agree about cutouts, including after
 // an asynchronous texture reload. Retain only a handle and the alpha test.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -1007,6 +1011,7 @@ fn paint_view<'a>(image: Option<&'a PaintImage>, white: &'a gpu::TextureView) ->
 #[derive(Clone)]
 struct SceneTextures {
     images: HashMap<PathBuf, Option<PaintImage>>,
+    paints: PaintIndex,
     // A toon may also be referenced by a model as a local texture. Only
     // reclaim entries and decoded-byte budgets owned solely by the folder.
     shared_only: HashMap<PathBuf, usize>,
@@ -1155,6 +1160,7 @@ impl MipmapRequest {
         let mut next = (*self.base).clone();
         next.settings.mipmaps = self.uploader.settings.mipmaps;
         next.remaining = TEXTURE_BUDGET;
+        next.paints.clear();
         let mut last_submit = next.remaining;
         // Reserve space for the working set before retrying missing images.
         // A half-written replacement must never blank a working material.
@@ -1163,7 +1169,8 @@ impl MipmapRequest {
                 continue;
             }
             let before = next.remaining;
-            *view = Some(self.uploader.load_paint(path, &mut next.remaining)
+            let index = (!next.shared_only.contains_key(path)).then_some(&mut next.paints);
+            *view = Some(self.uploader.load_paint(path, &mut next.remaining, index)
                 .with_context(|| format!("テクスチャを再読み込みできません: {}", path.display()))?);
             if let Some(bytes) = next.shared_only.get_mut(path) {
                 *bytes = before - next.remaining;
@@ -1177,7 +1184,8 @@ impl MipmapRequest {
             for (path, view) in &mut next.images {
                 if view.is_some() { continue; }
                 let before = next.remaining;
-                *view = self.uploader.load_paint(path, &mut next.remaining);
+                let index = (!next.shared_only.contains_key(path)).then_some(&mut next.paints);
+                *view = self.uploader.load_paint(path, &mut next.remaining, index);
                 if let Some(cost) = next.shared_only.get_mut(path) {
                     *cost = before - next.remaining;
                 }
@@ -1245,7 +1253,7 @@ impl ToonRequest {
                     .entry(path.clone())
                     .or_insert_with(|| {
                         let before = next.remaining;
-                        let view = self.uploader.load_paint(&path, &mut next.remaining);
+                        let view = self.uploader.load_paint(&path, &mut next.remaining, None);
                         next.shared_only.insert(path, before - next.remaining);
                         view
                     })
@@ -1394,6 +1402,50 @@ fn preview_quality_keeps_meshes_and_matches_a_fresh_renderer() -> Result<()> {
         assert_eq!(mesh.indices, indices);
     }
     println!("{} / {at} F / {} actors / {} textures / {samples} samples / screen={screen}", gpu.adapter_name, models.len(), textures.len());
+    Ok(())
+}
+
+#[test]
+#[ignore = "requires a preview GPU"]
+fn texture_aliases_share_storage_until_one_image_changes() -> Result<()> {
+    let dir = std::env::temp_dir().join(format!("M3WE-alias-{}", crate::project::guid()?));
+    std::fs::create_dir(&dir)?;
+    let a = dir.join("a.png");
+    let b = dir.join("b.png");
+    let solid = |alpha| image::RgbaImage::from_pixel(4, 4, image::Rgba([32, 64, 128, alpha]));
+    solid(255).save(&a)?;
+    std::fs::copy(&a, &b)?;
+    let mut model = Model::default();
+    model.vertices.resize(3, Default::default());
+    model.indices = vec![0, 1, 2];
+    model.materials.push(crate::model::Material {
+        count: 3, texture: Some(a.clone()), sphere: Some(b.clone()),
+        ..Default::default()
+    });
+    let mut gpu = Renderer::for_preview(LiveQuality::default())?;
+    gpu.upload(&[&model])?;
+    let check = |gpu: &Renderer, same: bool| {
+        let textures = gpu.textures.as_ref().unwrap();
+        let left = textures.images[&a].as_ref().unwrap();
+        let right = textures.images[&b].as_ref().unwrap();
+        assert_eq!(gpu.texture_counts, (2, 0));
+        assert_eq!(left.view == right.view, same);
+        assert!(!left.has_alpha);
+        assert_eq!(right.has_alpha, !same);
+        assert_eq!(TEXTURE_BUDGET - textures.remaining, if same { 64 } else { 128 });
+    };
+    check(&gpu, true);
+    solid(128).save(&b)?;
+    let split = gpu.reload_request(&[&model]).unwrap().reload()?;
+    assert!(gpu.accept_toon(split));
+    check(&gpu, false);
+    std::fs::copy(&a, &b)?;
+    let joined = gpu.reload_request(&[&model]).unwrap().reload()?;
+    assert!(gpu.accept_toon(joined));
+    check(&gpu, true);
+    std::fs::remove_file(a)?;
+    std::fs::remove_file(b)?;
+    std::fs::remove_dir(dir)?;
     Ok(())
 }
 
@@ -3319,15 +3371,46 @@ impl Uploader {
         tex.create_view(&Default::default())
     }
 
-    fn load_paint(&self, path: &Path, remaining: &mut usize) -> Option<PaintImage> {
+    fn load_paint(
+        &self,
+        path: &Path,
+        remaining: &mut usize,
+        index: Option<&mut PaintIndex>,
+    ) -> Option<PaintImage> {
+        use std::io::{Cursor, Read};
         let max = self.device.limits().max_texture_dimension_2d.min(8192);
         // Resolve again on reload so a replacement file cannot silently
         // redirect the previously approved local texture path.
         let path = crate::project::local(path, false).ok()?;
-        let rgba = crate::export::read_rgba(&path, max, (*remaining).min(256 << 20) as u64).ok()?;
+        let limit = (*remaining).min(256 << 20) as u64;
+        let reader = image::ImageReader::open(&path).ok()?.with_guessed_format().ok()?;
+        let mut key = None;
+        // Hash and decode the same bounded snapshot. Large files still stream
+        // through the original decoder, and switchable toon folders retain
+        // independent ownership so replacing one can reclaim its full cost.
+        let rgba = if let Some(paints) = index.as_deref()
+            && let Some(format) = reader.format()
+            && let Ok(meta) = std::fs::metadata(&path)
+            && meta.len() <= 32 << 20
+        {
+            let mut data = Vec::with_capacity(meta.len() as usize);
+            reader.into_inner().take(meta.len() + 1).read_to_end(&mut data).ok()?;
+            if data.len() as u64 != meta.len() { return None; }
+            key = crate::model::pmd_digest(&data).map(|digest| (format, digest));
+            if let Some(existing) = key.and_then(|k| paints.get(&k)) {
+                return Some(existing.clone());
+            }
+            crate::export::decode_rgba(image::ImageReader::with_format(Cursor::new(data), format), max, limit)
+        } else {
+            crate::export::decode_rgba(reader, max, limit)
+        }.ok()?;
         *remaining = remaining.checked_sub(rgba.as_raw().len())?;
         let has_alpha = rgba.as_raw().chunks_exact(4).any(|pixel| pixel[3] != 255);
-        Some(PaintImage { view: self.paint(rgba), has_alpha })
+        let paint = PaintImage { view: self.paint(rgba), has_alpha };
+        if let (Some(key), Some(paints)) = (key, index) {
+            paints.insert(key, paint.clone());
+        }
+        Some(paint)
     }
 
     pub(crate) fn prepare(
@@ -3358,6 +3441,7 @@ impl Uploader {
         // Copy path keys and reference-counted views on the worker, never
         // texture contents. The size limit covers the entire resulting scene.
         let mut images = previous.map_or_else(HashMap::new, |old| old.images.clone());
+        let mut paints = previous.map_or_else(PaintIndex::new, |old| old.paints.clone());
         let mut shared_only = previous.map_or_else(HashMap::new, |old| old.shared_only.clone());
         let mut texture_budget = previous.map_or(TEXTURE_BUDGET, |old| old.remaining);
         let mut last_submit = texture_budget;
@@ -3369,7 +3453,7 @@ impl Uploader {
                 .entry(path.clone())
                 .or_insert_with(|| {
                     let before = texture_budget;
-                    let view = self.load_paint(path, &mut texture_budget);
+                    let view = self.load_paint(path, &mut texture_budget, (!shared).then_some(&mut paints));
                     if shared {
                         shared_only.insert(path.clone(), before - texture_budget);
                     }
@@ -3657,6 +3741,7 @@ impl Uploader {
             device: self.device.clone(),
             textures: Arc::new(SceneTextures {
                 images,
+                paints,
                 shared_only,
                 remaining: texture_budget,
                 white,

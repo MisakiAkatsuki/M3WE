@@ -225,7 +225,7 @@ pub(crate) mod sequence_render;
 mod export_poses;
 pub(crate) use media_audio::{audio_extension, decode_audio};
 pub(crate) use media_audio::{AudioEdit,decode_sequence};
-pub(crate) use media_dds::read_rgba;
+pub(crate) use media_dds::{decode_rgba, read_rgba};
 pub use media_plate::{Plate, PlateLayer};
 pub use media_preview::{PreviewFrame, preview_file, preview_layer};
 
