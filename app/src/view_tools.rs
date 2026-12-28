@@ -220,6 +220,7 @@ impl crate::studio::Adjust {
         }
         let dir = a.direction;
         let mut k = a.saved.clone();
+        k.seed_camera(&d.scene, d.frame);
         let t = d.frame as f32;
         let mode = d.insertion();
         if dir == Vec3::ZERO {

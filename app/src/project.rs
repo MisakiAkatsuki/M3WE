@@ -79,7 +79,7 @@ struct Document {
     height: u32,
     end: u32,
     actors: Vec<Reference>,
-    #[serde(default, skip_serializing_if = "crate::rig::Rig::standard")]
+    #[serde(default, skip_serializing_if = "crate::rig::Rig::can_omit")]
     rig: crate::rig::Rig,
     camera: Vec<CameraKey>,
     lights: Vec<LightKey>,
@@ -845,6 +845,7 @@ pub fn open(path: &Path) -> Result<(Scene, Settings)> {
             } else {
                 open_model(&path)?
             });
+            scene.frame_first_model();
             Ok(scene)
         }
         _ => bail!("M3WE プロジェクト（.m3we）、PMM、PMD、PMX、X、VAC のいずれかを選択してください"),

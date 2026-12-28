@@ -256,7 +256,7 @@ pub(crate) fn view_of_track(s: &Scene, f: f32, index: usize) -> Camera {
         values.get(i)?.get(b).copied()
     };
     let basis=parenting::track_mount(keys, f, &mut get);
-    let world=parenting::transform(sample_view(s,f,keys),basis);
+    let world=parenting::transform(sample_view(s,f,index),basis);
     crate::target_camera::evaluate(s,index,f,world,get)
 }
 pub(crate) fn view_with_rigs(s:&Scene,f:f32,rigs:&[Skeleton])->Camera{
@@ -264,13 +264,13 @@ pub(crate) fn view_with_rigs(s:&Scene,f:f32,rigs:&[Skeleton])->Camera{
     let keys=s.camera_track(index);
     let get=|i:usize,b:usize| rigs.get(i)?.get(b).copied();
     let base=parenting::track_mount(keys,f,get);
-    crate::target_camera::evaluate(s,index,f,parenting::transform(sample_view(s,f,keys),base),get)
+    crate::target_camera::evaluate(s,index,f,parenting::transform(sample_view(s,f,index),base),get)
 }
 pub fn view_with_pose(s: &Scene, f: f32, poses: &[Pose]) -> Camera {
     track_view_with_pose(s, f, poses, s.rig.output_at(f as u32))
 }
 pub(crate) fn track_view_with_pose(s: &Scene, f: f32, poses: &[Pose], index:usize) -> Camera {
-    projected_camera(s, f, poses, index, sample_view(s, f, s.camera_track(index)))
+    projected_camera(s, f, poses, index, sample_view(s, f, index))
 }
 pub(crate) fn projected_camera(s:&Scene, f:f32, poses:&[Pose], index:usize, local:Camera)->Camera {
     let get=|i:usize,b:usize| {
@@ -284,9 +284,10 @@ pub(crate) fn projected_camera(s:&Scene, f:f32, poses:&[Pose], index:usize, loca
     crate::target_camera::evaluate(s,index,f,parenting::transform(local,base),get)
 }
 pub(crate) fn local_view(s: &Scene, f: f32) -> Camera {
-    sample_view(s, f, &s.camera)
+    sample_view(s, f, s.rig.camera)
 }
-fn sample_view(s: &Scene, f: f32, track: &[CameraKey]) -> Camera {
+fn sample_view(s: &Scene, f: f32, index: usize) -> Camera {
+    let track = s.camera_track(index);
     let mut c = Camera {
         aspect: s.width.max(1) as f32 / s.height.max(1) as f32,
         ..Default::default()
@@ -303,6 +304,9 @@ fn sample_view(s: &Scene, f: f32, track: &[CameraKey]) -> Camera {
         c.distance = a.distance + (b.distance - a.distance) * d;
         c.fov = a.fov + (b.fov - a.fov) * l;
         c.perspective = a.perspective;
+    } else if index == 0 && let Some(view) = s.rig.framing {
+        c.target = view.target;
+        c.distance = view.distance;
     }
     s.illumination(f, &mut c);
     if let Some((a, b, u)) = between(&s.shadows, f, |k| k.frame) {

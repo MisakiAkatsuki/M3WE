@@ -121,6 +121,7 @@ pub(crate) struct MarkerChange {
 // redo moves it back, so neither operation copies or reopens a model.
 struct Addition {
     stored: Option<crate::motion::Actor>,
+    framing: Option<crate::viewport::Framing>,
     orbit: Option<scene::Camera>,
     follow: crate::camera_follow::State,
     fit: bool,
@@ -977,12 +978,16 @@ impl Document {
     pub(crate) fn append_actor(&mut self, actor: crate::motion::Actor, focus: bool, solo: bool) {
         let index = self.scene.actors.len();
         let mut change = Box::new(Addition {
+            framing: self.scene.rig.framing,
             stored: None, orbit: self.orbit, follow: self.follow.clone(),
             fit: self.fit_work_pending, solo: self.isolate_selected, opacity: self.preview_opacity,
             previous_view: self.before_model_preview,
             selection: (self.target.clone(), self.axis, self.edit_cursor()),
         });
         self.scene.actors.push(actor);
+        if index == 0 && !self.follow.explicit_output && self.imported_project.is_none() {
+            self.scene.frame_first_model();
+        }
         self.refresh_toon();
         let previous = change.selection.clone();
         if focus {
@@ -1486,6 +1491,7 @@ impl Document {
                 }
             }
             HistoryChange::Addition(change) => {
+                let framing = self.scene.rig.framing;
                 let opacity = self.preview_opacity;
                 let solo = self.isolate_selected;
                 let previous_view = self.before_model_preview;
@@ -1500,6 +1506,7 @@ impl Document {
                     let last = self.scene.actors.len() - 1;
                     change.stored = Some(self.remove_actor_at(last, false).expect("last actor exists"));
                 }
+                self.scene.rig.framing = std::mem::replace(&mut change.framing, framing);
                 self.preview_opacity = std::mem::replace(&mut change.opacity, opacity);
                 self.isolate_selected = std::mem::replace(&mut change.solo, solo);
                 self.before_model_preview = std::mem::replace(&mut change.previous_view, previous_view);

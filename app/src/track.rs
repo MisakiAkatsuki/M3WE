@@ -104,6 +104,17 @@ pub(crate) fn shift_conflict_in<T>(
     None
 }
 
+// Only materialise the initial view while sampling or inserting the very
+// first key. Selection, import collisions and history see the true empty row.
+fn initial_camera(scene: &Scene, frame: u32) -> Option<CameraKey> {
+    if scene.rig.camera != 0 { return None; }
+    let framing = scene.rig.framing?;
+    Some(CameraKey {
+        target: framing.target, distance: framing.distance,
+        ..CameraKey::sample(&[], frame as f32)
+    })
+}
+
 impl Target {
     /// Fit directly from the selected row. Resolve the model and channel once
     /// for the entire pass, even when all the keys are within the viewport.
@@ -116,6 +127,10 @@ impl Target {
         holds: &crate::graph::BoneHolds,
         mut visit: impl FnMut([f32; 8]),
     ) {
+        if *self == Target::Camera && scene.camera.is_empty() {
+            visit(self.graph_values(scene, left, speed));
+            return;
+        }
         let end = scene.end as f32;
         let bone = matches!(self, Self::Bone(..));
         fn sample<T: Channel>(
@@ -592,7 +607,10 @@ impl Target {
             return None;
         }
         match self {
-            Self::Camera => put_key(&mut s.camera, frame, axis, value, mode),
+            Self::Camera => {
+                let first = if s.camera.is_empty() { initial_camera(s, frame) } else { None };
+                put_sampled_key(&mut s.camera, frame, axis, value, mode, first);
+            }
             Self::Light => put_key(&mut s.lights, frame, axis, value, mode),
             Self::Wind => put_key(&mut s.wind, frame, axis, value, mode),
             Self::Accessory(i) => put_key(
@@ -1302,6 +1320,11 @@ impl Keys {
         with_keys!(self, v => selected_bounds(v, frames, axis))
     }
 
+    pub(crate) fn seed_camera(&mut self, scene: &Scene, frame: u32) {
+        if let Self::Camera(keys) = self && keys.is_empty() && let Some(key) = initial_camera(scene, frame) {
+            keys.push(key);
+        }
+    }
     pub fn put(&mut self, f: u32, axis: usize, value: f32) {
         self.put_mode(f, axis, value, Insertion::Split)
     }
@@ -1896,6 +1919,11 @@ pub(crate) fn graph_speed(a: [f32; 8], b: [f32; 8], bone: bool, frames: f32) -> 
 }
 impl Target {
     pub(crate) fn graph_values(&self, scene: &Scene, at: f32, speed: bool) -> [f32; 8] {
+        if !speed && *self == Target::Camera && scene.camera.is_empty()
+            && let Some(key) = initial_camera(scene, 0)
+        {
+            return key.components();
+        }
         read_lane!(self, scene, graph_components, at, speed, matches!(self, Self::Bone(..)), scene.end as f32)
     }
 }

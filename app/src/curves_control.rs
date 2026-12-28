@@ -2578,6 +2578,7 @@ impl Document {
                 } else {
                     crate::track::Insertion::Linear
                 };
+                keys.seed_camera(&self.scene, frame);
                 let value = keys.value(frame as f32, 0);
                 ensure!(value.is_finite(), "記録対象の値を確認してください");
                 keys.put_mode(frame, 0, value, mode);

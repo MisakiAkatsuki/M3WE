@@ -1259,13 +1259,14 @@ pub(crate) fn set_keys(d: &mut Document, args: &Json) -> Result<Json> {
                     key.rot = scene::rotate(rotation);
                 }
             } else {
+                let sampled = t.sample_values(&d.scene, at);
                 if !exists {
-                    for axis in 0..t.labels().len() {
-                        result.put(f, axis, source.value(at, axis))
+                    for (axis, &value) in sampled.iter().enumerate().take(t.labels().len()) {
+                        result.put(f, axis, value)
                     }
                 }
                 for (&axis, &v) in &row.values {
-                    if source.value(at, axis) != v { axes |= 1 << axis; }
+                    if sampled[axis] != v { axes |= 1 << axis; }
                     result.put(f, axis, v);
                 }
             }
