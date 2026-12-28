@@ -1718,6 +1718,38 @@ impl Keys {
         self.retime_checked(selected, remap).ok()
     }
 
+    /// Run before an explicit time reversal. Each key owns its incoming
+    /// segment. Transfer that curve to the segment's new destination, while
+    /// keeping the curve entering the whole range on the new first key.
+    pub(crate) fn reverse_selected_curves(&mut self, selected: &Selection, from: u32, to: u32) {
+        fn reverse<T: Channel>(keys: &mut [T], selected: &Selection, from: u32, to: u32) {
+            let lo = keys.partition_point(|k| k.frame() < from);
+            let hi = keys.partition_point(|k| k.frame() <= to);
+            // A skipped key breaks the segment correspondence. In that case
+            // keep all curves with their keys, like an ordinary move.
+            if hi <= lo + 1 || hi - lo != selected.len()
+                || !keys[lo..hi].iter().map(Channel::frame).eq(selected.iter().copied())
+            {
+                return;
+            }
+            let first = keys[lo].curves_mut().to_vec();
+            for i in lo + 1..hi {
+                let (prev, next) = keys.split_at_mut(i);
+                for (out, curve) in prev[i - 1].curves_mut().iter_mut().zip(next[0].curves_mut()) {
+                    let [a, b, c, d] = *curve;
+                    *out = [c, d, a, b].map(|v| 127u8.saturating_sub(v));
+                }
+            }
+            keys[hi - 1].curves_mut().copy_from_slice(&first);
+        }
+        match self {
+            Self::Camera(keys) => reverse(keys, selected, from, to),
+            Self::Bone(keys) => reverse(keys, selected, from, to),
+            Self::Accessory(keys) => reverse(keys, selected, from, to),
+            _ => (),
+        }
+    }
+
     /// Merge the ordered selection with its channel once. Most moves preserve
     /// key order, so only crossings need a collision search and a sort.
     pub(crate) fn retime_checked(

@@ -1509,6 +1509,11 @@ impl Document {
     pub(crate) fn remap_group(&mut self, remap: impl Fn(u32) -> Option<u32>) -> Result<()> {
         self.remap_tracks(remap, None)
     }
+    pub(crate) fn reverse_group(&mut self) -> Result<()> {
+        let (a, b) = self.sheet_limits().filter(|(a, b)| a < b)
+            .context("異なる時刻のキーを選択してください")?;
+        self.remap_edited_tracks(|f| (a + b).checked_sub(f), None, None, Some((a, b)))
+    }
     pub(crate) fn scale_graph_values(&mut self,axis:usize,upper:bool,by:f32)->Result<()> {
         ensure!(self.timeline.mode==Mode::Graph && axis==self.axis && self.sel.len()>=2
             && by.is_finite(),"高さを変えるキーを選び直してください");
@@ -1542,14 +1547,17 @@ impl Document {
             return Ok(())
         }
         let (to,_)=self.nudge_range(delta)?;
-        self.remap_edited_tracks(|f|f.checked_add_signed(delta),Some(delta),Some((axis,change)))?;
+        self.remap_edited_tracks(|f|f.checked_add_signed(delta),Some(delta),Some((axis,change)),None)?;
         self.reveal_retimed_start(to);
         Ok(())
     }
     fn remap_tracks(&mut self, remap: impl Fn(u32) -> Option<u32>, translation: Option<i32>) -> Result<()> {
-        self.remap_edited_tracks(remap,translation,None)
+        self.remap_edited_tracks(remap,translation,None,None)
     }
-    fn remap_edited_tracks(&mut self, remap: impl Fn(u32) -> Option<u32>, translation: Option<i32>, adjustment: Option<(usize,f32)>) -> Result<()> {
+    fn remap_edited_tracks(
+        &mut self, remap: impl Fn(u32) -> Option<u32>, translation: Option<i32>,
+        adjustment: Option<(usize,f32)>, reverse: Option<(u32,u32)>,
+    ) -> Result<()> {
         if self.timeline.mode == Mode::Controls {
             return self.remap_controls(remap, false, translation.is_some());
         }
@@ -1598,6 +1606,9 @@ impl Document {
             }
             let replaced = next.overwritten(frames, translation.unwrap_or(0));
             if !replaced.is_empty() { next.remove(&replaced); }
+            if let Some((from, to)) = reverse {
+                next.reverse_selected_curves(frames, from, to);
+            }
             let shifted = next.retime_checked(frames, &remap).map_err(|err| {
                 use crate::track::RetimeError::*;
                 let track = self.sheet_track_title(target);
@@ -3177,6 +3188,53 @@ mod tests {
             (Target::Light, Selection::from([5])),
         ]));
         d
+    }
+
+    #[test]
+    fn reverse_time_keeps_boundary_curves_and_skips_sparse_rows() -> anyhow::Result<()> {
+        let mut scene = crate::scene::blank();
+        scene.camera = [(15, [1, 2, 3, 4]), (30, [5, 6, 7, 8]), (48, [10, 20, 80, 90]),
+            (90, [30, 40, 100, 110]), (120, [2, 3, 4, 5])]
+            .map(|(frame, curve)| CameraKey {
+                frame, curves: [curve; 6], fov: 30., distance: -40., ..Default::default()
+            }).into();
+        let mut d = Document::new(scene, None);
+        d.timeline.mode = Mode::Overview;
+        let original = d.scene.camera.clone();
+        let all = Group::from([(Target::Camera, Selection::from([30, 48, 90]))]);
+        d.set_group(all.clone());
+        d.reverse_group()?;
+        let new = &d.scene.camera;
+        assert_eq!(new[0], original[0]);
+        assert_eq!(new[1].curves, original[1].curves);
+        assert_eq!(new[2].frame, 72);
+        assert_eq!(new[2].curves, [[27, 17, 97, 87]; 6]);
+        assert_eq!(new[3].curves, [[47, 37, 117, 107]; 6]);
+        for (i, j) in [(2,3), (3,2)] {
+            for t in [0.25,0.5,0.75] {
+                let forward=crate::scene::ease(original[j].curves[0], 1.-t);
+                let backward=crate::scene::ease(new[i].curves[0], t);
+                assert!((forward+backward-1.).abs()<0.00001);
+            }
+        }
+        assert_eq!(new[4], original[4]);
+        d.history(false);
+        assert_eq!(d.scene.camera, original);
+
+        d.set_group(Group::from([(Target::Camera, Selection::from([30, 90]))]));
+        d.reverse_group()?;
+        assert_eq!(d.scene.camera[1].curves, original[3].curves);
+        assert_eq!(d.scene.camera[2], original[2]);
+        assert_eq!(d.scene.camera[3].curves, original[1].curves);
+        d.history(false);
+
+        // A plain remap can cross the same keys without requesting reversal.
+        d.set_group(all);
+        d.remap_group(|f| Some(120 - f))?;
+        assert_eq!(d.scene.camera[1].curves, original[3].curves);
+        assert_eq!(d.scene.camera[2].curves, original[2].curves);
+        assert_eq!(d.scene.camera[3].curves, original[1].curves);
+        Ok(())
     }
 
     #[test]
