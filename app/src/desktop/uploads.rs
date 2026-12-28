@@ -109,17 +109,17 @@ impl Editor {
         if state.failure.is_some(){return Ok(false)}
         let Some(gpu)=self.gpu.as_mut() else{self.init_gpu()?;return Ok(false)};
         let d=&self.tabs[self.index];
-        let toon=d.output.toon_folder();
+        let toon=d.output.toon_source();
         if self.owner.is_some()||gpu.has_cached_tab(id){
             let outgoing=self.owner.take().map(|i|state.key(i));
-            if gpu.switch_tab(outgoing,key,toon){
+            if gpu.switch_tab(outgoing,key,&toon){
                 self.owner=Some(id);
                 state.reused=true;
                 return Ok(true)
             }
         }
         if d.scene.actors.is_empty(){
-            gpu.shared_toon.clone_from(toon);
+            gpu.shared_toon=toon;
             gpu.upload(&[])?;
             self.owner=Some(id);
             return Ok(true)
@@ -129,10 +129,9 @@ impl Editor {
         startup::mark("upload-start");
         let worker=gpu.tab_uploader(&models);
         let models=models.iter().map(|m|m.preview_copy()).collect::<Vec<_>>();
-        let directory=toon.clone();
         let tx=self.tx.clone();
         std::thread::Builder::new().name("M3WE model transfer".into()).spawn(move||{
-            let result=safely(||worker.prepare(&models.iter().collect::<Vec<_>>(),directory).map(Box::new));
+            let result=safely(||worker.prepare(&models.iter().collect::<Vec<_>>(),toon).map(Box::new));
             startup::mark("upload-finish");
             let _=tx.send(Mail::Preview(Ready::Scene(key,result)));
         })?;

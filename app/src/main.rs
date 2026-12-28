@@ -641,7 +641,7 @@ fn cli(args: &[String]) -> Result<()> {
     let mut r = render::Renderer::new()?;
     let ready = Instant::now();
     r.style = settings.job.style.clone();
-    r.shared_toon = settings.job.toon_folder().clone();
+    r.shared_toon = settings.job.toon_source();
     r.surfaces.clone_from(&settings.job.surfaces);
     r.draw_order.clone_from(&s.draw_order);
     r.upload(&s.actors.iter().map(|a| &a.model).collect::<Vec<_>>())?;

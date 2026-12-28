@@ -512,7 +512,7 @@ impl Surface {
         renderer.capture_aspect = Some(width as f32 / height as f32);
         renderer.surfaces.clone_from(&job.surfaces);
         renderer.draw_order.clone_from(&s.draw_order);
-        renderer.shared_toon = job.toon_folder().clone();
+        renderer.shared_toon = job.toon_source();
         renderer.style.mipmaps = job.mipmaps;
         renderer.style.transparent = assembly.is_some() || job.use_plate || job.transparent && job.format.alpha();
         renderer.upload(&s.actors.iter().map(|a| &a.model).collect::<Vec<_>>())?;
