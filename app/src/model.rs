@@ -657,6 +657,30 @@ impl Default for Material {
     }
 }
 
+impl Material {
+    // PMD and MMD's X accessories can combine two image names in one field.
+    // Resolve each independently so a missing reflection never hides the paint.
+    fn load_mmd_maps(&mut self, root: &Path, names: &str) {
+        for path in names.split('*').map(str::trim).filter(|s| !s.is_empty()) {
+            let lower = path.to_ascii_lowercase();
+            if lower.ends_with(".sph") || lower.ends_with(".spa") {
+                self.sphere_add = lower.ends_with(".spa");
+                self.sphere = texture(root, path);
+                let mode = if self.sphere_add { 2 } else { 1 };
+                self.sphere_mode = if self.sphere.is_some() { mode } else { 0 };
+                if self.sphere.is_none() {
+                    self.missing(1, path, mode);
+                }
+            } else {
+                self.texture = texture(root, path);
+                if self.texture.is_none() {
+                    self.missing(0, path, 0);
+                }
+            }
+        }
+    }
+}
+
 /// Model-defined end of the on-screen bone. This is independent of the
 /// transform parent (e.g. two arm bones can share one parent).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -1135,36 +1159,10 @@ impl Binary<'_> {
             let edge = self.u8()? != 0;
             let count = self.u32()?;
             let paths = self.fixed(20)?;
-            let mut base = None;
-            let mut sphere = None;
-            let mut sphere_add = false;
-            let mut unresolved = Material::default();
-            for path in paths.split('*').map(str::trim).filter(|s| !s.is_empty()) {
-                let lower = path.to_ascii_lowercase();
-                if lower.ends_with(".sph") || lower.ends_with(".spa") {
-                    sphere = texture(root, path);
-                    sphere_add = lower.ends_with(".spa");
-                    if sphere.is_none(){unresolved.missing(1,path,if sphere_add{2}else{1})}
-                } else {
-                    base = texture(root, path);
-                    if base.is_none(){unresolved.missing(0,path,0)}
-                }
-            }
-            model.materials.push(Material {
+            let mut material = Material {
                 name: format!("材質 {}", model.materials.len() + 1),
-                unresolved:unresolved.unresolved,
                 shared_toon,
                 neutral_toon: shared_toon == u8::MAX,
-                sphere_mode: if sphere.is_none() {
-                    0
-                } else if sphere_add {
-                    2
-                } else {
-                    1
-                },
-                texture: base,
-                sphere,
-                sphere_add,
                 diffuse,
                 power,
                 specular,
@@ -1173,7 +1171,9 @@ impl Binary<'_> {
                 count,
                 double_sided: diffuse.w < 1.,
                 ..Default::default()
-            });
+            };
+            material.load_mmd_maps(root, &paths);
+            model.materials.push(material);
         }
         let mut twists = vec![];
         for _ in 0..self.u16()? {
@@ -2427,8 +2427,7 @@ impl<'a> XParser<'a> {
             self.block()?;
             if key.eq_ignore_ascii_case("TextureFilename") {
                 let filename = self.next()?;
-                m.texture = texture(self.root, &filename);
-                if m.texture.is_none(){m.missing(0,&filename,0)}
+                m.load_mmd_maps(self.root, &filename);
             }
             self.skip()?;
         }
@@ -2695,6 +2694,47 @@ mod x_tests {
             assert!(parse(&data[..data.len() - 4]).is_err());
         }
         assert!(parse(b"xof 0303bin 0064\x07\0\xff\xff\xff\xff").is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn x_materials_split_paint_and_sphere_maps() -> Result<()> {
+        let dir = std::env::temp_dir().join(format!("M3WE-x-maps-{}", crate::project::guid()?));
+        fs::create_dir(&dir)?;
+        let root = dir.canonicalize()?;
+        let paint = root.join("paint.tga");
+        let reflection = root.join("light.SPH");
+        fs::write(&paint, [1])?;
+        fs::write(&reflection, [2])?;
+        let mut model = Model::default();
+        read_x(br#"xof 0303txt 0032
+            Mesh { 4;0;0;0;,1;0;0;,1;1;0;,0;1;0;;
+                3;3;0,1,2;,3;0,2,3;,3;0,3,1;;
+                MeshMaterialList {3;3;0,1,2;;
+                    Material a {1;1;1;1;;4;0;0;0;;0;0;0;;TextureFilename {"paint.tga*light.SPH";}}
+                    Material b {1;1;1;1;;4;0;0;0;;0;0;0;;TextureFilename {"light.SPH";}}
+                    Material c {1;1;1;1;;4;0;0;0;;0;0;0;;TextureFilename {"paint.tga*lost.spa";}}
+                }
+            }"#, &root, &mut model)?;
+        let mats = &model.materials;
+        assert_eq!(mats[0].texture.as_ref(), Some(&paint));
+        assert!(mats[1].texture.is_none());
+        for mat in &mats[..2] {
+            assert_eq!(mat.sphere.as_ref(), Some(&reflection));
+            assert_eq!(mat.sphere_mode, 1);
+            assert!(!mat.sphere_add);
+        }
+        assert_eq!(mats[2].texture.as_ref(), Some(&paint));
+        assert!(mats[2].sphere.is_none() && mats[2].sphere_add);
+        assert_eq!(model.missing_images(), ["lost.spa"]);
+        let light = root.join("lost.spa");
+        fs::write(&light, [3])?;
+        model.link_images(&images::Links::from([("lost.spa".into(), light.clone())]));
+        assert_eq!(model.materials[2].sphere_mode, 2);
+        assert_eq!(model.materials[2].sphere.as_ref(), Some(&light));
+        assert!(model.missing_images().is_empty());
+        for path in [light, paint, reflection] { fs::remove_file(path)?; }
+        fs::remove_dir(dir)?;
         Ok(())
     }
 

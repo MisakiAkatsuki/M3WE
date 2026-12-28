@@ -383,6 +383,18 @@ fn read_ramp(y: f32, pad: f32) -> vec3f {
 fn unit_normal(n:vec3f) -> vec3f {
     return n * inverseSqrt(max(dot(n,n),1e-12));
 }
+fn apply_sphere(diffuse:vec3f, mode:f32, n:vec3f, extra_uv:vec2f) -> vec3f {
+    if mode <= 0.0 { return diffuse; }
+    // Sphere maps follow the view-space normal, independently of the
+    // diffuse UVs. Clamp within the edge texels of the reflection map.
+    let direction = vec2f(dot(n, camera.right.xyz), -dot(n, camera.up.xyz));
+    let pad = vec2f(0.5) / vec2f(textureDimensions(sphere_map));
+    let uv = clamp(direction * 0.5 + vec2f(0.5), pad, vec2f(1.0) - pad);
+    let sample_color = textureSampleLevel(sphere_map, linear_repeat, select(uv,extra_uv,mode>2.5), 0.0).rgb;
+    let additive = mode > 1.5 && mode < 2.5;
+    let reflection = tint(sample_color,material.sphere_tint,material.sphere_add,select(1.0,0.0,additive));
+    return select(diffuse * reflection, diffuse + reflection, additive);
+}
 @fragment fn shade(v: Surface) -> @location(0) vec4f {
     // Derivatives must be taken before any alpha or material divergence.
     let du = dpdx(v.uv);
@@ -487,7 +499,8 @@ fn shade_body(v:Surface,du:vec2f,dv:vec2f,n:vec3f,l:vec3f,d:f32,footprint_d:f32,
         }
         let direct = camera.light_color.rgb + fill + vec3f(shape);
         let color = material.ambient.rgb + material.diffuse.rgb * direct;
-        return surface_color(saturate(saturate(color) * texture_color + shine), alpha,ray);
+        let base = apply_sphere(saturate(color) * texture_color,mode,n,v.extra_uv);
+        return surface_color(saturate(base + shine), alpha,ray);
     }
     let band = smoothstep(0.13-footprint_d,0.13+footprint_d,d);
     var shade_color = vec3f(0.6,0.63,0.72);
@@ -537,17 +550,7 @@ fn shade_body(v:Surface,du:vec2f,dv:vec2f,n:vec3f,l:vec3f,d:f32,footprint_d:f32,
     }
     diffuse += material.diffuse.rgb * texture_color * fill;
     diffuse *= 1.0 - 0.38 * saturate(v.occlusion);
-    if mode > 0.0 {
-        // Sphere maps follow the view-space normal, independently of the
-        // diffuse UVs. Clamp within the edge texels of the reflection map.
-        let direction = vec2f(dot(n, camera.right.xyz), -dot(n, camera.up.xyz));
-        let pad = vec2f(0.5) / vec2f(textureDimensions(sphere_map));
-        let uv = clamp(direction * 0.5 + vec2f(0.5), pad, vec2f(1.0) - pad);
-        let sample_color = textureSampleLevel(sphere_map, linear_repeat, select(uv,v.extra_uv,mode>2.5), 0.0).rgb;
-        let additive = mode > 1.5 && mode < 2.5;
-        let reflection = tint(sample_color,material.sphere_tint,material.sphere_add,select(1.0,0.0,additive));
-        diffuse = select(diffuse * reflection, diffuse + reflection, additive);
-    }
+    diffuse = apply_sphere(diffuse,mode,n,v.extra_uv);
     return surface_color(saturate(diffuse + shine), alpha,ray);
 }
 
