@@ -473,7 +473,9 @@ mod native {
     fn projected_light(part: &Part) -> bool {
         let a = &part.active;
         if a[3][0] <= 0.5 || part.cast_shadow || a[0][3] >= 0.999
-            || part.screen.is_some()
+            // A sphere-mapped object (e.g. translucent ice) can be as bright as
+            // a light. Keep its geometry even when its sphere map is toggled off.
+            || part.screen.is_some() || part.original[1][3] > 0.
             // MMD can now shade highlights on translucent projected lights in the raster pass.
             || (a[0][3] >= 0.99 && a[2][3] > 0. && a[2][..3].iter().any(|&s| s > 0.))
         {
@@ -586,7 +588,7 @@ mod native {
                     } else {
                         0
                     };
-                    let sphere = if reflections && !is_x && a[1][3] > 0. {
+                    let sphere = if reflections && a[1][3] > 0. {
                         tiles.slot(&part.sphere_view, &part.material, Plane::Sphere)
                     } else {
                         0
