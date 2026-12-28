@@ -1,6 +1,6 @@
 [package]
 name = "m3we"
-version = "26.1228.3"
+version = "26.1229.1"
 license = "MIT"
 edition = "2024"
 publish = false

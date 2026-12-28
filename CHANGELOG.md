@@ -1,5 +1,17 @@
 # M3WE の変更履歴
 
+## 20261229.1
+
+### 日本語
+
+- PMD・PMXモデルで共通トゥーンの画像が見つからないときに、顔や衣装に不自然な灰色の影が出る問題を修正しました。
+- PMD・PMXモデルを単独で開くときや空のシーンに追加するときに、頭や装備まで画面に収まるようカメラの初期位置を自動調整します。設定済みの構図は維持されます。
+
+### English
+
+- Fixed unnatural gray shadows on faces and clothing when M3WE could not find the shared toon textures for a PMD or PMX model.
+- When you open a PMD or PMX model on its own or add the first model to an empty scene, the camera now adjusts to fit the entire model, including headwear and equipment. Existing camera settings are preserved.
+
 ## 20261228.3
 
 ### 日本語
