@@ -43,7 +43,7 @@ const TARGET: &str = if cfg!(windows) { WINDOWS } else { MAC };
 const MANIFEST_LIMIT: usize = 256 * 1024;
 const PACKAGE_LIMIT: usize = 512 * 1024 * 1024;
 
-fn dated_build(version:&str)->Option<String>{
+pub(super) fn dated_build(version:&str)->Option<String>{
     let mut parts=version.split('.');
     let yy=parts.next()?.parse::<u16>().ok()?;
     let md=parts.next()?.parse::<u16>().ok()?;
