@@ -2,7 +2,7 @@ import {useEffect,useState} from 'react'
 import {getVersion} from '@tauri-apps/api/app'
 import {invoke} from '@tauri-apps/api/core'
 import {Dialog} from './Panel'
-import {versionLabel} from './Updates'
+import {versionLabel} from './version'
 import {displayColors} from './Quality'
 import {pane,t,type Workspace} from './store'
 import './system-info.css'
@@ -38,7 +38,7 @@ export function SystemInfo({s}:{s:Workspace}){
       invoke<SystemReport>('perform',{tab:s.tab,action:{op:'environment'},basis:null}),
       invoke<VideoReport>('video_encoder',{action:request?'refresh':'check',english:s.english}).catch(()=>null)
     ]).then(([version,system,video])=>{
-      if(live)show({version:versionLabel(version,true),system,video})
+      if(live)show({version:versionLabel(version),system,video})
     }).catch(()=>{if(live)failed(true)})
     return ()=>{live=false}
   },[request,s.tab,s.english,s.info?.gpu,s.info?.backend])
