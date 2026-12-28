@@ -63,6 +63,34 @@ use commands::Action;
 #[path = "../../scripts/editor_check.rs"]
 mod editor_check;
 
+pub(crate) fn product_version() -> String {
+    let version = env!("CARGO_PKG_VERSION");
+    format!("M3WE {}", updates::dated_build(version).as_deref().unwrap_or(version))
+}
+
+static MAIN_WINDOW_NAME: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| {
+    let name = product_version();
+    if !cfg!(debug_assertions) { return name; }
+    match env!("M3WE_DEV_REVISION") {
+        "" => format!("{name} [Dev]"),
+        id => format!("{name} [Dev {id}]"),
+    }
+});
+
+fn main_window_title(project: &str, dirty: bool) -> String {
+    format!("{project}{}  —  {}", if dirty { " *" } else { "" }, *MAIN_WINDOW_NAME)
+}
+
+#[test]
+fn main_window_title_preserves_project_and_unsaved_marker() {
+    let name = MAIN_WINDOW_NAME.as_str();
+    let suffix = name.strip_prefix(&product_version()).unwrap();
+    assert_eq!(suffix.starts_with(" [Dev"), cfg!(debug_assertions));
+    if !cfg!(debug_assertions) { assert!(suffix.is_empty()); }
+    assert_eq!(main_window_title("ライブ.m3we", false), format!("ライブ.m3we  —  {name}"));
+    assert_eq!(main_window_title("New project", true), format!("New project *  —  {name}"));
+}
+
 type Reply=oneshot::Sender<std::result::Result<Value,String>>;
 enum Mail {
     Recovery(recovery::Event),
@@ -162,6 +190,7 @@ fn run_engine(paths:Vec<PathBuf>, theme:usize, windowed:bool, toon:Option<PathBu
                 app.handle().plugin(tauri_plugin_updater::Builder::new().build())?;
             }
             let window=app.get_webview_window("main").context("ウィンドウを初期化できません")?;
+            let _ = window.set_title(&MAIN_WINDOW_NAME);
             if !windowed {prefs.restore(&window)?;}
             let size=window.inner_size()?;
             if !prefs.layout.detached.contains(&layout::Panel::View) && size.width>=2 && size.height>=2 {
@@ -370,8 +399,8 @@ impl Editor {
         self.refresh_audio();
     }
     fn update_title(&mut self){
-        let title=format!("{}{}  —  M3WE",self.d().ui_title(),if self.d().dirty(){" *"}else{""});
-        if self.last_title!=title {let _=self.window.set_title(&title);self.last_title=title;}
+        let title=main_window_title(self.d().ui_title(),self.d().dirty());
+        if self.last_title!=title && self.window.set_title(&title).is_ok() {self.last_title=title;}
         self.panel_titles();
         self.monitor_title();
     }

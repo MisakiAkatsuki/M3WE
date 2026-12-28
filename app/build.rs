@@ -33,7 +33,41 @@ fn build_dxr() {
     println!("cargo:rustc-cfg=m3we_dxr");
 }
 
+fn dev_revision() -> Option<String> {
+    if env::var("PROFILE").as_deref() != Ok("debug") || !PathBuf::from("../.git").exists() {
+        return None;
+    }
+    // In a linked worktree HEAD is local, but the branch ref is shared.
+    let result = std::process::Command::new("git")
+        .args(["rev-parse", "--git-path", "HEAD", "--git-common-dir", "--short=7", "HEAD"])
+        .output().ok()?;
+    if !result.status.success() { return None; }
+    let output = String::from_utf8(result.stdout).ok()?;
+    let mut lines = output.lines();
+    let head = lines.next()?;
+    let common = PathBuf::from(lines.next()?);
+    let id = lines.next()?;
+    if !(7..=64).contains(&id.len()) || !id.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return None;
+    }
+    println!("cargo:rerun-if-changed={head}");
+    if let Ok(text) = fs::read_to_string(head)
+        && let Some(branch) = text.trim().strip_prefix("ref: ")
+    {
+        let reference = common.join(branch);
+        if reference.is_file() {
+            println!("cargo:rerun-if-changed={}", reference.display());
+        } else {
+            // A packed branch gets a loose ref on the next commit.
+            println!("cargo:rerun-if-changed={}", common.join("refs/heads").display());
+            println!("cargo:rerun-if-changed={}", common.join("packed-refs").display());
+        }
+    }
+    Some(id.to_owned())
+}
+
 fn main() {
+    println!("cargo:rustc-env=M3WE_DEV_REVISION={}", dev_revision().unwrap_or_default());
     println!("cargo:rustc-check-cfg=cfg(m3we_ui_check)");
     build_dxr();
     println!("cargo:rerun-if-changed=assets/M3WE.svg");
