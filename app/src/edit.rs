@@ -101,6 +101,7 @@ impl Edit {
 pub(crate) struct HistoryEntry {
     // Stable identifier for track-side changes, independent of save revisions.
     pub(crate) change_id: u64,
+    pub(crate) mcp_grant: Option<u64>,
     before: u64,
     after: u64,
     change: HistoryChange,
@@ -946,6 +947,7 @@ impl Document {
         self.history_change_finished(&change);
         self.undo.push(HistoryEntry {
             change_id: self.changed,
+            mcp_grant: None,
             rig_tracks: (self.scene.rig.camera, self.scene.rig.light),
             before,
             after: self.changed,

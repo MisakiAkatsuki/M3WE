@@ -128,10 +128,7 @@ impl Editor {
             Nudge{by}=>d.nudge_selection(by)?,
             Fit=>d.fit_keys_to_playback()?,
             Duplicate=>d.duplicate_selection()?,
-            Reverse=>{
-                let (a,b)=d.sheet_limits().filter(|(a,b)|a<b).context("異なる時刻のキーを選択してください")?;
-                d.remap_group(|f|Some(a+b-f))?;
-            }
+            Reverse=>d.reverse_group()?,
             Stretch{start,end}=>{
                 let (a,b)=d.sheet_limits().filter(|(a,b)|a<b).context("異なる時刻のキーを選択してください")?;
                 ensure!(start<end&&end<=1_000_000,"伸縮後の開始と終了を確認してください");

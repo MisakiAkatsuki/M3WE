@@ -63,7 +63,7 @@ export function AccessPanel({s}:{s:Workspace}){
       <label><input type="radio" name="access" checked={choice==='read'} onChange={()=>select('read')}/><strong>{accessName('read')}</strong></label>
       <p>{t('接続したアプリは、作品名、トラック、キー、マーカー、現在のプレビュー画像を取得できます。','Connected apps can read project names, tracks, keys, markers and the current preview image.')}</p>
       <label><input type="radio" name="access" checked={choice==='edit'} onChange={()=>select('edit')}/><strong>{accessName('edit')}</strong></label>
-      <p>{t('参照に加え、タブの切り替えや再生、シーン・区間・キーの編集と取り消しを許可します。接続したアプリから作品を保存することはできません。','Connected apps can also switch tabs, control playback, edit scenes, cuts, keys and markers, and undo changes. They cannot save projects.')}</p>
+      <p>{t('参照に加え、タブの切り替えや再生、シーン・区間・キー・クリップの編集を許可します。取り消せるのはこの接続で行った編集だけです。接続したアプリから作品を保存することはできません。','Connected apps can also switch tabs, control playback, and edit scenes, cuts, keys, markers and clips. They can undo only edits made during this grant. They cannot save projects.')}</p>
     </section>
     <section>
       <strong>{t('接続コマンド','Client command')}</strong>

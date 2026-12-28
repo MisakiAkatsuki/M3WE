@@ -521,10 +521,10 @@ fn tools() -> &'static [Json] {
             "value":{"type":"number","minimum":-100000,"maximum":100000},
             "curve":{"type":"array","minItems":4,"maxItems":4,"items":{"type":"number","minimum":0,"maximum":1}}}),
             &["trackId","axis","frame","value"]);
-        add("set_keys","1モデルまでのキーを1回のUndoにまとめて登録します。回転は度、表情と光の色は0～1、画角は1～179度。ボーン・カメラの補間は[x1,y1,x2,y2]で回転XYZは共通です。",false,
-            json!({"keys":list(&key,256)}),&["keys"]);
-        add("undo","現在のタブで直前の編集を取り消します。手作業も対象なので明示的に指示された場合だけ使ってください。",false,json!({}),&[]);
-        add("redo","現在のタブで取り消した編集をやり直します。",false,json!({}),&[]);
+        add("set_keys","複数モデルのキーを最大4096項目まで一括登録し、1回で取り消せます。回転は度、表情と光の色は0～1、画角は1～179度。ボーン・カメラの補間は[x1,y1,x2,y2]で回転XYZは共通です。",false,
+            json!({"keys":list(&key,4096)}),&["keys"]);
+        add("undo","現在の編集許可で行った直前のMCP編集を取り消します。手作業は取り消せません。",false,json!({}),&[]);
+        add("redo","現在の編集許可で行ったMCP編集をやり直します。",false,json!({}),&[]);
         crate::desktop::register_mcp_tools(&mut add);
         all
     })
@@ -810,12 +810,6 @@ pub(crate) fn resolve_actor(d: &Document, raw: &str) -> Result<usize> {
         .find(|&i| actor_id(d, i) == raw)
         .context("モデルを特定できません。get_scene で actorId を確認してください")
 }
-fn owner(t: &Target) -> Option<usize> {
-    match t {
-        Target::Bone(i, _) | Target::Face(i, _) | Target::Accessory(i) => Some(*i),
-        _ => None,
-    }
-}
 pub(crate) fn track_id(d: &Document, t: &Target) -> Option<String> {
     let (i, n) = match t {
         Target::Camera => return Some("camera".into()),
@@ -1076,19 +1070,11 @@ struct Change {
 /// Prepare a batch using the original interpolation for every new point.
 /// This keeps neighboring keys and rotation axes independent of request order.
 pub(crate) fn set_keys(d: &mut Document, args: &Json) -> Result<Json> {
-    let mut actor = None;
     let mut batch = BTreeMap::<Target, BTreeMap<u32, Change>>::new();
     let mut max_frame = d.scene.end;
     let entries = args["keys"].as_array().unwrap();
     for row in entries {
         let t = resolve(d, row)?;
-        if let Some(i) = owner(&t) {
-            ensure!(
-                actor.is_none_or(|old| old == i),
-                "別のモデルのキーは分けて編集してください"
-            );
-            actor = Some(i)
-        }
         let frame = number(row, "frame", 0);
         let axis = number(row, "axis", 0) as usize;
         let value = row["value"].as_f64().unwrap();
@@ -1126,15 +1112,16 @@ pub(crate) fn set_keys(d: &mut Document, args: &Json) -> Result<Json> {
     }
     let mut before = d.snapshot();
     let mut updates = vec![];
+    let mut updated = 0;
     for (t, rows) in &batch {
         let source = t.read(&d.scene);
         let mut result = source.clone();
-        let mut changed = false;
+        let previous_count = updated;
         let frames = source.frames();
         for (&f, row) in rows {
             let at = f as f32;
             let exists = frames.binary_search(&f).is_ok();
-            changed |= !exists;
+            let mut axes = 0u16;
             if let (Keys::Bone(keys), Keys::Bone(original)) = (&mut result, &source) {
                 let i = match keys.binary_search_by_key(&f, |k| k.frame) {
                     Ok(i) => i,
@@ -1158,16 +1145,16 @@ pub(crate) fn set_keys(d: &mut Document, args: &Json) -> Result<Json> {
                 let mut rotate = false;
                 for (&axis, &v) in &row.values {
                     if axis < 3 {
-                        changed |= key.pos[axis] != v;
+                        if key.pos[axis] != v { axes |= 1 << axis; }
                         key.pos[axis] = v;
                     } else if rotation[axis - 3].to_degrees() != v {
+                        axes |= 1 << axis;
                         rotation[axis - 3] = v.to_radians();
                         rotate = true;
                     }
                 }
                 if rotate {
                     key.rot = scene::rotate(rotation);
-                    changed = true
                 }
             } else {
                 if !exists {
@@ -1176,23 +1163,25 @@ pub(crate) fn set_keys(d: &mut Document, args: &Json) -> Result<Json> {
                     }
                 }
                 for (&axis, &v) in &row.values {
-                    changed |= source.value(at, axis) != v;
+                    if source.value(at, axis) != v { axes |= 1 << axis; }
                     result.put(f, axis, v);
                 }
             }
             for (axis, arr) in row.curves.values() {
                 let q = arr.map(|v| (v * 127.).round() as u8);
-                changed |= result.curve(f, *axis) != Some(q);
+                if result.curve(f, *axis) != Some(q) { axes |= 1 << *axis; }
                 result.ease(&BTreeSet::from([f]), *axis, q);
             }
+            updated += if exists {axes.count_ones() as usize} else {row.values.len()};
         }
-        if changed {
+        if previous_count != updated {
             if t != &d.target {
                 before.remember(&d.scene, t.clone(), source)
             }
             updates.push((t, result));
         }
     }
+    let changed_tracks = updates.len();
     if !updates.is_empty() {
         for (t, result) in updates {
             t.write(&mut d.scene, result)
@@ -1201,7 +1190,7 @@ pub(crate) fn set_keys(d: &mut Document, args: &Json) -> Result<Json> {
         d.commit(before);
         d.timeline.cache = None;
     }
-    Ok(json!({"updated":entries.len(),"tracks":batch.len(),"end":d.scene.end}))
+    Ok(json!({"updated":updated,"tracks":changed_tracks,"end":d.scene.end}))
 }
 
 pub(crate) fn project_list(
@@ -1274,8 +1263,7 @@ pub(crate) fn scene_report(d:&Document, adjusting:bool, playing:bool, once:Optio
     json!({"projectId":project_id(d),"name":d.name,"dirty":d.dirty(),"hasDraft":(d.has_drafts()||adjusting),
         "frame":d.frame,"end":d.scene.end,"fps":30,"playing":playing,"playStart":d.start,"playEnd":d.last,
         "width":d.scene.width,"height":d.scene.height,"markerCount":d.markers.len(),"playbackSpeed":d.speed,
-        "canUndo":!d.has_drafts() && !d.undo.is_empty(),
-        "canRedo":!d.has_drafts() && !d.can_restore_pose() && !d.redo.is_empty(),"activeTrackId":track_id(d,&d.target),
+        "activeTrackId":track_id(d,&d.target),
         "activeTrack":d.target.caption(&d.scene),"axis":d.axis,"labels":d.target.labels(),
         "draftBones":if d.has_drafts(){d.draft.changes.len()}else{usize::from((d.has_drafts()||adjusting)&&matches!(d.target,Target::Bone(..)))},
         "draftExpressions":if d.has_drafts(){d.draft.faces.len()}else{usize::from(matches!(d.target,Target::Face(..))&&adjusting)},
@@ -1391,6 +1379,37 @@ mod tests {
         let after = project_list(&docs, &mut captions, false, 1, false);
         assert_eq!(after[1]["name"], "take.m3we");
         assert_eq!(after[1]["projectId"], rows[1]["projectId"]);
+    }
+
+    #[test]
+    fn multi_model_batch_is_atomic_and_keeps_one_history_entry() -> Result<()> {
+        let mut scene = crate::test_scene::scene();
+        scene.actors.push(crate::test_scene::scene().actors.remove(0));
+        let mut d = Document::new(scene, None);
+        let ids=[0,1].map(|i|track_id(&d,&Target::Bone(i,"センター".into())).unwrap());
+        let keys:Vec<_>=(1..=300).map(|frame|json!({"trackId":ids[frame%2],"axis":0,
+            "frame":frame,"value":frame as f64/10.0})).collect();
+        let mut args=json!({"projectId":project_id(&d),"keys":keys});
+        assert!(!access("set_keys",&args,Mode::Edit)?);
+        args["keys"][299]["axis"]=json!(7);
+        assert!(set_keys(&mut d,&args).is_err());
+        assert!(d.undo.is_empty());
+        assert_eq!(d.scene.end,120);
+        args["keys"][299]["axis"]=json!(0);
+        assert_eq!(set_keys(&mut d,&args)?["updated"],300);
+        assert_eq!(d.undo.len(),1);
+        assert_eq!(set_keys(&mut d,&args)?["updated"],0);
+        assert_eq!(d.undo.len(),1);
+        let count=|d:&Document,i| Target::Bone(i,"センター".into()).frame_count(&d.scene);
+        assert_eq!((count(&d,0),count(&d,1)),(150,150));
+        d.history(false);
+        assert_eq!((count(&d,0),count(&d,1)),(0,0));
+        assert_eq!(d.scene.end,120);
+        d.history(true);
+        assert_eq!((count(&d,0),count(&d,1)),(150,150));
+        args["keys"][0]["value"]=json!(0.4);
+        assert_eq!(set_keys(&mut d,&args)?["updated"],1);
+        Ok(())
     }
 
     #[test]

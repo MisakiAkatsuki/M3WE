@@ -7,8 +7,14 @@ use std::collections::BTreeSet;
 use anyhow::bail;
 
 mod scenes;
+mod motion;
 
 fn int(min:i64,max:i64)->Value{json!({"type":"integer","minimum":min,"maximum":max})}
+fn num(min:f64,max:f64)->Value{json!({"type":"number","minimum":min,"maximum":max})}
+fn array(item:Value,max:usize)->Value{json!({"type":"array","items":item,"minItems":1,"maxItems":max})}
+fn object(props:Value,required:&[&str])->Value{
+    json!({"type":"object","properties":props,"required":required,"additionalProperties":false})
+}
 fn string(max:usize)->Value{json!({"type":"string","minLength":1,"maxLength":max})}
 fn choices(values:&[&str])->Value{json!({"type":"string","enum":values})}
 
@@ -22,6 +28,7 @@ pub(crate) fn register(add:&mut mcp::Register<'_>){
         add(name,description,read,props,&keys)
     };
     scenes::register(add);
+    motion::register(add);
 }
 
 // A cut or rig can change without moving the active document's save counter.
@@ -64,6 +71,20 @@ pub(super) struct Access{
     host:mcp::Host,
     captions:crate::ui::ProjectCaptions,
     busy:BTreeSet<String>,
+    grant_id:u64,
+}
+fn mark_edits(d:&mut Document,prior:(u64,u64),grant:u64){
+    // A tab or scene switch can replace the whole Document. Never claim
+    // history entries in the destination, including entries restored by Redo.
+    if d.mcp_id==prior.0 && d.serial>prior.1{
+        for entry in d.undo.iter_mut().rev().take_while(|entry|entry.change_id>prior.1){
+            entry.mcp_grant=Some(grant);
+        }
+    }
+}
+fn owns_history(d:&Document,redo:bool,grant:u64)->bool{
+    !d.has_drafts() && !(redo && d.can_restore_pose()) &&
+        (if redo{d.redo.last()}else{d.undo.last()}).is_some_and(|entry|entry.mcp_grant==Some(grant))
 }
 impl Access {
     pub(super) fn grant(&self)->&'static str{
@@ -87,13 +108,20 @@ impl Editor{
         ensure!(next==Mode::Off || before==Mode::Edit||confirmed,"この起動中に許可する操作を確認してください");
         let tx=self.tx.clone();
         self.access.busy.clear();
+        self.access.grant_id=mcp::new_id();
         let result=self.access.host.listen(next,move||{let _=tx.send(Mail::Client);});
         if result.is_err(){self.send_state();}
         result
     }
     fn client_playing(&self)->bool{self.play.is_some()||self.residency.play.is_some()}
     fn client_scene(&self)->Value{
-        with_context(self.d(),mcp::scene_report(self.d(),self.handles.is_dragging(),self.client_playing(),self.play.as_ref().and_then(|v|v.until)))
+        let d=self.d();
+        let mut result=mcp::scene_report(d,self.handles.is_dragging(),self.client_playing(),self.play.as_ref().and_then(|v|v.until));
+        let edit=self.access.host.mode()==Mode::Edit;
+        for (redo,field) in [(false,"canUndo"),(true,"canRedo")]{
+            result[field]=json!(edit && owns_history(d,redo,self.access.grant_id));
+        }
+        result
     }
     pub(super) fn process_client(&mut self){
         let call=match self.access.host.next_call(){
@@ -134,6 +162,7 @@ impl Editor{
         if read{
             let data=match name{
                 "get_sequence"=>scenes::view(self.d(),args)?,
+                "list_motion_clips"=>motion::read(self,name,args)?,
                 "get_scene"=>self.client_scene(),
                 "get_preview"=>return Ok(None),
                 "list_tracks"=>mcp::list_tracks(self.d(),args)?,
@@ -156,10 +185,13 @@ impl Editor{
         mcp::check_draft(self.d(),name,self.client_playing())?;
         ensure!(!self.client_playing()||name=="playback","再生中です。先に playback で停止してください");
         ensure!(call.alive(),"要求の期限を過ぎました");
+        let prior=(self.d().mcp_id,self.d().serial);
         let mut report=None;
         let mut command=None;
         match name{
             "edit_scene"|"edit_cut"=>report=Some(scenes::edit(self,name,args)?),
+            "select_bones"|"edit_keys"|"set_key_curves"|"create_motion_clip"|"edit_motion_clip"=>
+                report=Some(motion::edit(self,name,args)?),
             "activate_project"=>command=Some(Action::Tab{id:self.tabs[i].mcp_id.to_string()}),
             "seek"=>{
                 let frame=number(args,"frame",0);
@@ -206,8 +238,8 @@ impl Editor{
             "set_markers"=>report=Some(mcp::set_markers(self.dm(),args)?),
             "undo"|"redo"=>{
                 let redo=name=="redo";
-                ensure!(if redo{!self.d().can_restore_pose()&&!self.d().redo.is_empty()}else{!self.d().undo.is_empty()},
-                    "対象の履歴がありません");
+                ensure!(owns_history(self.d(),redo,self.access.grant_id),
+                    "直前の履歴がこの接続での編集ではありません。手作業の履歴はM3WEで操作してください");
                 command=Some(if redo{Action::Redo}else{Action::Undo});
             }
             _=>bail!("未対応の編集操作です")
@@ -220,8 +252,37 @@ impl Editor{
             if self.d().dirty(){self.starter=false;}
             self.display_current()?;
         }
+        let grant=self.access.grant_id;
+        mark_edits(self.dm(),prior,grant);
         self.messages.push(format!("MCP   {}　{} F　{}",self.d().name,self.d().frame,name));
         self.send_state();
-        Ok(Some(report.map(|v|with_context(self.d(),v)).unwrap_or_else(||self.client_scene())))
+        Ok(Some(with_context(self.d(),report.unwrap_or_else(||self.client_scene()))))
+    }
+}
+
+#[cfg(test)]
+mod safety_tests {
+    use super::*;
+    #[test]
+    fn connection_cannot_revert_human_edits_or_a_previous_grant() -> Result<()> {
+        let mut doc=Document::new_blank();
+        let mark=|doc:&mut Document,frame| mcp::set_markers(doc,
+            &json!({"markers":[{"name":"点","frame":frame}]}));
+        mark(&mut doc, 1)?;
+        let prior=(doc.mcp_id,doc.serial);
+        mark(&mut doc, 2)?;
+        mark_edits(&mut doc,prior,5);
+        assert!(owns_history(&doc,false,5));
+        assert!(!owns_history(&doc,false,6));
+        doc.history(false);
+        assert!(!owns_history(&doc,false,5));
+        assert!(owns_history(&doc,true,5));
+        assert!(!owns_history(&doc,true,6));
+        doc.history(true);
+        mark(&mut doc, 3)?;
+        assert!(!owns_history(&doc,false,5));
+        doc.history(false);
+        assert!(!owns_history(&doc,true,5));
+        Ok(())
     }
 }
