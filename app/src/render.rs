@@ -793,6 +793,7 @@ struct Part {
     has_lip_morph: bool,
     cast_shadow: bool,
     edge: bool,
+    source_double_sided: bool,
     double_sided: bool,
     inward_winding: bool,
     translucent: bool,
@@ -1428,6 +1429,44 @@ fn preview_quality_keeps_meshes_and_matches_a_fresh_renderer() -> Result<()> {
         assert_eq!(mesh.indices, indices);
     }
     println!("{} / {at} F / {} actors / {} textures / {samples} samples / screen={screen}", gpu.adapter_name, models.len(), textures.len());
+    Ok(())
+}
+
+#[test]
+#[ignore = "requires a preview GPU"]
+fn mmd_accessory_faces_match_color_and_depth_on_style_change() -> Result<()> {
+    let mut scene = crate::test_scene::scene();
+    let sheet = &mut scene.actors[0].model;
+    sheet.path = "panel.x".into();
+    for m in &mut sheet.materials {
+        m.edge = false;
+        m.diffuse.w = 0.5;
+    }
+    let mut gpu = Renderer::new()?;
+    gpu.style.edges = false;
+    gpu.style.ground = false;
+    gpu.style.transparent = true;
+    gpu.upload(&[sheet])?;
+    let poses = crate::scene::pose(&scene, 0.);
+    let mut camera = Camera { target: Vec3::Y * 7., distance: -20., ..Default::default() };
+    let pixel = 64 * 128 + 68;
+    // MMD culls the rear even for translucent X files. Other looks retain
+    // the two-sided preview, including when reusing the same uploaded mesh.
+    for (look, yaw, visible) in [
+        (Look::Mmd, 0., true),
+        (Look::Mmd, std::f32::consts::PI, false),
+        (Look::Soft, std::f32::consts::PI, true),
+        (Look::Mmd, std::f32::consts::PI, false),
+    ] {
+        gpu.style.look = look;
+        camera.rotation.y = yaw;
+        let color = gpu.draw(&poses, &camera, 128, 128)?;
+        let id = gpu.surface_map(&poses, 128, 128, 1)?[pixel][0];
+        let depth = gpu.surface_map(&poses, 128, 128, 0)?[pixel][3];
+        assert_eq!(color[pixel * 4 + 3] > 0, visible);
+        assert_eq!(id > 0., visible);
+        assert_eq!(depth > 0., visible);
+    }
     Ok(())
 }
 
@@ -3851,6 +3890,7 @@ impl Uploader {
                     ramp_view: paint_view(toon.as_ref(), &white).clone(),
                     sphere_view: paint_view(sphere.as_ref(), &white).clone(),
                     edge: mat.edge,
+                    source_double_sided: mat.double_sided,
                     double_sided: mat.double_sided,
                     translucent: mat.diffuse.w < 1.0,
                     screen: monitor_bindings,
@@ -4440,6 +4480,10 @@ impl Renderer {
                 mesh.mmd_lighting = mmd_lighting;
                 mesh.material_override = !pose.materials.is_empty();
                 for part in &mut mesh.parts {
+                    // X files can put different artwork on two coincident faces.
+                    // Use MMD's winding in all passes, including masks and depth.
+                    part.double_sided = part.source_double_sided
+                        && !(mesh.accessory && mmd_lighting && !surface.additive);
                     let original = &part.original;
                     let mut data = pose.materials.get(part.slot).map_or(*original, |mat| {
                         material_data(
