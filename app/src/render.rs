@@ -1420,6 +1420,41 @@ fn preview_quality_keeps_meshes_and_matches_a_fresh_renderer() -> Result<()> {
 
 #[test]
 #[ignore = "requires a preview GPU"]
+fn mmd_material_color_keeps_diffuse_without_double_tinting() -> Result<()> {
+    let scene = crate::test_scene::scene();
+    let model = &scene.actors[0].model;
+    let mut poses = crate::scene::pose(&scene, 0.);
+    let camera = Camera { target: Vec3::Y * 6., ..Default::default() };
+    let mut gpu = Renderer::for_preview(LiveQuality::default())?;
+    gpu.style.ground = false;
+    gpu.upload(&[model])?;
+    let original = gpu.draw(&poses, &camera, 224, 168)?;
+    poses[0].materials = model.materials.clone();
+    for mat in &mut poses[0].materials {
+        mat.diffuse.x = 0.1;
+        mat.diffuse.w = 0.7;
+    }
+    let diffuse = poses[0].materials.clone();
+    for look in [Look::Mmd, Look::Soft, Look::Realistic, Look::Mmd] {
+        gpu.style.look = look;
+        poses[0].materials.clone_from(&diffuse);
+        let dim = gpu.draw(&poses, &camera, 224, 168)?;
+        for mat in &mut poses[0].materials {
+            mat.tint_add = glam::Vec4::new(-0.8, -0.8, -0.5, 0.);
+            mat.toon_tint.y = 0.2;
+            mat.sphere_tint_add.z = -0.3;
+        }
+        let tinted = gpu.draw(&poses, &camera, 224, 168)?;
+        assert_eq!(dim == tinted, look == Look::Mmd);
+        if look == Look::Mmd { assert!(dim != original); }
+    }
+    poses[0].materials.clear();
+    assert!(gpu.draw(&poses, &camera, 224, 168)? == original);
+    Ok(())
+}
+
+#[test]
+#[ignore = "requires a preview GPU"]
 fn large_models_keep_all_images_in_either_order() -> Result<()> {
     let dir = std::env::temp_dir().join(format!("M3WE-fit-{}", crate::project::guid()?));
     std::fs::create_dir(&dir)?;
@@ -4363,6 +4398,12 @@ impl Renderer {
                             original[8][0],
                         )
                     });
+                    // MMD 9.32 applies material colour and opacity, leaving the
+                    // extra PMX texture, sphere and toon factors to effects.
+                    if self.style.look == Look::Mmd {
+                        data[4..7].copy_from_slice(&original[4..7]);
+                        data[9..12].copy_from_slice(&original[9..12]);
+                    }
                     mesh.surface.adjust(&mut data, part, mesh.edge_unit);
                     if part.active != data {
                         if part.cast_ground
