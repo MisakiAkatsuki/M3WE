@@ -6,6 +6,59 @@ use crate::export::MatteMode;
 use std::collections::BTreeSet;
 use anyhow::bail;
 
+mod scenes;
+
+fn int(min:i64,max:i64)->Value{json!({"type":"integer","minimum":min,"maximum":max})}
+fn string(max:usize)->Value{json!({"type":"string","minLength":1,"maxLength":max})}
+fn choices(values:&[&str])->Value{json!({"type":"string","enum":values})}
+
+pub(crate) fn register(add:&mut mcp::Register<'_>){
+    let add=&mut |name:&str,description:&str,read:bool,mut props:Value,required:&[&str]|{
+        let mut keys=required.to_vec();
+        if !read{
+            props["revision"]=string(32);
+            keys.push("revision");
+        }
+        add(name,description,read,props,&keys)
+    };
+    scenes::register(add);
+}
+
+// A cut or rig can change without moving the active document's save counter.
+// Include navigation and source revisions so a delayed command can't silently
+// target another camera, another scene, or a replacement cut.
+fn revision(d:&Document)->String{
+    use std::hash::{DefaultHasher,Hash,Hasher};
+    let mut h=DefaultHasher::new();
+    (d.mcp_id,d.version,d.changed,d.frame,d.actor,d.scene.end,d.scene.rig.camera,d.scene.rig.light).hash(&mut h);
+    if let Some(book)=&d.book{
+        let m=&book.meta;
+        (m.active,&m.names,&m.sequence,m.edit.selected).hash(&mut h);
+        for c in &m.edit.cuts{(c.id,c.scene,c.offset,c.length,c.hold,c.dissolve).hash(&mut h);}
+        for (id,p) in &book.parked{(id,p.mcp_id,p.changed,p.scene.end).hash(&mut h);}
+    }
+    format!("{:016x}",h.finish())
+}
+
+fn with_context(d:&Document,mut result:Value)->Value{
+    if !result.is_object(){result=json!({"data":result});}
+    result["projectId"]=json!(mcp::project_id(d));
+    result["sceneId"]=json!(d.book.as_ref().map_or(1,|b|b.meta.active));
+    result["revision"]=json!(revision(d));
+    result
+}
+
+#[tauri::command]
+pub(super) fn mcp_command()->String{
+    let path=std::env::current_exe().unwrap_or_else(|_|PathBuf::from(
+        if cfg!(windows){"M3WE.exe"}else{"M3WE"}));
+    let path=path.to_string_lossy();
+    #[cfg(windows)]
+    return format!("\"{}\" --mcp",path.strip_prefix(r"\\?\").unwrap_or(&path));
+    #[cfg(target_os="macos")]
+    return format!("'{}' --mcp",path.replace('\'', "'\\''"));
+}
+
 #[derive(Default)]
 pub(super) struct Access{
     host:mcp::Host,
@@ -40,7 +93,7 @@ impl Editor{
     }
     fn client_playing(&self)->bool{self.play.is_some()||self.residency.play.is_some()}
     fn client_scene(&self)->Value{
-        mcp::scene_report(self.d(),self.handles.is_dragging(),self.client_playing(),self.play.as_ref().and_then(|v|v.until))
+        with_context(self.d(),mcp::scene_report(self.d(),self.handles.is_dragging(),self.client_playing(),self.play.as_ref().and_then(|v|v.until)))
     }
     pub(super) fn process_client(&mut self){
         let call=match self.access.host.next_call(){
@@ -75,16 +128,27 @@ impl Editor{
         let id=text_field(args,"projectId")?;
         let i=self.tabs.iter().position(|d|project_id(d)==id).context("タブが見つかりません。list_projects で確認してください")?;
         ensure!(self.index==i||name=="activate_project","選択中のタブと projectId が異なります");
+        if let Some(expected)=args["revision"].as_str(){
+            ensure!(expected==revision(self.d()), "編集対象が変わりました。get_scene で確認してください");
+        }
         if read{
-            return Ok(Some(match name{
+            let data=match name{
+                "get_sequence"=>scenes::view(self.d(),args)?,
                 "get_scene"=>self.client_scene(),
                 "get_preview"=>return Ok(None),
                 "list_tracks"=>mcp::list_tracks(self.d(),args)?,
                 "get_keys"|"sample_track"=>mcp::read_keys(self.d(),args,name=="sample_track")?,
                 "list_markers"=>mcp::markers(self.d(),args)?,
                 _=>bail!("未対応の読み取り操作です")
-            }))
+            };
+            return Ok(Some(with_context(self.d(),data)))
         }
+        ensure!(self.dialog.is_none() && !self.models.open() && self.d().transfer.queue.is_empty()
+            && self.composite.preview(self.d()).is_none(), "編集中の操作を完了してください");
+        ensure!(!self.calculating.contains_key(&self.d().mcp_id), "計算が終わってから操作してください");
+        ensure!(!self.d().is_sequence() || matches!(name,
+            "edit_scene"|"edit_cut"|"seek"|"playback"|"set_playback_range"|"activate_project"|"undo"|"redo"|"set_markers"),
+            "キーの編集には元のシーンを開いてください");
         ensure!(self.access.busy.is_empty()&&!self.handles.is_dragging()&&self.exporting.is_none()
             &&self.loading.is_empty()&&self.saving.is_empty()&&self.change.reading.is_none()
             &&self.d().clip_state.preview.is_none()&&!self.expression,
@@ -95,6 +159,7 @@ impl Editor{
         let mut report=None;
         let mut command=None;
         match name{
+            "edit_scene"|"edit_cut"=>report=Some(scenes::edit(self,name,args)?),
             "activate_project"=>command=Some(Action::Tab{id:self.tabs[i].mcp_id.to_string()}),
             "seek"=>{
                 let frame=number(args,"frame",0);
@@ -157,6 +222,6 @@ impl Editor{
         }
         self.messages.push(format!("MCP   {}　{} F　{}",self.d().name,self.d().frame,name));
         self.send_state();
-        Ok(Some(report.unwrap_or_else(||self.client_scene())))
+        Ok(Some(report.map(|v|with_context(self.d(),v)).unwrap_or_else(||self.client_scene())))
     }
 }

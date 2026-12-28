@@ -471,6 +471,7 @@ fn parse(data: &[u8]) -> serde_json::Result<Json> {
     Ok(serde_json::from_slice::<Unique>(data)?.0)
 }
 
+pub(crate) type Register<'a> = dyn FnMut(&str, &str, bool, Json, &[&str]) + 'a;
 fn tools() -> &'static [Json] {
     static ALL: std::sync::OnceLock<Vec<Json>> = std::sync::OnceLock::new();
     ALL.get_or_init(||{
@@ -485,6 +486,9 @@ fn tools() -> &'static [Json] {
             if name!="list_projects"{
                 props["projectId"]=project.clone();
                 req.push("projectId");
+            }
+            if !read && name!="activate_project" && props.get("revision").is_none(){
+                props["revision"]=text(32);
             }
             all.push(json!({"name":name,"description":desc,"inputSchema":schema(props,&req),
                 "annotations":{"readOnlyHint":read,"destructiveHint":!read,"openWorldHint":false}}))
@@ -521,6 +525,7 @@ fn tools() -> &'static [Json] {
             json!({"keys":list(&key,256)}),&["keys"]);
         add("undo","現在のタブで直前の編集を取り消します。手作業も対象なので明示的に指示された場合だけ使ってください。",false,json!({}),&[]);
         add("redo","現在のタブで取り消した編集をやり直します。",false,json!({}),&[]);
+        crate::desktop::register_mcp_tools(&mut add);
         all
     })
 }
@@ -792,7 +797,7 @@ pub(crate) fn project_id(d: &Document) -> String {
     });
     format!("{token:016x}{:016x}", d.mcp_id)
 }
-fn actor_id(d: &Document, i: usize) -> String {
+pub(crate) fn actor_id(d: &Document, i: usize) -> String {
     use std::{collections::hash_map::RandomState, hash::BuildHasher, sync::OnceLock};
     static HASH: OnceLock<RandomState> = OnceLock::new();
     let m = &d.scene.actors[i].model;
@@ -811,7 +816,7 @@ fn owner(t: &Target) -> Option<usize> {
         _ => None,
     }
 }
-fn track_id(d: &Document, t: &Target) -> Option<String> {
+pub(crate) fn track_id(d: &Document, t: &Target) -> Option<String> {
     let (i, n) = match t {
         Target::Camera => return Some("camera".into()),
         Target::Light => return Some("light".into()),
@@ -1465,7 +1470,14 @@ mod tests {
 
     #[test]
     fn tools_permissions_batch_edits_and_history() -> Result<()> {
-        assert_eq!(tools().len(), 18);
+        let names: BTreeSet<_> = tools().iter().map(|t|t["name"].as_str().unwrap()).collect();
+        assert_eq!(names.len(), tools().len());
+        for required in ["list_projects","get_scene","list_tracks","get_keys","sample_track",
+                         "get_preview","list_markers","activate_project","select_track","seek","playback",
+                         "set_playback_range","set_work_visibility","set_model_matte","set_markers","set_keys",
+                         "undo","redo","get_sequence","edit_scene","edit_cut"] {
+            assert!(names.contains(required), "missing {required}");
+        }
         let mut protocol = Session::default();
         assert_eq!(
             protocol
@@ -1481,7 +1493,7 @@ mod tests {
                 .as_array()
                 .unwrap()
                 .len(),
-            18
+            names.len()
         );
         assert!(
             protocol

@@ -57,6 +57,7 @@ mod vsq;
 // Renderer startup marks are optional, silent and independent of Tauri.
 mod desktop {
     pub(crate) mod startup;
+    pub(crate) fn register_mcp_tools(_: &mut crate::mcp::Register<'_>) {}
 }
 
 fn main() -> anyhow::Result<()> {

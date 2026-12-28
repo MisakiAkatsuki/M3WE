@@ -19,6 +19,7 @@ mod help;
 mod link_diagnostics;
 mod encoder_settings;
 mod access;
+pub(crate) use access::register as register_mcp_tools;
 mod handles;
 mod objects;
 mod attachment;
@@ -155,7 +156,7 @@ fn run_engine(paths:Vec<PathBuf>, theme:usize, windowed:bool, toon:Option<PathBu
         .manage(bridge.clone())
         .manage(native_menu::Bar::default())
         .manage(updates::Service::new(diagnostic))
-        .invoke_handler(tauri::generate_handler![perform,remember,native_menu::sync_menu,help::open_help,access::editing,updates::update_control,link_diagnostics::inspect_links,encoder_settings::video_encoder])
+        .invoke_handler(tauri::generate_handler![perform,remember,native_menu::sync_menu,help::open_help,access::editing,access::mcp_command,updates::update_control,link_diagnostics::inspect_links,encoder_settings::video_encoder])
         .setup(move |app|{
             if updates::SUPPORTED {
                 app.handle().plugin(tauri_plugin_updater::Builder::new().build())?;

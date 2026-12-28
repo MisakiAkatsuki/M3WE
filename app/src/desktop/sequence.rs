@@ -35,8 +35,8 @@ impl Document{
         let spans=self.spans(&b.edit.cuts).unwrap_or_default();
         let scenes:Vec<_>=b.names.iter().filter_map(|(&id,name)|{
             let d=self.scene_slot(id)?;
-            Some(json!({"id":id,"name":name,"end":d.scene.end,"models":d.scene.actors.len(),
-                "cameras":d.scene.rig.cameras.len()+1,"audio":d.output.audio.is_some(),
+            Some(json!({"id":id,"name":name,"end":d.scene.end,"models":d.scene.actors.iter().filter(|a|a.accessory.is_empty()).count(),
+                "cameras":d.scene.rig.cameras.len(),"audio":d.output.audio.is_some(),
                 "effects":d.output.compositing.layers.len()}))
         }).collect();
         let active=b.active;
@@ -355,6 +355,23 @@ mod tests {
     use super::{Command::*,Document,Result};
 
     #[test]
+    fn duplicate_undo_and_redo_restore_cut_and_playhead()->Result<()>{
+        let mut doc=Document::new_blank();
+        doc.scene.end=300;
+        doc.switch_slot(0)?;
+        assert_eq!(doc.frame,0);
+        doc.edit_cut(Duplicate{id:1})?;
+        assert_eq!((doc.frame,doc.scene.end),(301,601));
+        for redo in [false,true,false]{
+            doc.history(redo);
+            let expected=if redo{(301,601,2)}else{(0,300,1)};
+            assert_eq!((doc.frame,doc.scene.end,doc.project_view()["cuts"].as_array().unwrap().len()),expected);
+            if redo {assert_eq!(doc.project_view()["selected"],2);}
+        }
+        Ok(())
+    }
+
+    #[test]
     fn source_occurrences_replacement_and_independent_history()->Result<()>{
         let mut doc=Document::new_blank();
         doc.scene.end=99;
@@ -415,6 +432,7 @@ mod tests {
     #[test]
     fn scene_sequence_roundtrip_and_edit_history() -> Result<()> {
         let mut doc=Document::new_blank();
+        assert_eq!(doc.project_view()["scenes"][0]["cameras"],1);
         doc.scene.end=67;
         doc.last=67;
         let second=doc.include_scene(Box::new(Document::new_blank()),Some("カット B".into()))?;
