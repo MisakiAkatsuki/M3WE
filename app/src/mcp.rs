@@ -812,8 +812,8 @@ pub(crate) fn resolve_actor(d: &Document, raw: &str) -> Result<usize> {
 }
 pub(crate) fn track_id(d: &Document, t: &Target) -> Option<String> {
     let (i, n) = match t {
-        Target::Camera => return Some("camera".into()),
-        Target::Light => return Some("light".into()),
+        Target::Camera => return Some(format!("camera:{}",d.scene.rig.camera+1)),
+        Target::Light => return Some(format!("light:{}",d.scene.rig.light+1)),
         Target::Wind => return Some("wind".into()),
         Target::Bone(i, name) => (
             *i,
@@ -836,15 +836,46 @@ pub(crate) fn track_id(d: &Document, t: &Target) -> Option<String> {
     };
     Some(format!("{}/{n}", actor_id(d, i)))
 }
+fn rig_slot(d:&Document,raw:&str)->Result<Option<(Target,usize)>>{
+    let r=&d.scene.rig;
+    let (kind,number)=raw.split_once(':').unwrap_or((raw,""));
+    let (target,current,count)=match kind{
+        "camera"=>(Target::Camera,r.camera,r.cameras.len()),
+        "light"=>(Target::Light,r.light,r.lights.len()),
+        _=>return Ok(None),
+    };
+    let i=if raw==kind{current}else{
+        let n=number.parse::<usize>().context("カメラまたはライトの番号を確認してください")?;
+        ensure!((1..=count).contains(&n),"get_rig で対象の番号を確認してください");
+        n-1
+    };
+    Ok(Some((target,i)))
+}
+fn track_labels(d:&Document,t:&Target,i:usize)->&'static [&'static str]{
+    use crate::rig::Kind;
+    if *t==Target::Light{
+        match d.scene.rig.lights[i].kind{
+            Kind::Point=>return &["位置 X","位置 Y","位置 Z","赤","緑","青"],
+            Kind::Ambient=>return &["未使用","未使用","未使用","赤","緑","青"],
+            Kind::Directional=>{}
+        }
+    }
+    t.labels()
+}
+fn rig_name(d:&Document,t:&Target,i:usize)->String{
+    if *t==Target::Light{format!("{} {}",d.scene.rig.lights[i].kind.label(d.english_ui),i+1)}
+    else{format!("{} {}",if d.english_ui{"Camera"}else{"カメラ"},i+1)}
+}
 pub(crate) fn resolve(d: &Document, j: &Json) -> Result<Target> {
     let raw = text_field(j, "trackId")?;
     let msg = "list_tracks で trackId を確認してください";
-    match raw {
-        "camera" => return Ok(Target::Camera),
-        "light" => return Ok(Target::Light),
-        "wind" => return Ok(Target::Wind),
-        _ => {}
+    if let Some((t,i))=rig_slot(d,raw)?{
+        let r=&d.scene.rig;
+        if t==Target::Camera{ensure!(r.camera==i,"edit_camera の select で対象を選んでください")}
+        else{ensure!(r.light==i,"edit_light の select で対象を選んでください")}
+        return Ok(t)
     }
+    if raw=="wind"{return Ok(Target::Wind)}
     let (actor, n) = raw.split_once('/').context(msg)?;
     let i = resolve_actor(d, actor)?;
     let n = n.parse::<usize>().context(msg)?;
@@ -897,17 +928,31 @@ pub(crate) fn list_tracks(d: &Document, j: &Json) -> Result<Json> {
             return;
         }
         let t = make();
-        let id = actor
-            .map(|id| format!("{id}/{slot}"))
-            .or_else(|| track_id(d, &t));
-        tracks.push(
-            json!({"trackId":id,"actorId":actor,"name":name,"kind":kind(&t),"labels":t.labels(),
-                           "keys":t.frame_count(&d.scene),"movable":can_move}),
-        );
+        let mut row=json!({"actorId":actor,"name":name,"kind":kind(&t),
+            "labels":track_labels(d,&t,slot),"movable":can_move});
+        let r=&d.scene.rig;
+        let (id,count)=match t {
+            Target::Camera=>{
+                row["selected"]=json!(r.camera==slot);
+                (format!("camera:{}",slot+1),d.scene.camera_track(slot).len())
+            }
+            Target::Light=>{
+                row["selected"]=json!(r.light==slot);
+                let n=if r.light==slot{d.scene.lights.len()}else{r.lights[slot].keys.len()};
+                (format!("light:{}",slot+1),n)
+            }
+            _=>(actor.map_or_else(||"wind".to_owned(),|id|format!("{id}/{slot}")),t.frame_count(&d.scene)),
+        };
+        row["trackId"]=json!(id);
+        row["keys"]=json!(count);
+        tracks.push(row)
     };
     if filter.is_none() {
-        for t in [Target::Camera, Target::Light] {
-            add(&t.caption(&d.scene), None, 0, t == Target::Camera, &|| t.clone());
+        for i in 0..d.scene.rig.cameras.len(){
+            add(&rig_name(d,&Target::Camera,i),None,i,true,&||Target::Camera);
+        }
+        for (i,l) in d.scene.rig.lights.iter().enumerate(){
+            add(&rig_name(d,&Target::Light,i),None,i,l.kind==crate::rig::Kind::Point,&||Target::Light);
         }
         if !d.scene.wind.is_empty() {
             add("風", None, 0, false, &|| Target::Wind);
@@ -1000,7 +1045,52 @@ pub(crate) fn interval(args: &Json) -> Result<(u32, u32, usize)> {
     ensure!(lo <= hi, "開始フレームが終了より後です");
     Ok((lo, hi, number(args, "limit", 100) as usize))
 }
+// Borrow an unselected rig channel without replacing the editor's selection.
+// The same Channel sampler is used for fractional frames in the graph.
+fn rig_keys<T:crate::track::Channel>(
+    d:&Document,t:&Target,slot:usize,j:&Json,sampling:bool,keys:&[T],
+    detail:impl Fn(&T,bool)->(Option<bool>,Vec<[f32;4]>)
+)->Result<Json>{
+    let labels=track_labels(d,t,slot);
+    let mut out=json!({"trackId":j["trackId"],"name":rig_name(d,t,slot),"labels":labels,"kind":kind(t)});
+    let row=|k:&T,f:Json,raw:bool|{
+        let (perspective,curves)=detail(k,raw);
+        let mut data=json!({"frame":f,"values":&k.components()[..labels.len()],
+            "perspective":perspective,"physicsDisabled":null});
+        if raw {data["curves"]=json!(curves)}else{data["quaternion"]=Json::Null;}
+        data
+    };
+    if sampling{
+        let mut rows=vec![];
+        for frame in j["frames"].as_array().context("フレームを指定してください")?{
+            let f=frame.as_f64().context("フレームを指定してください")?;
+            ensure!(f<=d.scene.end as f64,"シーンの範囲外です");
+            rows.push(row(&T::sample(keys,f as f32),frame.clone(),false));
+        }
+        out["space"]=json!("local");
+        out["samples"]=Json::Array(rows);
+    }else{
+        let (lo,hi,n)=interval(j)?;
+        let begin=keys.partition_point(|k|k.frame()<lo);
+        let end=keys.partition_point(|k|k.frame()<=hi);
+        let slice=&keys[begin..end];
+        out["keys"]=Json::Array(slice.iter().take(n).map(|k|row(k,json!(k.frame()),true)).collect());
+        out["nextFrom"]=json!(slice.get(n).map(|k|k.frame()));
+        out["curveLanes"]=json!(lanes(t));
+    }
+    Ok(out)
+}
 pub(crate) fn read_keys(d: &Document, j: &Json, sampling: bool) -> Result<Json> {
+    if let Some((t,i))=rig_slot(d,text_field(j,"trackId")?)?{
+        if t==Target::Camera {
+            return rig_keys(d,&t,i,j,sampling,d.scene.camera_track(i),|k,raw|{
+                let curves=if raw{k.curves.iter().map(|q|q.map(|v|v as f32/127.)).collect()}else{Vec::new()};
+                (Some(k.perspective),curves)
+            });
+        }
+        let keys=if i==d.scene.rig.light{&d.scene.lights}else{&d.scene.rig.lights[i].keys};
+        return rig_keys(d,&t,i,j,sampling,keys,|_,_|(None,Vec::new()));
+    }
     let t = resolve(d, j)?;
     let mut out = json!({"trackId":j["trackId"],"name":t.caption(&d.scene),"labels":t.labels(),"kind":kind(&t)});
     let mut rows = vec![];
@@ -1082,6 +1172,7 @@ pub(crate) fn set_keys(d: &mut Document, args: &Json) -> Result<Json> {
         ensure!(axis < t.labels().len(), "軸が範囲外です");
         match (&t, axis) {
             (Target::Bone(..), 0..=2) => ensure!(movable(d, &t), "このボーンは移動できません"),
+            (Target::Light, 0..=2) => ensure!(d.scene.rig.kind()!=crate::rig::Kind::Ambient,"環境光は色だけを編集できます"),
             (Target::Camera, 7) => ensure!((1.0..=179.).contains(&value), "画角は1～179度です"),
             (Target::Wind, 3) => ensure!((0.0..=1.).contains(&value), "風の強さは0～1で指定してください"),
             (Target::Wind, _) => ensure!((-1000.0..=1000.).contains(&value), "風向きは−1000～1000で指定してください"),
@@ -1264,7 +1355,13 @@ pub(crate) fn scene_report(d:&Document, adjusting:bool, playing:bool, once:Optio
         "frame":d.frame,"end":d.scene.end,"fps":30,"playing":playing,"playStart":d.start,"playEnd":d.last,
         "width":d.scene.width,"height":d.scene.height,"markerCount":d.markers.len(),"playbackSpeed":d.speed,
         "activeTrackId":track_id(d,&d.target),
-        "activeTrack":d.target.caption(&d.scene),"axis":d.axis,"labels":d.target.labels(),
+        "activeTrack":match d.target {
+            Target::Camera=>rig_name(d,&d.target,d.scene.rig.camera),
+            Target::Light=>rig_name(d,&d.target,d.scene.rig.light),
+            _=>d.target.caption(&d.scene)
+        },"axis":d.axis,"labels":track_labels(d,&d.target,d.scene.rig.light),
+        "camera":d.scene.rig.camera+1,"cameraCount":d.scene.rig.cameras.len(),
+        "light":d.scene.rig.light+1,"lightCount":d.scene.rig.lights.len(),
         "draftBones":if d.has_drafts(){d.draft.changes.len()}else{usize::from((d.has_drafts()||adjusting)&&matches!(d.target,Target::Bone(..)))},
         "draftExpressions":if d.has_drafts(){d.draft.faces.len()}else{usize::from(matches!(d.target,Target::Face(..))&&adjusting)},
         "draftAccessories":if d.has_drafts(){d.draft.accessories.len()}else{usize::from(matches!(d.target,Target::Accessory(..))&&adjusting)},
