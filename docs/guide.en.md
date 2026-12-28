@@ -10,25 +10,25 @@ If you already have an MMD project or motion file, see [File formats and working
 
 Use Windows 11 on an x64 PC with a GPU and driver that support Vulkan or DirectX 12. If the WebView2 Runtime is missing, the installer needs an internet connection to download it.
 
-1. Close After Effects and Premiere Pro before installing the plug-ins.
-2. Run the M3WE installer (`.exe`). It installs the editor for your Windows account. With administrator approval, the installer adds the plug-ins to Adobe’s shared **MediaCore** folder.
+1. Extract `M3WE_Windows_x64.zip`. If you plan to install the plug-ins, quit After Effects and Premiere Pro first.
+2. Run the installer whose name ends in `x64-full-setup.exe`. It installs the editor for your Windows account. With administrator approval, it adds the plug-ins to Adobe’s shared **MediaCore** folder.
 3. Open M3WE from the Start menu.
 
 ### Mac
 
 M3WE requires a Mac with Apple silicon and macOS 13 or later. It uses Metal for rendering.
 
-1. If you plan to install the After Effects plug-ins, close After Effects first.
-2. Open the M3WE installer (`.pkg`) and select the components you need.
+1. Extract `M3WE_macOS_arm64.zip`. If you plan to install the plug-ins, quit After Effects and Premiere Pro first.
+2. Open the `.pkg` file whose name starts with `M3WE_` and select the components you need.
 3. In Finder, open the Applications folder in your home folder and launch M3WE.
 
 ### Choose a language and keyboard layout
 
 M3WE initially follows your system language and appearance. To change either, open **View** and choose **Language** or **Appearance**.
 
-Press **F1** to search Quick Help. Select a topic marked with an arrow to open the matching section of the user guide in your browser. Select **User Guide** to open the table of contents.
+Press **F1** to search Quick Help. Select a topic marked with an arrow to open the matching section of the guide in your browser. To browse the table of contents, choose **Help → User Guide**.
 
-To run a command directly, press `Ctrl+P` on Windows or `⌘P` on Mac and type a name or extension such as “lip sync” or “VMD”.
+To run a command directly, press `Ctrl+P` on Windows or `⌘P` on Mac. Search for “lip sync” to edit mouth movements. Add another keyword, as in “lip sync import”, to narrow the results.
 
 On Windows, choose **Help → System information** to see the active GPU, driver and graphics API. The dialog lists registered MP4 encoders and tests both ProRes profiles with FFmpeg. **Copy results** excludes project names and file paths.
 
@@ -136,6 +136,8 @@ Click the time ruler to move the playhead. In **Keys**, drag a diamond horizonta
 
 Right-click a track name to select all its keys. Hold `Shift` and right-click another track name to add or remove its keys. Triangles at the top or bottom indicate keys outside the visible rows. Click a triangle to jump to the nearest such track.
 
+**Reverse a motion.** Select all the keys in the part of a track you want to reverse. In **Keys**, choose **Timing → Reverse time**. For consecutive bone or camera keys, M3WE also reverses the interpolation curves. A motion that starts slowly and speeds up will slow to a stop when reversed.
+
 ### Change the speed between keys
 
 1. Choose a bone or camera with at least two keys and select the keys for the interval you want to change. Press `F3` to open **Graph**. To keep the key list in view, click the graph button beside the track name.
@@ -149,6 +151,8 @@ In **Keys**, select bone or morph keys and click **Create clip**. A pale blue ba
 In **Tracks**, move, shorten or disable a clip to reveal the original motion wherever the clip no longer applies. If the transition is abrupt, use **Blend** to set the number of frames for **In** and **Out**, then compare **Linear** and **Smooth**.
 
 ## Match expressions to audio
+
+In **Expressions**, choose **Face 10°** or **Full body** and turn on **Front light** to see facial details. Turn it off to check the scene lighting. Choose **Output camera** to check both the framing and the lighting for the final shot.
 
 ### Key or reset every morph
 
@@ -189,7 +193,9 @@ Open **Camera rig** and turn on **Enable rig** to follow a moving subject, orbit
 
 Choose **Scene → Add light**. A **Directional** light shines from a fixed direction. A **Point** light shines from a position you specify. **Ambient** light brightens the scene as a whole. Select a light in the Scene panel and use its properties to adjust the direction or position and the color.
 
-To change outlines for one model, select it and open the **Model** tab on the right. Use **Model scale** to multiply the model’s original line widths. For the same width at different camera distances, choose **Fixed pixels** and enter the width in output pixels.
+Select the model and open **Model → Materials & outlines** on the right. Choose **Material** to follow the model’s outline settings, **All** to outline every material, or **None** to hide outlines.
+
+Use **Model scale** to multiply the model’s original line widths. For the same width at different camera distances, choose **Fixed pixels** and enter the width in output pixels.
 
 ### Adjust and bake hair and clothing motion
 
@@ -209,13 +215,14 @@ Select the model and choose **Physics → Bodies and physics keys**. Open **Batc
 The file tabs along the top switch between projects. Use **Scene** and **Sequence** above the preview to switch between editing one scene and arranging cuts within the same project.
 
 1. In **Scene**, click the scene name and add or duplicate a scene. Each scene has its own models, motion, cameras and lights.
-2. Switch to **Sequence** and drag a scene from **Project** to the track. To append it to the end, click the plus sign beside the scene name.
-3. Drag the center of a cut to reorder it or drag its ends to trim it. Double-click the cut to open the source scene.
-4. The scene timeline shows which frames the sequence uses. Click **Review** to play the cut with the shots before and after it. M3WE returns to the scene when playback ends.
+2. Switch to **Sequence** and click a scene name in the **Project** panel on the left. Below the list you can check the scene’s model and camera counts, audio status and duration.
+3. Drag the scene onto the track. To append it to the end, click the plus sign beside the scene name.
+4. Drag the center of a cut to reorder it or drag its ends to trim it. Double-click the cut to open the source scene.
+5. The scene timeline shows which frames the sequence uses. Click **Review** to play the cut with the shots before and after it. M3WE returns to the scene when playback ends.
 
 ### Use the same scene more than once
 
-Duplicating a cut creates another reference to the same scene. If you change a pose in that scene, every cut using it reflects the change.
+Select a cut in the sequence and press `Ctrl+D` on Windows or `⌘D` on Mac to duplicate it. The playhead moves to the start of the duplicate. Both cuts share the same scene, so a pose change in that scene affects every cut that uses it.
 
 - **To change a pose in one cut only**, select the cut in the sequence and click **Make unique**. That cut now refers to its own copy of the scene.
 - **To change the scene and keep the timing**, choose **Replace**. The cut keeps its duration, dissolve and effects. If the new scene is too short, M3WE holds the last frame for the remaining time.
@@ -254,6 +261,8 @@ In the scene, set the adjustment layer’s **Target** to **Entire image** and ad
 ## Export stills, movies and compositing passes
 
 ### Copy the current frame or save it as a PNG
+
+In **Expressions**, a capture uses the current framing and **Front light** setting. Switch to **Output camera** first to capture the scene’s camera angle and lighting.
 
 Choose **Export → Copy frame** or press `Shift+F12` to copy an image at the output resolution to the clipboard. Use **Save PNG…** to choose a filename.
 
@@ -313,7 +322,12 @@ Select **M3WE Link** in the combined installer. Install it once for all supporte
 
 You can install **MMD Link** with the standalone installer and use it without the M3WE editor. In **File → Import**, choose **MMD Project (.pmm)...** to render from a PMM project. Keep the PMM with its models and textures. Import audio separately.
 
-To animate a model, select one PMM footage layer, import **MMD Motion (.vmd)...**, enable **Apply motion to the model** and choose the model. Motion starts at frame 0 of the PMM and affects all layers sharing that footage. The original PMM stays unchanged. To export a VMD, choose **File → Export → MMD Motion (.vmd)...**, select the data to export and enter a new filename.
+Choose **File → Import → MMD Motion (.vmd)...** to open a VMD. To animate a model in a PMM, select a single PMM footage layer before importing.
+
+- **Apply motion to the model** starts the motion on the selected model at frame 0 of the PMM. It affects every layer that uses the footage. The original PMM stays unchanged.
+- Under **Editable Keyframes**, select bones or morphs to copy their keys to null layers. Ctrl-click on Windows or Command-click on Mac to select multiple items. You can import the keys into a new composition without a PMM.
+
+To save your edits as a VMD, choose **File → Export → MMD Motion (.vmd)...**, select the data to export and enter a new filename.
 
 ### Transfer cameras or positions once
 
@@ -345,9 +359,13 @@ If M3WE can’t find assets when it opens a project, choose the common parent fo
 
 Save the original image in your image editor. In M3WE, choose **Scene → Reload all textures**. If any image fails to load, M3WE keeps the previous textures. Check the file locations and formats before trying again.
 
-**If shadows look different in MMD**, check **Preview quality → Style and shadows → Shared toon textures**. M3WE looks for the numbered textures (`toon01.bmp` through `toon10.bmp`) in a `Data` folder beside the project or model, or next to MMD’s `UserFile` folder. The model’s own textures take priority.
+**If shadows look different from MMD**, open **View → Preview quality… → Style and shadows** and check **Shared toon textures**. A toon texture sets the shade of a surface based on its angle to the light.
 
-Select **Folder…** to use a different location, **Off** to disable shared textures, or **Auto-detect** to resume searching each time you open the project. Collect the project and its assets to take the same textures to another computer.
+- In **Automatic** mode, M3WE looks for a `Data` folder beside the project or model, or next to MMD’s `UserFile` folder. Click **Rescan** after adding textures.
+- To switch to **Manual** when you see “No shared toon textures found”, click **Folder…** and select the MMD `Data` folder containing `toon01.bmp` through `toon10.bmp`. Click **Reload** after editing those files.
+- **Off** disables shared toon textures. Choose **Auto-detect** to resume the automatic search.
+
+The model’s own toon textures take priority. Shared textures don’t affect PMX materials with the toon texture set to None. M3WE repeats the automatic search when you open the project. To take the same textures to another computer, collect the project and its assets together.
 
 ## Updates and frequently asked questions
 

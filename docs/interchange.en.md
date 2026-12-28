@@ -41,7 +41,7 @@ In MMD, load the same model and select it before importing the motion or pose. S
 
 ### Create lip sync from a VOCALOID project
 
-M3WE reads `.vsq`, VOCALOID 3 and 4 `.vsqx` files, and VOCALOID 5 and 6 `.vpr` files. VOCALOID 7 `.vprx` support has been tested only with synthetic data. Files saved by VOCALOID 7 have yet to be verified.
+Choose a `.vsq` file, a `.vsqx` file from VOCALOID 3 or 4, a `.vpr` file from VOCALOID 5 or 6, or a `.vprx` file from VOCALOID 7 (experimental).
 
 1. Choose **Expressions → Import vocal track…** and open the file. In **Dialogue**, choose the model and vocal track.
 2. Choose **First note** to align the first sung note with the playhead or **Song start** to include the intro. For example, if your audio starts at frame 0 and includes the intro, move the playhead to frame 0 and choose **Song start**.
