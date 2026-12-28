@@ -604,8 +604,8 @@ pub struct Material {
     pub sphere_mode: u8,
     pub toon: Option<PathBuf>,
     pub shared_toon: u8,
-    /// PMD slot 0xff explicitly disables toon shading. Keep this on the
-    /// material: preview transfers omit the editor's original file layout.
+    /// PMD slot 0xff and PMX individual index -1 explicitly disable toon shading.
+    /// Preview copies must preserve this even when the source layout is omitted.
     pub neutral_toon: bool,
     pub cast_ground: bool,
     pub cast_shadow: bool,
@@ -1565,16 +1565,17 @@ impl Binary<'_> {
                 1 | 2 | 3 => textures.get(sphere_id as usize).cloned().flatten(),
                 _ => None,
             };
-            let mut toon_id=-1;
-            let (toon, shared_toon) = match self.u8()? {
+            let mut toon_id = -1;
+            let (toon, shared_toon, neutral_toon) = match self.u8()? {
                 0 => {
-                    toon_id=self.index(ti)?;
-                    (textures.get(toon_id as usize).cloned().flatten(),255)
-                },
+                    toon_id = self.index(ti)?;
+                    let image = textures.get(toon_id as usize).cloned().flatten();
+                    (image, u8::MAX, toon_id == -1)
+                }
                 1 => {
                     let id = self.u8()?;
                     ensure!(id < 10, "不正な共有トゥーン番号です");
-                    (None, id)
+                    (None, id, false)
                 }
                 _ => bail!("不正なトゥーン指定です"),
             };
@@ -1597,6 +1598,7 @@ impl Binary<'_> {
                 edge_size,
                 shared_toon,
                 toon,
+                neutral_toon,
                 sphere_mode: mode,
                 cast_ground: flags & 2 != 0,
                 cast_shadow: flags & 4 != 0,
@@ -1862,6 +1864,40 @@ mod metadata_tests {
             assert!(!m.materials[2].neutral_toon);
         }
         assert!(!Material::default().neutral_toon);
+        Ok(())
+    }
+
+    #[test]
+    fn pmx_no_toon_is_distinct_from_shared_and_missing_textures() -> Result<()> {
+        for width in [1u8, 2, 4] {
+            let mut bytes = b"PMX ".to_vec();
+            bytes.extend(2f32.to_le_bytes());
+            bytes.extend([8, 1, 0, 1, width, 1, 1, 1, 1]);
+            bytes.extend([0; 24]); // Four empty strings, no vertices or indices.
+            let missing = b"missing-individual-toon.bmp";
+            bytes.extend(1u32.to_le_bytes());
+            bytes.extend((missing.len() as u32).to_le_bytes());
+            bytes.extend(missing);
+            bytes.extend(3u32.to_le_bytes());
+            for (shared, index) in [(0, -1i32), (0, 0), (1, 7)] {
+                bytes.extend([0; 8 + 44 + 1 + 20]); // Names, colors, flags and edge.
+                bytes.extend(vec![0xff; 2 * width as usize]); // No diffuse or sphere texture.
+                bytes.extend([0, shared]);
+                let size = if shared == 1 { 1 } else { width as usize };
+                bytes.extend(&index.to_le_bytes()[..size]);
+                bytes.extend([0; 8]); // Empty memo and no triangles.
+            }
+            bytes.extend([0; 20]); // Bones, morphs, display frames, rigid bodies and joints.
+            let mut model = Model::default();
+            Binary { rest: &bytes, utf8: false }.pmx(Path::new("."), &mut model)?;
+            assert_eq!(model.missing_images(), ["missing-individual-toon.bmp"]);
+            for m in [&model, &model.preview_copy()] {
+                assert!(m.materials[0].neutral_toon);
+                assert!(!m.materials[1].neutral_toon);
+                assert!(!m.materials[2].neutral_toon);
+                assert_eq!(m.materials[2].shared_toon, 7);
+            }
+        }
         Ok(())
     }
 
