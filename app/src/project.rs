@@ -331,6 +331,10 @@ fn local_path(path: &Path, new_file: bool, folder: bool) -> Result<PathBuf> {
     Ok(full)
 }
 
+pub(crate) fn local_directory(path:&Path)->Result<PathBuf>{
+    local_path(path,false,true)
+}
+
 pub fn toon_dir(path: &Path) -> Result<PathBuf> {
     let mut dir = None;
     for i in 1..=10 {

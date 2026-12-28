@@ -156,7 +156,7 @@ impl Editor {
         json!({
             "v":self.serial, "tabs":tabs, "tab":d.mcp_id.to_string(), "startScreen":self.starter,
             "project":d.project_view(),
-            "access":self.access.grant(), "modelAdd":self.model_dialog(),
+            "access":self.access.grant(), "renderAllowed":self.access.render_allowed(), "modelAdd":self.model_dialog(),
             "compositing":d.output.compositing, "compositeOpen":self.composite.open(d),
             "displayStats":self.prefs.overlay.show.unwrap_or(d.pmm_view.info),
             "projector":self.monitor.as_ref().map(|m|json!({"full":m.full,"pin":m.pin})),

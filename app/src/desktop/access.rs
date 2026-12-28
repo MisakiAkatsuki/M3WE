@@ -10,6 +10,7 @@ mod scenes;
 mod motion;
 mod expressions;
 mod rigging;
+mod finishing;
 
 fn int(min:i64,max:i64)->Value{json!({"type":"integer","minimum":min,"maximum":max})}
 fn num(min:f64,max:f64)->Value{json!({"type":"number","minimum":min,"maximum":max})}
@@ -33,6 +34,7 @@ pub(crate) fn register(add:&mut mcp::Register<'_>){
     motion::register(add);
     expressions::register(add);
     rigging::register(add);
+    finishing::register(add);
 }
 
 // A cut or rig can change without moving the active document's save counter.
@@ -76,6 +78,7 @@ pub(super) struct Access{
     captions:crate::ui::ProjectCaptions,
     busy:BTreeSet<String>,
     grant_id:u64,
+    output:finishing::Output,
     rig_bakes:std::collections::BTreeMap<u64,String>,
 }
 fn mark_edits(d:&mut Document,prior:(u64,u64),grant:u64){
@@ -92,6 +95,7 @@ fn owns_history(d:&Document,redo:bool,grant:u64)->bool{
         (if redo{d.redo.last()}else{d.undo.last()}).is_some_and(|entry|entry.mcp_grant==Some(grant))
 }
 impl Access {
+    pub(super) fn render_allowed(&self)->bool{self.host.mode()==Mode::Edit && self.output.directory.is_some()}
     pub(super) fn grant(&self)->&'static str{
         match self.host.mode(){Mode::Off=>"off",Mode::Read=>"read",Mode::Edit=>"edit"}
     }
@@ -106,17 +110,25 @@ pub(super) fn editing(bridge:tauri::State<'_,Bridge>,window:tauri::WebviewWindow
     let _=bridge.tx.send(Mail::Activity(window.label().to_owned(),busy));
 }
 impl Editor{
-    pub(super) fn set_access(&mut self,grant:&str,confirmed:bool)->Result<()>{
+    pub(super) fn set_access(&mut self,grant:&str,confirmed:bool,render:bool)->Result<()>{
         let next=match grant{"off"=>Mode::Off,"read"=>Mode::Read,"edit"=>Mode::Edit,_=>bail!("接続方法を確認してください")};
         let before=self.access.host.mode();
-        if next==before{return Ok(())}
+        ensure!(!render || (next==Mode::Edit && confirmed),"画像・動画の書き出しには編集許可が必要です");
+        if next==before && render==self.access.render_allowed(){return Ok(())}
         ensure!(next==Mode::Off || before==Mode::Edit||confirmed,"この起動中に許可する操作を確認してください");
+        let directory=if render{
+            let title=if self.prefs.english(){"Choose a folder for exports from connected apps"}
+                else{"接続したアプリからの書き出し先を選択"};
+            let Some(dir)=self.picker(self.d(),"export").set_title(title).pick_folder() else{return Ok(())};
+            Some(crate::project::local_directory(&dir)?)
+        }else{None};
         let tx=self.tx.clone();
-        self.access.busy.clear();
+        if before!=next{self.access.busy.clear();}
+        self.access.output=Default::default();
         self.access.grant_id=mcp::new_id();
         self.access.rig_bakes.clear();
         let result=self.access.host.listen(next,move||{let _=tx.send(Mail::Client);});
-        if result.is_err(){self.send_state();}
+        if result.is_err(){self.send_state();}else{self.access.output.directory=directory;}
         result
     }
     fn client_playing(&self)->bool{self.play.is_some()||self.residency.play.is_some()}
@@ -158,7 +170,7 @@ impl Editor{
             "編集中のダイアログを閉じてください");
         if name=="list_projects"{
             let projects=mcp::project_list(&self.tabs,&mut self.access.captions,self.prefs.english(),self.index,self.handles.is_dragging());
-            return Ok(Some(json!({"mode":self.access.grant(),"activeProjectId":project_id(self.d()),"projects":projects})))
+            return Ok(Some(json!({"mode":self.access.grant(),"renderAllowed":self.access.render_allowed(),"activeProjectId":project_id(self.d()),"projects":projects})))
         }
         let id=text_field(args,"projectId")?;
         let i=self.tabs.iter().position(|d|project_id(d)==id).context("タブが見つかりません。list_projects で確認してください")?;
@@ -171,6 +183,7 @@ impl Editor{
                 "get_sequence"=>scenes::view(self.d(),args)?,
                 "list_motion_clips"=>motion::read(self,name,args)?,
                 "get_dialogue"|"list_presets"=>expressions::read(self,name,args)?,
+                "get_composite"|"get_render_status"=>finishing::read(self,name,args)?,
                 "get_rig"|"get_physics"=>rigging::read(self,name,args)?,
                 "get_scene"=>self.client_scene(),
                 "get_preview"=>return Ok(None),
@@ -185,9 +198,9 @@ impl Editor{
             && self.composite.preview(self.d()).is_none(), "編集中の操作を完了してください");
         ensure!(!self.calculating.contains_key(&self.d().mcp_id) || (name=="bake_physics" && args["op"]=="cancel"), "計算が終わってから操作してください");
         ensure!(!self.d().is_sequence() || matches!(name,
-            "edit_scene"|"edit_cut"|"seek"|"playback"|"set_playback_range"|"activate_project"|"undo"|"redo"|"set_markers"),
+            "edit_layer"|"edit_effect"|"start_render"|"cancel_render"|"edit_scene"|"edit_cut"|"seek"|"playback"|"set_playback_range"|"activate_project"|"undo"|"redo"|"set_markers"),
             "キーの編集には元のシーンを開いてください");
-        ensure!(self.access.busy.is_empty()&&!self.handles.is_dragging()&&self.exporting.is_none()
+        ensure!(self.access.busy.is_empty()&&!self.handles.is_dragging()&&(self.exporting.is_none()||name=="cancel_render")
             &&self.loading.is_empty()&&self.saving.is_empty()&&self.change.reading.is_none()
             &&self.d().clip_state.preview.is_none()&&!self.expression,
             "入力・ドラッグ・書き出し・表情の編集を終了してください");
@@ -198,6 +211,7 @@ impl Editor{
         let mut report=None;
         let mut command=None;
         match name{
+            "edit_layer"|"edit_effect"|"start_render"|"cancel_render"=>report=Some(finishing::edit(self,name,args)?),
             "edit_scene"|"edit_cut"=>report=Some(scenes::edit(self,name,args)?),
             "edit_camera"|"edit_light"|"edit_camera_cut"|"set_camera_motion"|"set_camera_projection"|
             "set_physics"|"set_physics_key"|"bake_physics"=>report=Some(rigging::edit(self,name,args)?),
@@ -263,7 +277,7 @@ impl Editor{
             // Route transport, tab switches, axis selection and history through
             // the same code as the UI, preserving audio and preview ownership.
             self.act(command)?;
-        }else{
+        }else if !matches!(name,"start_render"|"cancel_render"){
             if self.d().dirty(){self.starter=false;}
             self.display_current()?;
         }

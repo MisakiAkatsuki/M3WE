@@ -60,7 +60,7 @@ export type Workspace={
   shelf:import("./PoseShelf").ScratchList|null,
   preview:{ready:boolean,error:string|null,reused:boolean,ms:number|null,pending:boolean},
   displayStats:boolean,counts:number[],projector:{full:boolean,pin:boolean}|null,
-  access:'off'|'read'|'edit',
+  access:'off'|'read'|'edit',renderAllowed:boolean,
   decision:import("./SaveDecision").SaveState|null,
   recovery:import("./Recovery").RecoveryState|null,
   quality:import('./Quality').QualityState,

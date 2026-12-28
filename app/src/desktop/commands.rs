@@ -22,7 +22,7 @@ pub(super) enum Action {
     Inspector{id:String,request:super::dialog::Request},
     Sequence{command:super::sequence::Command},
     Composite{control:super::composite::Control},
-    Access{grant:String,#[serde(default)] confirmed:bool},
+    Access{grant:String,#[serde(default)] confirmed:bool,#[serde(default)] render:bool},
     SaveDecision{token:String,except:Option<Vec<String>>,#[serde(default)] choices:closing::KeyChoices},
     ReadSavePending{token:String,id:String},
     Recovery{command:String,id:Option<String>},
@@ -176,8 +176,8 @@ impl Editor{
         self.act_from(action,None)
     }
     pub(super) fn act_from(&mut self,action:Action,basis:Option<u64>)->Result<Value>{
-        if let Action::Access{grant,confirmed}=action{
-            self.set_access(&grant,confirmed)?;
+        if let Action::Access{grant,confirmed,render}=action{
+            self.set_access(&grant,confirmed,render)?;
             return Ok(self.snapshot())
         }
         use Action::*;
