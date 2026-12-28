@@ -1859,11 +1859,19 @@ mod metadata_tests {
             assert_eq!(m.materials[0].shared_toon, u8::MAX);
             assert_eq!(m.materials[1].shared_toon, u8::MAX);
             assert_eq!(m.materials[2].shared_toon, 1);
+            assert_eq!(m.missing_images(), ["missing.bmp"]);
+            assert!(m.materials[0].white_toon_fallback());
+            assert!(m.materials[1].white_toon_fallback());
+            assert!(!m.materials[2].white_toon_fallback());
             assert!(m.materials[0].neutral_toon);
             assert!(!m.materials[1].neutral_toon);
             assert!(!m.materials[2].neutral_toon);
         }
         assert!(!Material::default().neutral_toon);
+        let mut other = Material::default();
+        other.missing(0, "paint.png", 0);
+        other.missing(1, "map.sph", 1);
+        assert!(!other.white_toon_fallback());
         Ok(())
     }
 
@@ -1892,6 +1900,9 @@ mod metadata_tests {
             Binary { rest: &bytes, utf8: false }.pmx(Path::new("."), &mut model)?;
             assert_eq!(model.missing_images(), ["missing-individual-toon.bmp"]);
             for m in [&model, &model.preview_copy()] {
+                assert!(m.materials[0].white_toon_fallback());
+                assert!(m.materials[1].white_toon_fallback());
+                assert!(!m.materials[2].white_toon_fallback());
                 assert!(m.materials[0].neutral_toon);
                 assert!(!m.materials[1].neutral_toon);
                 assert!(!m.materials[2].neutral_toon);

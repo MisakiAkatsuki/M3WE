@@ -1074,7 +1074,7 @@ struct PaintPart {
     sphere: Option<PathBuf>,
     toon: Option<PathBuf>,
     shared_toon: u8,
-    neutral_toon: bool,
+    white_toon_fallback: bool,
     sphere_mode: f32,
     monitor: bool,
 }
@@ -1215,7 +1215,7 @@ impl MipmapRequest {
                 ramp_view: ramp_view.clone(),
                 sphere_view: image(&p.sphere).clone(),
                 screen,
-                enabled: p.neutral_toon || toon.is_some(),
+                enabled: p.white_toon_fallback || toon.is_some(),
                 sphere_mode: Some(if p.monitor || p.sphere.as_ref().is_some_and(loaded) { p.sphere_mode } else { 0. }),
             });
         }
@@ -2685,7 +2685,7 @@ impl Renderer {
                     constants: current.constants.clone(),
                     source: mat.texture.clone(),
                     sphere: mat.sphere.clone(),
-                    neutral_toon: mat.neutral_toon,
+                    white_toon_fallback: mat.white_toon_fallback(),
                     toon: mat.toon.clone(),
                     shared_toon: mat.shared_toon,
                     sphere_mode: sphere_mode(mat, current.screen.is_some(), true),
@@ -3536,9 +3536,7 @@ impl Uploader {
                     mode,
                     if accessory { 1. } else { 0. },
                     (first_actor + index + 1) as f32,
-                    // A neutral ramp samples the white binding. Only unresolved
-                    // textures use the renderer's fallback shading.
-                    if mat.neutral_toon || toon.is_some() { 1. } else { 0. },
+                    if mat.white_toon_fallback() || toon.is_some() { 1. } else { 0. },
                 );
                 let constants = self
                     .device
