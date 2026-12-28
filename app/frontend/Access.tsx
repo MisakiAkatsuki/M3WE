@@ -40,20 +40,21 @@ export function useAccess(grant:Workspace['access'],panel:boolean){
 }
 
 export function AccessPanel({s}:{s:Workspace}){
-  const [choice,select]=useState<'read'|'edit'>(s.access==='read'?'edit':'read')
+  const [choice,select]=useState<'read'|'edit'>(s.access==='edit'?'edit':'read')
+  const [render,setRender]=useState(s.renderAllowed)
   const [busy,wait]=useState(false)
   const [command,setCommand]=useState('')
   useEffect(()=>{void invoke<string>('mcp_command').then(setCommand)},[])
   async function change(grant:Workspace['access']){
     if(busy)return
     wait(true)
-    if(await send('access',{grant,confirmed:grant!=='off'})){
+    if(await send('access',{grant,confirmed:grant!=='off',render:grant==='edit'&&render})){
       if(grant==='off')select('read')
       pane.set(null)
     }
     wait(false)
   }
-  return <Dialog title={t('AI連携（MCP）','AI connection (MCP)')} width={382}>
+  return <Dialog title={t('AI連携（MCP）','AI connection (MCP)')} width={460}>
     <div className="strip">
       <b>{accessName(s.access)}</b><span className="spring"/>
       {s.access!=='off'&&<button disabled={busy} onClick={()=>change('off')}>{t('接続を停止','Stop access')}</button>}
@@ -63,7 +64,11 @@ export function AccessPanel({s}:{s:Workspace}){
       <label><input type="radio" name="access" checked={choice==='read'} onChange={()=>select('read')}/><strong>{accessName('read')}</strong></label>
       <p>{t('接続したアプリは、作品名、トラック、キー、セリフ、読み込み済みのプリセット一覧、プレビュー画像を取得できます。','Connected apps can read project names, tracks, keys, dialogue, loaded preset names and previews.')}</p>
       <label><input type="radio" name="access" checked={choice==='edit'} onChange={()=>select('edit')}/><strong>{accessName('edit')}</strong></label>
-      <p>{t('参照に加え、タブの切り替えや再生、シーン、動き、表情、カメラ、ライト、物理演算の編集を許可します。取り消せるのはこの接続で行った編集だけです。接続したアプリから作品を保存することはできません。','Connected apps can also switch tabs, control playback, and edit scenes, motion, expressions, cameras, lights and physics. They can undo only edits made during this grant. They cannot save projects.')}</p>
+      <p>{t('タブの切り替え、再生、シーン、動き、表情、カメラ、ライト、物理演算、合成の編集も許可します。取り消せるのはこの接続での編集だけです。作品の保存は手動で行います。','Apps can also switch tabs, control playback and edit scenes, motion, expressions, cameras, lights, physics and compositing. They can only undo edits made during this grant. Save projects manually.')}</p>
+      {choice==='edit'&&<>
+        <label><input type="checkbox" checked={render} onChange={e=>setRender(e.target.checked)}/>{t('画像・動画の書き出しも許可','Allow image and video exports')}</label>
+        {render&&<p>{s.renderAllowed?t('選択したフォルダーに新しい名前で書き出します。','Exports use new names in the folder you selected.'):t('次の画面で保存先を選びます。既存のファイルは上書きしません。','Choose a folder next. Existing files are never overwritten.')}</p>}
+      </>}
     </section>
     <section>
       <strong>{t('接続コマンド','Client command')}</strong>
@@ -71,8 +76,8 @@ export function AccessPanel({s}:{s:Workspace}){
       <p>{t('接続先のアプリによっては、取得した内容を外部サービスへ送る場合があります。信頼できるアプリだけを使用してください。','A client may send project data to an external service. Only use clients you trust.')}</p>
       <div className="strip">
         <span className="spring"/><button onClick={()=>pane.set(null)}>{t('閉じる','Close')}</button>
-        <Btn tip={accessName(choice)} className="prominent" disabled={busy||s.access===choice} onClick={()=>change(choice)}>
-          {choice==='edit'?t('参照と編集を許可','Allow read and edit'):t('参照のみ許可','Allow read only')}
+        <Btn tip={accessName(choice)} className="prominent" disabled={busy||(s.access===choice&&(choice==='read'||render===s.renderAllowed))} onClick={()=>change(choice)}>
+          {choice==='read'?t('参照のみ許可','Allow read only'):render?t('保存先を選んで許可…','Choose folder and allow…'):s.access==='edit'?t('書き出しを停止','Revoke export access'):t('参照と編集を許可','Allow read and edit')}
         </Btn>
       </div>
     </section>

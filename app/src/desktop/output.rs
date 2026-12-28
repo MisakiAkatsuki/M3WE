@@ -17,6 +17,8 @@ pub(super) struct Settings {
     composite:Option<bool>,
     look:Option<crate::render::Look>,
     destination:Option<Destination>,
+    // Set only from a grant made using the editor's native folder picker.
+    #[serde(skip)] pub(super) client_dir:Option<PathBuf>,
     // Permission to omit only the drafts explicitly reviewed for this job.
     pending_review:Option<(String,u32,usize)>,
 }
@@ -26,8 +28,9 @@ struct Destination {
     name:String,
 }
 pub(super) struct Active{
-    owner:u64,
-    id:u64,
+    client:bool,
+    pub(super) owner:u64,
+    pub(super) id:u64,
     cancel:Arc<AtomicBool>,
     pub(super) feed:Arc<Feed>,
     snapshot:bool,
@@ -155,7 +158,7 @@ impl Editor{
         let stop=Arc::new(AtomicBool::new(false));
         self.ticket+=1;
         let id=self.ticket;
-        let task=Active{owner,id,cancel:stop.clone(),feed:Arc::new(Feed::default()),snapshot:false,mode:None,settings:None,name,total};
+        let task=Active{client:false,owner,id,cancel:stop.clone(),feed:Arc::new(Feed::default()),snapshot:false,mode:None,settings:None,name,total};
         let tx=self.tx.clone();
         let window=self.window.clone();
         std::thread::Builder::new().name("M3WE asset export".into()).spawn(move||{
@@ -178,7 +181,7 @@ impl Editor{
 }
 
 impl Settings {
-    fn build(&self,d:&Document)->Result<Job>{
+    pub(super) fn build(&self,d:&Document)->Result<Job>{
         let mut j=d.job(&crate::app::Cmd::RenderJob);
         if d.is_sequence(){
             ensure!(self.mode!="ae","After Effects用データは元シーンから書き出してください");
@@ -320,7 +323,14 @@ impl Editor{
         let script_only=j.script_only();
         let shadow=settings.shadow;
         let map=settings.map;
-        let out=if preview{None}else if let Some(dest)=&settings.destination{
+        let client=settings.client_dir.is_some();
+        let out=if preview{None}else if let Some(dir)=&settings.client_dir{
+            let dir=crate::project::local_directory(dir).map_err(|_|anyhow::anyhow!("書き出し先を選び直してください"))?;
+            let mut path=dir.join(format!("M3WE-{}",crate::project::guid()?));
+            if !j.uses_folder(&d.scene){path.set_extension(j.format.ext());}
+            ensure!(!path.try_exists()?,"保存先は使用中です");
+            Some(crate::project::local(&path,true)?)
+        }else if let Some(dest)=&settings.destination{
             let ext=if script_only{"jsx"}else{j.format.ext()};
             Some(self.render_path(dest,j.uses_folder(&d.scene),ext)?)
         }else{
@@ -360,7 +370,7 @@ impl Editor{
                 "start":j.start,"end":j.end,"fps":j.fps,"width":width,"height":height,
                 "folder":j.uses_folder(&scene),"passes":extra})
         });
-        let task=Active{owner:version,id,cancel:stop.clone(),feed:feed.clone(),snapshot:preview,
+        let task=Active{client,owner:version,id,cancel:stop.clone(),feed:feed.clone(),snapshot:preview,
             mode:Some(settings.mode),settings:summary,name,total};
         let tx=self.tx.clone();
         let window=self.window.clone();
@@ -391,24 +401,30 @@ impl Editor{
             })();
             let _=tx.send(Mail::Exported(result));
         })?;
-        if !preview && let Some(dir)=self.render_dir().map(Path::to_owned){
+        if !preview && !client && let Some(dir)=self.render_dir().map(Path::to_owned){
             self.render_dirs.insert(version,dir);
         }
         self.exporting=Some(task);
-        if !preview&&!script_only{
+        if !preview&&!script_only&&!client{
             self.dm().assign_render_layers(settings.mattes,settings.shadow_mattes,settings.maps);
         }
         Ok(())
     }
     pub(super) fn export_done(&mut self,result:Result<Finished>){
         let Some(task)=self.exporting.take()else{return};
+        if task.client{
+            let done=result.as_ref().is_ok_and(|v|v.id==task.id && v.path.is_some());
+            self.access.complete_export(task.id,done,task.cancel.load(Ordering::Relaxed));
+        }
         match result{
             Ok(done) if done.id==task.id=>{
                 if let Some(path)=done.path{
-                    self.prefs.export_dir=path.parent().map(Path::to_owned);
-                    if let Err(e)=self.prefs.save(){self.messages.push(format!("{e:#}"))}
+                    if !task.client{
+                        self.prefs.export_dir=path.parent().map(Path::to_owned);
+                        if let Err(e)=self.prefs.save(){self.messages.push(format!("{e:#}"))}
+                    }
                     let text=if self.prefs.english(){"Export finished."}else{"書き出しが完了しました。"};
-                    if let Some(mode)=&task.mode{
+                    if !task.client && let Some(mode)=&task.mode{
                         self.last_render=Some(json!({"id":task.id,"owner":task.owner.to_string(),"path":path,
                             "name":task.name,"mode":mode,"total":task.total,"settings":task.settings}));
                         let _=self.window.emit("render-finished",json!({"owner":task.owner.to_string(),"path":path}));
@@ -429,7 +445,7 @@ impl Editor{
                 let message=if task.cancel.load(Ordering::Relaxed){
                     if english{"Export cancelled.".to_string()}else{"書き出しを中止しました。".to_string()}
                 }else{format!("{e:#}")};
-                if !task.snapshot && task.mode.is_some(){
+                if !task.client && !task.snapshot && task.mode.is_some(){
                     let event=json!({"owner":task.owner.to_string(),"message":feedback::display(message.clone(),english)});
                     if self.window.emit("render-interrupted",event).is_err(){self.messages.push(message)}
                 }else{

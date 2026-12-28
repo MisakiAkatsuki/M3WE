@@ -102,7 +102,7 @@ impl Document{
         }
         Ok(())
     }
-    fn edit_cut(&mut self,command:Command)->Result<()>{
+    pub(super) fn edit_cut(&mut self,command:Command)->Result<()>{
         use Command::*;
         ensure!(self.is_sequence(),"シーケンスを開いてください");
         let mut edit=self.book.as_ref().unwrap().meta.edit.clone();

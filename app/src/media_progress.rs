@@ -77,6 +77,10 @@ impl Feed {
             self.latest.lock().unwrap_or_else(|e| e.into_inner()).1 = None;
         }
     }
+    // A status request must not take the preview thumbnail from the editor.
+    pub(crate) fn snapshot(&self) -> Snapshot {
+        self.latest.lock().unwrap_or_else(|e| e.into_inner()).0
+    }
     pub fn poll(&self) -> (Snapshot, Option<Thumbnail>) {
         let mut latest = self.latest.lock().unwrap_or_else(|e| e.into_inner());
         (latest.0, latest.1.take())
