@@ -603,6 +603,11 @@ struct Frame {
 
 const VIEW_NEAR: f32 = 0.1;
 const VIEW_FAR: f32 = 10000.;
+
+/// Use the exact output projection for frame and bone bounds checks.
+pub(crate) fn camera_matrix(camera:&Camera, aspect:f32)->Mat4 {
+    Mat4::from_cols_array_2d(&Frame::new(camera,aspect,1).world_to_clip)
+}
 impl Frame {
     fn new(camera: &Camera, aspect: f32, shadow_size: u32) -> Self {
         // PMM and VMD store the scene rotation about the camera target.

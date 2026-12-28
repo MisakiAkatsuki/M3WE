@@ -11,6 +11,7 @@ mod motion;
 mod expressions;
 mod rigging;
 mod finishing;
+mod inspection;
 
 fn int(min:i64,max:i64)->Value{json!({"type":"integer","minimum":min,"maximum":max})}
 fn num(min:f64,max:f64)->Value{json!({"type":"number","minimum":min,"maximum":max})}
@@ -35,6 +36,7 @@ pub(crate) fn register(add:&mut mcp::Register<'_>){
     expressions::register(add);
     rigging::register(add);
     finishing::register(add);
+    inspection::register(add);
 }
 
 // A cut or rig can change without moving the active document's save counter.
@@ -79,6 +81,7 @@ pub(super) struct Access{
     busy:BTreeSet<String>,
     grant_id:u64,
     output:finishing::Output,
+    inspection:inspection::State,
     rig_bakes:std::collections::BTreeMap<u64,String>,
 }
 fn mark_edits(d:&mut Document,prior:(u64,u64),grant:u64){
@@ -125,6 +128,7 @@ impl Editor{
         let tx=self.tx.clone();
         if before!=next{self.access.busy.clear();}
         self.access.output=Default::default();
+        self.access.inspection=Default::default();
         self.access.grant_id=mcp::new_id();
         self.access.rig_bakes.clear();
         let result=self.access.host.listen(next,move||{let _=tx.send(Mail::Client);});
@@ -142,6 +146,11 @@ impl Editor{
         }
         result
     }
+    fn prepare_client_read(&mut self,call:&mcp::Call)->Result<Box<dyn FnOnce()->Result<Value>+Send>>{
+        let name=mcp::text_field(&call.payload,"name")?;
+        if name=="get_preview"{return Ok(Box::new(self.read_for_client()?));}
+        Ok(Box::new(inspection::prepare(self,name,&call.payload["args"])?))
+    }
     pub(super) fn process_client(&mut self){
         let call=match self.access.host.next_call(){
             Ok(Some(call))=>call,
@@ -149,7 +158,7 @@ impl Editor{
             Err(e)=>{self.messages.push(e.to_string());self.send_state();return}
         };
         match self.client_request(&call){
-            Ok(None)=>match self.read_for_client(){
+            Ok(None)=>match self.prepare_client_read(&call){
                 Ok(read)=>{
                     std::thread::spawn(move||{if call.alive(){call.reply(read())}});
                 }
@@ -159,7 +168,7 @@ impl Editor{
             Err(e)=>call.reply(Err(e)),
         }
     }
-    /// None requests an asynchronous preview of the active project.
+    /// None schedules a read-only inspection outside the editor thread.
     fn client_request(&mut self,call:&mcp::Call)->Result<Option<Value>>{
         use mcp::{project_id,text_field,number,resolve_actor};
         let name=text_field(&call.payload,"name")?;
@@ -186,7 +195,7 @@ impl Editor{
                 "get_composite"|"get_render_status"=>finishing::read(self,name,args)?,
                 "get_rig"|"get_physics"=>rigging::read(self,name,args)?,
                 "get_scene"=>self.client_scene(),
-                "get_preview"=>return Ok(None),
+                "get_preview"|"inspect_project"|"preview_frames"|"compare_frames"|"inspect_framing"=>return Ok(None),
                 "list_tracks"=>mcp::list_tracks(self.d(),args)?,
                 "get_keys"|"sample_track"=>mcp::read_keys(self.d(),args,name=="sample_track")?,
                 "list_markers"=>mcp::markers(self.d(),args)?,

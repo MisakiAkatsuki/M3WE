@@ -716,12 +716,23 @@ impl Session {
                     return Some(failure(id, -32602, "Invalid arguments"));
                 }
                 match pipe::invoke(name, args) {
-                    Ok(data) => {
+                    Ok(mut data) => {
                         out["isError"] = false.into();
                         if name == "get_preview" {
                             out["content"] = json!([{"type":"image","mimeType":"image/png","data":data["data"]}]);
                         } else {
-                            out["content"] = json!([{"type":"text","text":data.to_string()}]);
+                            // Include image bytes only once. The structured response and
+                            // legacy text both keep the corresponding frame metadata.
+                            let images = data.as_object_mut().and_then(|o|o.remove("images"));
+                            let mut content = vec![json!({"type":"text","text":data.to_string()})];
+                            if let Some(Json::Array(images))=images {
+                                for mut image in images {
+                                    let mut item=json!({"type":"image","mimeType":"image/png"});
+                                    item["data"]=image["data"].take();
+                                    content.push(item);
+                                }
+                            }
+                            out["content"] = Json::Array(content);
                             if modern || self.legacy != Some(REVISIONS[3]) {
                                 out["structuredContent"] = data
                             }

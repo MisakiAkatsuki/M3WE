@@ -1,5 +1,19 @@
 # M3WE の変更履歴
 
+## 20261228.2
+
+### 日本語
+
+- シーケンス編集のシーン一覧で、選択したシーンのモデル数、カメラ台数、音声の有無を確認できるようになりました。
+- シーケンスで区間の複製を取り消してからやり直すと、再生位置が複製先に戻らない問題を修正しました。
+- 連続するキーを選んで「時間を反転」したとき、キーの間の加速と減速も逆になるように補間カーブを修正しました。
+
+### English
+
+- The scene list in the sequence editor now shows how many models and cameras the selected scene contains and whether it has audio.
+- Fixed a playback position issue when redoing a duplicated clip. The playhead now returns to the duplicate.
+- Reverse time now reverses the interpolation curves between consecutive selected keys, so acceleration and deceleration swap as well.
+
 ## 20261228.1
 
 ### 日本語
