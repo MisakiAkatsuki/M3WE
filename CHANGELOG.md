@@ -1,5 +1,15 @@
 # M3WE の変更履歴
 
+## 20261228.3
+
+### 日本語
+
+- PMXモデルで、トゥーンを「なし」に設定した材質に意図しない灰色の影が出る問題を修正しました。
+
+### English
+
+- Fixed an issue that caused unwanted gray shading on PMX materials with the toon texture set to None.
+
 ## 20261228.2
 
 ### 日本語
