@@ -22,6 +22,9 @@ use wgpu::{self as gpu, util::DeviceExt};
 mod triangle;
 #[path = "render_mip.rs"]
 mod mip;
+#[path = "render_toon.rs"]
+mod toon;
+pub(crate) use toon::ToonSource;
 #[path = "render_resolve.rs"]
 mod resolve;
 #[path = "present.rs"]
@@ -1009,8 +1012,9 @@ struct SceneTextures {
     shared_only: HashMap<PathBuf, usize>,
     remaining: usize,
     white: gpu::TextureView,
+    ramps: toon::Ramps,
     settings: UploadSettings,
-    shared_toon: Option<PathBuf>,
+    shared_toon: ToonSource,
 }
 
 #[derive(Clone)]
@@ -1189,14 +1193,18 @@ impl MipmapRequest {
         };
         let mut parts = Vec::with_capacity(self.parts.len());
         for p in &self.parts {
-            let toon = p.toon.as_ref().filter(|path| loaded(path)).cloned().or_else(|| {
-                shared_path(next.shared_toon.as_deref(), p.shared_toon).filter(loaded)
-            });
+            let toon = p.toon.as_ref().and_then(|path| next.images.get(path)?.clone())
+                .or_else(|| {
+                    let path = shared_path(next.shared_toon.folder(), p.shared_toon)?;
+                    next.images.get(&path)?.clone()
+                })
+                .or_else(|| next.ramps.fallback(&self.uploader, &next.shared_toon, p.shared_toon, &next.white));
+            let ramp_view = paint_view(toon.as_ref(), &next.white);
             let (material, screen) = self.uploader.bind_material(
                 &p.constants,
                 image(&p.source),
                 image(&p.sphere),
-                image(&toon),
+                ramp_view,
                 self.screen.as_ref().filter(|_| p.monitor),
             );
             parts.push(ToonBinding {
@@ -1204,7 +1212,7 @@ impl MipmapRequest {
                 part: p.part,
                 material,
                 paint: p.source.as_ref().and_then(|path| next.images.get(path)?.clone()),
-                ramp_view: image(&toon).clone(),
+                ramp_view: ramp_view.clone(),
                 sphere_view: image(&p.sphere).clone(),
                 screen,
                 enabled: p.neutral_toon || toon.is_some(),
@@ -1221,7 +1229,7 @@ impl MipmapRequest {
 }
 
 impl ToonRequest {
-    pub(crate) fn prepare(self, dir: Option<PathBuf>) -> Result<ToonUpdate> {
+    pub(crate) fn prepare(self, source: ToonSource) -> Result<ToonUpdate> {
         // Clone cheap handles here, away from the editor. Drop the old
         // folder's exclusive entries, including cached misses, before loading.
         let mut next = (*self.base).clone();
@@ -1229,10 +1237,10 @@ impl ToonRequest {
             next.images.remove(&path);
             next.remaining += cost;
         }
-        next.shared_toon = dir;
+        next.shared_toon = source;
         let mut parts = Vec::with_capacity(self.parts.len());
         for p in self.parts {
-            let toon = shared_path(next.shared_toon.as_deref(), p.index).and_then(|path| {
+            let toon = shared_path(next.shared_toon.folder(), p.index).and_then(|path| {
                 next.images
                     .entry(path.clone())
                     .or_insert_with(|| {
@@ -1242,7 +1250,7 @@ impl ToonRequest {
                         view
                     })
                     .clone()
-            });
+            }).or_else(|| next.ramps.fallback(&self.uploader, &next.shared_toon, p.index, &next.white));
             let monitor = if p.monitor {
                 Some(
                     self.screen
@@ -1320,7 +1328,7 @@ fn preview_quality_keeps_meshes_and_matches_a_fresh_renderer() -> Result<()> {
     let models = doc.scene.actors.iter().map(|a| &a.model).collect::<Vec<_>>();
     let setup = |quality| -> Result<Renderer> {
         let mut r = Renderer::for_preview(quality)?;
-        r.shared_toon = doc.output.toon_folder().clone();
+        r.shared_toon = doc.output.toon_source();
         r.style = doc.output.style.clone();
         r.draw_order.clone_from(&doc.scene.draw_order);
         r.surfaces.clone_from(&doc.output.surfaces);
@@ -1469,22 +1477,31 @@ fn toon_rebind_keeps_existing_scene() -> Result<()> {
     let shared = initial[0].material.clone();
     let control = initial[1].material.clone();
     assert_eq!(initial[1].original[8][0], 1.);
-    let stale = gpu.toon_request(&models).unwrap().prepare(None)?;
-    let change = gpu.toon_request(&models).unwrap().prepare(Some(dir))?;
+    assert_eq!(initial[0].original[8][0], 1.);
+    let fallback = initial[0].ramp_view.clone();
+    let stale = gpu.toon_request(&models).unwrap().prepare(ToonSource::Off)?;
+    let change = gpu.toon_request(&models).unwrap().prepare(ToonSource::Directory(dir))?;
     assert!(gpu.accept_toon(change));
     assert!(!gpu.accept_toon(stale));
     let parts = &gpu.meshes.last().unwrap().parts;
     assert_ne!(parts[0].material, shared);
+    assert_ne!(parts[0].ramp_view, fallback);
     assert_eq!(parts[0].original[8][0], 1.);
     assert_eq!(parts[1].material, control);
     assert_eq!(parts[1].original[8][0], 1.);
-    let restore = gpu.toon_request(&models).unwrap().prepare(None)?;
+    let restore = gpu.toon_request(&models).unwrap().prepare(ToonSource::Off)?;
     assert!(gpu.accept_toon(restore));
     assert_eq!(gpu.meshes.last().unwrap().parts[0].original[8][0], 0.);
     assert_eq!(gpu.meshes.last().unwrap().parts[1].original[8][0], 1.);
+    let automatic = gpu.toon_request(&models).unwrap().prepare(ToonSource::Automatic)?;
+    assert!(gpu.accept_toon(automatic));
+    assert_eq!(gpu.meshes.last().unwrap().parts[0].ramp_view, fallback);
     let restored = gpu.textures.as_ref().unwrap();
     assert_eq!(restored.remaining, textures.remaining);
     assert_eq!(restored.images, textures.images);
+    let reload = gpu.reload_request(&models).unwrap().reload()?;
+    assert!(gpu.accept_toon(reload));
+    assert_eq!(gpu.meshes.last().unwrap().parts[0].ramp_view, fallback);
     for (mesh, (vertices, indices)) in gpu.meshes.iter().zip(buffers) {
         assert_eq!(mesh.vertex_buffer, vertices);
         assert_eq!(mesh.indices, indices);
@@ -1565,7 +1582,7 @@ fn tab_preview_reuses_meshes_and_reuploads_when_budget_is_unknown() -> Result<()
     let camera = doc.projected_output(&poses, at);
     let models = doc.scene.actors.iter().map(|a| &a.model).collect::<Vec<_>>();
     let mut gpu = Renderer::for_preview(LiveQuality::default())?;
-    gpu.shared_toon = doc.output.toon_folder().clone();
+    gpu.shared_toon = doc.output.toon_source();
     gpu.style = doc.output.style.clone();
     gpu.draw_order.clone_from(&doc.scene.draw_order);
     gpu.surfaces.clone_from(&doc.output.surfaces);
@@ -1574,10 +1591,10 @@ fn tab_preview_reuses_meshes_and_reuploads_when_budget_is_unknown() -> Result<()
     let before = render(&mut gpu)?;
     let device = gpu.device.clone();
     let original = gpu.meshes[0].vertex_buffer.clone();
-    let toon = doc.output.toon_folder();
+    let toon = &doc.output.toon_source();
     let (a, b) = ((1, 0), (2, 0));
     ensure!(gpu.tab_headroom(0), "前のタブを保持する描画メモリの余裕がありません");
-    assert!(!gpu.switch_tab(Some(a), b, &None));
+    assert!(!gpu.switch_tab(Some(a), b, &ToonSource::Automatic));
     assert!(gpu.meshes.is_empty());
     let other = crate::test_scene::scene();
     gpu.upload(&[&other.actors[0].model])?;
@@ -1591,10 +1608,10 @@ fn tab_preview_reuses_meshes_and_reuploads_when_budget_is_unknown() -> Result<()
     assert!(!gpu.tab_headroom(0));
     assert!(render(&mut gpu)? == before);
     gpu.limit_preview_cache(false, budget);
-    assert!(!gpu.switch_tab(Some(a), (b.0, 1), &None));
+    assert!(!gpu.switch_tab(Some(a), (b.0, 1), &ToonSource::Automatic));
     assert!(gpu.switch_tab(None, a, toon));
     gpu.memory_adapter = None;
-    assert!(!gpu.switch_tab(Some(a), b, &None));
+    assert!(!gpu.switch_tab(Some(a), b, &ToonSource::Automatic));
     assert!(gpu.previous_tab.is_none());
     assert!(!gpu.switch_tab(None, a, toon));
     let uploader = gpu.tab_uploader(&models);
@@ -1708,8 +1725,7 @@ pub struct Renderer {
     draw_seen: Vec<bool>,
     /// Shared across meshes. Queue::write_buffer copies the supplied slice.
     surface_scratch: Vec<SurfaceVertex>,
-    /// User-selected local directory. Shared toon textures remain external.
-    pub shared_toon: Option<PathBuf>,
+    pub(crate) shared_toon: ToonSource,
     #[cfg(target_os = "macos")]
     memory_adapter: Option<metal::Device>,
     #[cfg(windows)]
@@ -2905,7 +2921,7 @@ impl Renderer {
             pipeline_source,
             pipelines,
             alternate: None,
-            shared_toon: None,
+            shared_toon: ToonSource::default(),
             #[cfg(any(windows, target_os = "macos"))]
             memory_adapter: preview.and_then(|_| memory_adapter(&device, &adapter)),
             instance,
@@ -3023,7 +3039,7 @@ impl Renderer {
         &mut self,
         outgoing: Option<(u64, u64)>,
         incoming: (u64, u64),
-        shared_toon: &Option<PathBuf>,
+        shared_toon: &ToonSource,
     ) -> bool {
         self.hardware.clear();
         self.shadows.bind_rays(&self.device,&self.shadow_layout,None);
@@ -3039,7 +3055,7 @@ impl Renderer {
             meshes: std::mem::take(&mut self.meshes),
             screen: self.screen.take(),
         });
-        self.shared_toon = None;
+        self.shared_toon = ToonSource::default();
         self.previous_tab = outgoing.zip(scene).filter(|_| self.tab_headroom(0));
         cached.is_some_and(|(_, data)| self.accept_upload(data))
     }
@@ -3317,7 +3333,7 @@ impl Uploader {
     pub(crate) fn prepare(
         self,
         models: &[&Model],
-        shared_toon: Option<PathBuf>,
+        shared_toon: ToonSource,
     ) -> Result<Uploaded> {
         let result = self.build(models, shared_toon);
         // write_texture only stages the bytes. Start the transfers even if
@@ -3326,7 +3342,7 @@ impl Uploader {
         result
     }
 
-    fn build(&self, models: &[&Model], shared_toon: Option<PathBuf>) -> Result<Uploaded> {
+    fn build(&self, models: &[&Model], shared_toon: ToonSource) -> Result<Uploaded> {
         // Keep the current scene usable until all of its replacement is ready.
         let mut meshes = Vec::with_capacity(models.len());
         let first_actor = self.append.as_ref().map_or(0, |base| base.count);
@@ -3336,6 +3352,7 @@ impl Uploader {
             .and_then(|base| base.textures.as_deref());
         let pixel = |rgba| self.paint(image::RgbaImage::from_raw(1, 1, rgba).unwrap());
         let white = previous.map_or_else(|| pixel(vec![255; 4]), |old| old.white.clone());
+        let mut ramps = previous.map(|scene| scene.ramps.clone()).unwrap_or_default();
         let mut screen = None;
         let mut views = self.append.as_ref().and_then(|base| base.screen.clone());
         // Copy path keys and reference-counted views on the worker, never
@@ -3509,9 +3526,10 @@ impl Uploader {
                     .as_ref()
                     .and_then(|p| cached(p, false))
                     .or_else(|| {
-                        let path = shared_path(shared_toon.as_deref(), mat.shared_toon)?;
+                        let path = shared_path(shared_toon.folder(), mat.shared_toon)?;
                         cached(&path, true)
-                    });
+                    })
+                    .or_else(|| ramps.fallback(self, &shared_toon, mat.shared_toon, &white));
                 let mode = sphere_mode(mat, monitor, sphere.is_some());
                 let data = material_data(
                     mat,
@@ -3644,6 +3662,7 @@ impl Uploader {
                 shared_only,
                 remaining: texture_budget,
                 white,
+                ramps,
                 settings: self.settings,
                 shared_toon,
             }),

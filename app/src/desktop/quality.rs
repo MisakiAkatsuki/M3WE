@@ -172,7 +172,8 @@ impl Editor {
         let (device,cpu,springs,rays)=live;
         let device_changed=self.live.device!=device;
         let quality_changed=self.prefs.quality!=saved.quality;
-        let pipeline_changed=quality_changed||device_changed||self.gpu.as_ref().is_some_and(|g|&g.shared_toon!=self.d().output.toon_folder());
+        let toon_changed=self.gpu.as_ref().is_some_and(|g|g.shared_toon!=self.d().output.toon_source());
+        let pipeline_changed=quality_changed||device_changed||toon_changed;
         let reset=pipeline_changed || (self.live.cpu_skin,self.live.springs,self.live.rays)!=(cpu,springs,rays);
         self.prefs.display_color=saved.display_color;
         self.prefs.preview_cap=saved.preview_cap;
@@ -202,7 +203,7 @@ impl Editor {
                 if let Some(task)=gpu.msaa_change(saved.quality.msaa){gpu.accept_msaa(task.prepare());}
                 gpu.set_live_filter(saved.quality.filter);
             }
-            if self.gpu.as_ref().is_some_and(|g|&g.shared_toon!=self.d().output.toon_folder()){
+            if toon_changed{
                 self.invalidate_preview(self.d().mcp_id,false);
             }
         }
@@ -222,11 +223,11 @@ impl Editor {
             let key=self.residency.key(id);
             let quality=self.prefs.quality;
             let models=d.scene.actors.iter().map(|a|a.model.preview_copy()).collect::<Vec<_>>();
-            let dir=d.output.toon_folder().clone();
+            let source=d.output.toon_source();
             return self.background_quality(move||{
                 let start=Instant::now();
                 let mut next=device.create(quality)?;
-                next.shared_toon=dir;
+                next.shared_toon=source;
                 next.upload(&models.iter().collect::<Vec<_>>())?;
                 Ok(Prepared::Device(device,key,start,next))
             })
@@ -345,7 +346,7 @@ impl Editor {
                 let task=gpu.toon_request(&models).context("素材の転送中です")?;
                 self.background_quality(move||{
                     let dir=path.map(|p|crate::project::toon_dir(&p)).transpose()?;
-                    let update=task.prepare(dir.clone())?;
+                    let update=task.prepare(crate::render::ToonSource::new(dir.clone(),auto))?;
                     Ok(Prepared::Toon(id,dir,auto,update))
                 })
             }
