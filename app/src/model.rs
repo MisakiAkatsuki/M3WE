@@ -1621,7 +1621,15 @@ impl Binary<'_> {
                     _ => BoneTail::None,
                 }
             } else {
-                BoneTail::Offset(self.v3()?)
+                // Some PMX files use NaN for an undefined display tip. Only
+                // this guide can be omitted. Pose data must remain finite.
+                let mut component = || self.u32().map(f32::from_bits);
+                let offset = Vec3::new(component()?, component()?, component()?);
+                if offset.is_finite() {
+                    BoneTail::Offset(offset)
+                } else {
+                    BoneTail::None
+                }
             };
             let (grant, ratio) = if flags & 0x300 != 0 {
                 let i = self.index(bi)?;
@@ -1909,6 +1917,41 @@ mod metadata_tests {
                 assert_eq!(m.materials[2].shared_toon, 7);
             }
         }
+        Ok(())
+    }
+
+    #[test]
+    fn pmx_ignores_only_invalid_display_tips() -> Result<()> {
+        let mut bytes = b"PMX ".to_vec();
+        bytes.extend(2f32.to_le_bytes());
+        bytes.extend([8, 1, 0, 1, 1, 1, 1, 1, 1]);
+        bytes.extend([0; 32]); // No metadata, geometry, images or materials.
+        bytes.extend(3u32.to_le_bytes());
+        let first_position = bytes.len() + 8;
+        for tip in [[f32::NAN; 3], [1., f32::INFINITY, 2.], [0., 1., 0.]] {
+            bytes.extend([0; 8 + 12]); // Names and bind position.
+            bytes.push(0xff); // No parent.
+            bytes.extend(0u32.to_le_bytes());
+            bytes.extend(0x1eu16.to_le_bytes()); // Visible, movable and selectable.
+            for v in tip {
+                bytes.extend(v.to_le_bytes());
+            }
+        }
+        bytes.extend([0; 16]); // Morphs, display frames, rigid bodies and joints.
+        let parse = |rest: &[u8]| -> Result<Model> {
+            let mut model = Model::default();
+            Binary { rest, utf8: false }.pmx(Path::new("."), &mut model)?;
+            Ok(model)
+        };
+        let model = parse(&bytes)?;
+        assert_eq!(model.bones.len(), 3);
+        assert!(model.bones[0].movable && !model.bones[0].auxiliary);
+        assert_eq!(model.bones[0].display_tail, BoneTail::None);
+        assert_eq!(model.bones[1].display_tail, BoneTail::None);
+        assert_eq!(model.bones[2].display_tail, BoneTail::Offset(Vec3::Y));
+        assert!(parse(&bytes[..bytes.len() - 17]).is_err());
+        bytes[first_position..first_position + 4].copy_from_slice(&f32::NAN.to_le_bytes());
+        assert!(parse(&bytes).is_err());
         Ok(())
     }
 
