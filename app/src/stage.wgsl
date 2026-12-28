@@ -103,12 +103,19 @@ struct Surface {
     @location(6) mouth_detail:f32,
     @location(7) occlusion:f32,
     @location(8) @interpolate(flat) first_index:u32,
+    @location(9) mmd_highlight:f32,
 };
 
 @vertex fn model(v: Vertex, @builtin(instance_index) first:u32) -> Surface {
     let cosine = saturate(dot(-camera.light_ray.xyz, v.normal));
+    // MMD interpolates the reflection intensity between vertices, like the diffuse cosine.
+    var highlight = 0.;
+    if camera.shadow_params.z < 0.5 && material.specular.w > 0. && any(material.specular.rgb > vec3f(0.)) {
+        let h = unit_normal(camera.eye.xyz - v.position) - camera.light_ray.xyz;
+        highlight = pow(saturate(dot(unit_normal(v.normal), unit_normal(h))), material.specular.w);
+    }
     return Surface(camera.world_to_clip * vec4f(v.position, 1), v.position, v.normal, v.uv, v.opacity, v.extra_uv, cosine,
-        select(0.,1.,v.mouth_detail>0.), v.occlusion, first);
+        select(0.,1.,v.mouth_detail>0.), v.occlusion, first, highlight);
 }
 
 // Four rotated pairs cover both axes without a screen-space noise pattern.
@@ -463,7 +470,10 @@ fn shade_body(v:Surface,du:vec2f,dv:vec2f,n:vec3f,l:vec3f,d:f32,footprint_d:f32,
     let h = eye + l;
     let half_vector = h * inverseSqrt(max(dot(h,h),1e-12));
     let visibility = select(1.0, key_visibility(ray,v.position,d), material.accessory.w>0.5);
-    let highlight = pow(saturate(dot(n, half_vector)), max(0.00001, material.specular.w));
+    var highlight = v.mmd_highlight;
+    if style > 0.5 {
+        highlight = pow(saturate(dot(n, half_vector)), max(0.00001, material.specular.w));
+    }
     var shine = material.specular.rgb * highlight * visibility * camera.light_color.rgb * step(0.00001,material.specular.w);
     if material.flags.w < 0.5 && material.accessory.x > 0.5 {
         // In the live X pass the interpolated cosine is independent of RGB.

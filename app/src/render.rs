@@ -433,7 +433,7 @@ impl SurfaceOptions {
         (0.0..=100.0).contains(&self.width) && (0.0..=32.0).contains(&self.width_px)
             && self.line_color.is_none_or(|rgb| rgb <= 0xffffff)
     }
-    fn adjust(self, constants: &mut MaterialData, part: &Part, edge_unit: f32) {
+    fn adjust(self, constants: &mut MaterialData, part: &Part, edge_unit: f32, mmd: bool) {
         let edge = part.edge;
         let width = if self.all_edges && (!edge || constants[3][2] <= 0.) {
             1.
@@ -455,8 +455,20 @@ impl SurfaceOptions {
             constants[7][1] = ((rgb >> 8) & 255) as f32 / 255.;
             constants[7][2] = (rgb & 255) as f32 / 255.;
         }
-        if !self.highlights || constants[0][3] < 0.99 {
-            constants[2][3] = 0.;
+        if !self.highlights || (!mmd && constants[0][3] < 0.99) {
+            constants[2] = [0.; 4];
+        } else if mmd {
+            // MMD 9.32 attenuates specular colour on X accessories only.
+            // Translucent surfaces blend the highlight with the rest of the paint.
+            if constants[3][0] > 0.5 && !self.toon {
+                for channel in &mut constants[2][..3] {
+                    *channel *= 0.1;
+                }
+            }
+            // A zero exponent is a broad reflection. Reserve the GPU's zero for off.
+            if constants[2][3] == 0. && constants[2][..3].iter().any(|&x| x > 0.) {
+                constants[2][3] = 0.00001;
+            }
         }
         if !self.sphere_maps && constants[1][3] > 0. || !self.textures && constants[1][3] < 0. {
             constants[1][3] = 0.;
@@ -898,6 +910,7 @@ struct Mesh {
     accessory: bool,
     has_screen: bool,
     material_override: bool,
+    mmd_lighting: bool,
     x_upload: Option<((Vec3, Quat, f32), f32)>,
     vertices: Vec<Vertex>,
     original_uv: Vec<SurfaceVertex>,
@@ -1415,6 +1428,40 @@ fn preview_quality_keeps_meshes_and_matches_a_fresh_renderer() -> Result<()> {
         assert_eq!(mesh.indices, indices);
     }
     println!("{} / {at} F / {} actors / {} textures / {samples} samples / screen={screen}", gpu.adapter_name, models.len(), textures.len());
+    Ok(())
+}
+
+#[test]
+#[ignore = "requires a preview GPU"]
+fn mmd_accessory_highlight_respects_gloss_and_style() -> Result<()> {
+    let mut scene = crate::test_scene::scene();
+    let model = &mut scene.actors[0].model;
+    model.path = "test.x".into();
+    for mat in &mut model.materials {
+        mat.specular = Vec3::ONE;
+        mat.power = 0.;
+        mat.ambient = Vec3::ZERO;
+        mat.diffuse = Vec3::splat(0.25).extend(0.8);
+    }
+    let mut gpu = Renderer::for_preview(LiveQuality::default())?;
+    gpu.style.ground = false;
+    gpu.upload(&[model])?;
+    let poses = crate::scene::pose(&scene, 0.);
+    let camera = Camera { target: Vec3::Y * 6., ..Default::default() };
+    let lit = gpu.draw(&poses, &camera, 224, 168)?;
+    gpu.style.look = Look::Soft;
+    let _ = gpu.draw(&poses, &camera, 224, 168)?;
+    assert_eq!(gpu.meshes[0].parts[0].active[2], [0.; 4]);
+    gpu.style.look = Look::Mmd;
+    assert!(gpu.draw(&poses, &camera, 224, 168)? == lit);
+    assert_eq!(gpu.meshes[0].parts[0].active[2], [0.1, 0.1, 0.1, 0.00001]);
+    gpu.surfaces = vec![(0, SurfaceOptions { highlights: false, ..SurfaceOptions::for_actor(true) })];
+    let unlit = gpu.draw(&poses, &camera, 224, 168)?;
+    assert!(lit != unlit);
+    for (a, b) in lit.chunks_exact(4).zip(unlit.chunks_exact(4)) {
+        assert_eq!(a[3], b[3]);
+        assert!(a[..3].iter().zip(b).all(|(&x, &y)| x.abs_diff(y) <= 26));
+    }
     Ok(())
 }
 
@@ -3848,6 +3895,7 @@ impl Uploader {
                 accessory,
                 has_screen: parts.iter().any(|p| p.screen.is_some()),
                 material_override: true,
+                mmd_lighting: false,
                 x_upload: None,
                 original_uv,
                 surface_buffer,
@@ -4384,8 +4432,12 @@ impl Renderer {
             let alpha = pose.opacity.clamp(0.0, 1.0);
             // Static materials need no CPU remapping per frame. Retain one
             // reset after a material morph returns to its neutral state.
-            if mesh.surface != surface || mesh.material_override || !pose.materials.is_empty() {
+            let mmd_lighting = self.style.look == Look::Mmd;
+            if mesh.surface != surface || mesh.mmd_lighting != mmd_lighting
+                || mesh.material_override || !pose.materials.is_empty()
+            {
                 mesh.surface = surface;
+                mesh.mmd_lighting = mmd_lighting;
                 mesh.material_override = !pose.materials.is_empty();
                 for part in &mut mesh.parts {
                     let original = &part.original;
@@ -4400,11 +4452,11 @@ impl Renderer {
                     });
                     // MMD 9.32 applies material colour and opacity, leaving the
                     // extra PMX texture, sphere and toon factors to effects.
-                    if self.style.look == Look::Mmd {
+                    if mmd_lighting {
                         data[4..7].copy_from_slice(&original[4..7]);
                         data[9..12].copy_from_slice(&original[9..12]);
                     }
-                    mesh.surface.adjust(&mut data, part, mesh.edge_unit);
+                    mesh.surface.adjust(&mut data, part, mesh.edge_unit, mmd_lighting);
                     if part.active != data {
                         if part.cast_ground
                             && (part.active[0][3] != data[0][3] || part.active[8][1] != data[8][1])

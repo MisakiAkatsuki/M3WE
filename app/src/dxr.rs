@@ -473,7 +473,9 @@ mod native {
     fn projected_light(part: &Part) -> bool {
         let a = &part.active;
         if a[3][0] <= 0.5 || part.cast_shadow || a[0][3] >= 0.999
-            || part.screen.is_some() || (a[2][3] > 0. && a[2][..3].iter().any(|&s| s > 0.))
+            || part.screen.is_some()
+            // MMD can now shade highlights on translucent projected lights in the raster pass.
+            || (a[0][3] >= 0.99 && a[2][3] > 0. && a[2][..3].iter().any(|&s| s > 0.))
         {
             return false;
         }
