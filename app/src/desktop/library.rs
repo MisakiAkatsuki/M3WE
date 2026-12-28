@@ -14,6 +14,13 @@ pub(super) struct Library {
     pub(super) warning:Option<String>,
 }
 
+impl Library {
+    pub(super) fn loaded_presets(&self)->Result<(u64,&[Item])>{
+        ensure!(!self.busy,"プリセットの読み込みが終わってから操作してください");
+        Ok((self.generation,&self.items))
+    }
+}
+
 #[derive(Deserialize,Clone)]
 pub(super) struct Apply {
     #[serde(default)] animate:bool,

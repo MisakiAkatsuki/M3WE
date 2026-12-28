@@ -307,7 +307,7 @@ fn curves(d: &mut Document, args: &Value, group: Group, from: u32, to: u32) -> R
 }
 
 // Native clip IDs are unique only within an actor.
-fn clip_id(d: &Document, c: &StudioClip) -> String {
+pub(super) fn clip_id(d: &Document, c: &StudioClip) -> String {
     format!("{}/{}", mcp::actor_id(d, c.actor), c.id)
 }
 

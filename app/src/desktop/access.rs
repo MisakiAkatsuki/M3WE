@@ -8,6 +8,7 @@ use anyhow::bail;
 
 mod scenes;
 mod motion;
+mod expressions;
 
 fn int(min:i64,max:i64)->Value{json!({"type":"integer","minimum":min,"maximum":max})}
 fn num(min:f64,max:f64)->Value{json!({"type":"number","minimum":min,"maximum":max})}
@@ -29,6 +30,7 @@ pub(crate) fn register(add:&mut mcp::Register<'_>){
     };
     scenes::register(add);
     motion::register(add);
+    expressions::register(add);
 }
 
 // A cut or rig can change without moving the active document's save counter.
@@ -117,6 +119,7 @@ impl Editor{
     fn client_scene(&self)->Value{
         let d=self.d();
         let mut result=mcp::scene_report(d,self.handles.is_dragging(),self.client_playing(),self.play.as_ref().and_then(|v|v.until));
+        result["activeActorId"]=json!(d.scene.actors.get(d.actor).map(|_|mcp::actor_id(d,d.actor)));
         let edit=self.access.host.mode()==Mode::Edit;
         for (redo,field) in [(false,"canUndo"),(true,"canRedo")]{
             result[field]=json!(edit && owns_history(d,redo,self.access.grant_id));
@@ -163,6 +166,7 @@ impl Editor{
             let data=match name{
                 "get_sequence"=>scenes::view(self.d(),args)?,
                 "list_motion_clips"=>motion::read(self,name,args)?,
+                "get_dialogue"|"list_presets"=>expressions::read(self,name,args)?,
                 "get_scene"=>self.client_scene(),
                 "get_preview"=>return Ok(None),
                 "list_tracks"=>mcp::list_tracks(self.d(),args)?,
@@ -190,6 +194,8 @@ impl Editor{
         let mut command=None;
         match name{
             "edit_scene"|"edit_cut"=>report=Some(scenes::edit(self,name,args)?),
+            "select_actor"|"edit_dialogue"|"set_blink"|"set_gaze"|"place_preset"=>
+                report=Some(expressions::edit(self,name,args)?),
             "select_bones"|"edit_keys"|"set_key_curves"|"create_motion_clip"|"edit_motion_clip"=>
                 report=Some(motion::edit(self,name,args)?),
             "activate_project"=>command=Some(Action::Tab{id:self.tabs[i].mcp_id.to_string()}),

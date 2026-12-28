@@ -19,3 +19,15 @@ M3WE の「AI連携（MCP）」で「参照のみ」または「参照と編集�
 [モーションとキー](mcp-motion.md) のほか、`set_keys` は複数モデルにまたがる最大 4096 項目をまとめて登録できます。同じトラック・フレーム・軸を二重に指定した場合や範囲外の値がある場合は、全体を中止します。登録したキーはまとめて取り消せます。
 
 `get_scene` の `canUndo` と `canRedo` は、今の編集許可で行った操作が履歴の先頭にある場合だけ有効です。手作業や接続を停止する前の操作はアプリで取り消してください。
+
+## セリフと表情
+
+`get_scene` の `activeActorId` を `actorId` に指定します。別のモデルは `select_actor` で選択できます。
+
+- `edit_dialogue` に `{"op":"reading","text":"こんにちは","start":10,"end":55}` を渡すと 10 F から 55 F の直前までの口パクを作ります。最後の「は」を「わ」と発音させる場合は「こんにちわ」と入力します。既存のセリフと重なる範囲には追加できません。
+- `get_dialogue` でセリフの `slot`、さらに `slot` を指定して各音の `note` を調べます。いずれも 0 始まりです。例えば `{"op":"level","slot":0,"note":2,"level":0.7}` で3音目の開きを変えます。`duration` は `frames`、`vowel` は「あいうえお」の1文字または `closed` です。既に読み込んだ譜面は `score` で `part`、`start` と `song`（曲頭基準なら true）を指定します。
+- `set_blink` は中心の `frame` と `duration` を指定します。同じ位置にキーがある場合は停止します。置き換えるときだけ `replace: true` を指定します。
+- `set_gaze` の `target` は `camera`、`track`（ボーンまたはアクセサリの `trackId`）、`point`（座標3個）、`clear`（解除）です。目、頭、首の強さは 0～100 です。
+- 本体でプリセット一覧を開き、読み込みが終わったら閉じます。`list_presets` の `presetId` と開始位置の `frame` を `place_preset` に渡すと独立したクリップを配置します。
+
+上記の例にも `projectId` と `actorId`、編集時は `revision` を添えてください。
