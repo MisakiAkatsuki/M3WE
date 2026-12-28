@@ -7,7 +7,7 @@ use std::collections::BTreeMap;
 #[serde(rename_all="camelCase")]
 pub(super) enum Task { Camera, Physics, GpuPhysics, Cancel }
 pub(super) struct Progress {
-    id:u64, version:u64, kind:Task, range:(u32,u32), aborted:Arc<AtomicBool>,
+    id:u64, version:u64, kind:Task, client:bool, range:(u32,u32), aborted:Arc<AtomicBool>,
     options:physics::Options,
 }
 impl Drop for Progress {
@@ -25,11 +25,13 @@ impl Editor{
         let Some(p)=self.calculating.get(&d.mcp_id) else{return Value::Null};
         json!({"id":p.id.to_string(),"range":p.range,"camera":p.kind==Task::Camera})
     }
-    pub(super) fn calculate(&mut self,kind:Task)->Result<()>{
+    pub(super) fn calculate(&mut self,kind:Task,client:bool)->Result<()>{
         let d=&self.tabs[self.index];
         let owner=d.mcp_id;
         if kind==Task::Cancel{
-            self.calculating.remove(&owner);
+            if let Some(job)=self.calculating.remove(&owner) && job.client{
+                self.access.finish_bake(owner,job.id,"cancelled",None);
+            }
             return Ok(())
         }
         ensure!(!self.calculating.contains_key(&owner),"この作品は処理中です");
@@ -51,7 +53,7 @@ impl Editor{
         let cancelled=Arc::new(AtomicBool::new(false));
         self.ticket+=1;
         let id=self.ticket;
-        let pending=Progress{id,version,kind,range,aborted:cancelled.clone(),options:options.clone()};
+        let pending=Progress{id,version,kind,client,range,aborted:cancelled.clone(),options:options.clone()};
         let tx=self.tx.clone();
         let window=self.window.clone();
         std::thread::Builder::new().name("M3WE animation bake".into()).spawn(move||{
@@ -105,7 +107,13 @@ impl Editor{
             }
             Ok(())
         });
-        if let Err(e)=result{self.messages.push(format!("{}　{e:#}",d.name))}
+        if job.client{
+            let error=result.as_ref().err().map(|_|if changed{"計算中に作品または範囲が変わりました"}else{"物理演算の固定に失敗しました"});
+            self.access.finish_bake(owner,id,if error.is_some(){"failed"}else{"complete"},error);
+        }
+        if let Err(e)=result{
+            if !job.client{self.messages.push(format!("{}　{e:#}",d.name))}
+        }
         else if self.index==i && let Err(e)=self.display_current(){self.problem(e)}
         self.send_state();
     }

@@ -1,5 +1,5 @@
 //! Compositing uses the editor's undo stack. An export additionally requires a
-//! folder grant from the native dialog. Client strings are never used as paths.
+//! directory grant in the editor. Client strings are never used as paths.
 use super::*;
 use crate::desktop::output::{Active, Settings};
 use crate::export::Format;
@@ -12,7 +12,7 @@ pub(super) fn register(add: &mut mcp::Register<'_>) {
     let frame = int(0, 1_000_000);
     add(
         "get_render_status",
-        "書き出しの許可と、この接続から開始した直近の出力の状態、進捗、ファイル名を確認します。",
+        "書き出しの許可と、この接続から開始した直近の出力の状態、進捗、ファイル名を確認します。失敗時は error を確認してください。",
         true,
         json!({}),
         &[],
@@ -40,6 +40,44 @@ pub(super) fn register(add: &mut mcp::Register<'_>) {
     );
 }
 
+pub(super) fn default_directory() -> Option<PathBuf> {
+    std::env::home_dir().filter(|home| home.is_absolute()).map(|home| home.join("M3WE Exports"))
+}
+
+// Opening the panel is read-only. Create only the designated leaf on approval.
+// A missing custom destination must never be recreated or silently redirected.
+pub(super) fn grant_directory(
+    path: &Path,
+    default: Option<&Path>,
+    picked: Option<&Path>,
+    active: Option<&Path>,
+) -> Result<PathBuf> {
+    if Some(path) == default {
+        let home = crate::project::local_directory(path.parent().context("保存先を確認してください")?)?;
+        let leaf = home.join("M3WE Exports");
+        if let Err(e) = std::fs::create_dir(&leaf)
+            && e.kind() != std::io::ErrorKind::AlreadyExists
+        {
+            bail!("保存先を作成できません。別のフォルダーを選んでください。")
+        }
+        return crate::project::local_directory(&leaf);
+    }
+    ensure!(Some(path) == picked || Some(path) == active, "保存先を選び直してください");
+    crate::project::local_directory(path)
+}
+
+// Never pass an encoder's raw errors or a user's local file names over MCP.
+fn failure_message(error: Option<&anyhow::Error>) -> &'static str {
+    use std::io::ErrorKind;
+    match error.and_then(|e| e.downcast_ref::<std::io::Error>()).map(std::io::Error::kind) {
+        Some(ErrorKind::StorageFull) => "保存先の空き容量が不足しています",
+        Some(ErrorKind::PermissionDenied) => "ファイルの読み書きが許可されていません",
+        Some(ErrorKind::NotFound) => "素材または保存先が見つかりません",
+        Some(ErrorKind::AlreadyExists) => "同じ名前のファイルが既にあります",
+        _ => "書き出しに失敗しました。出力設定、素材、保存先を確認してください",
+    }
+}
+
 #[derive(Default)]
 pub(super) struct Output {
     pub(super) directory: Option<PathBuf>,
@@ -52,7 +90,13 @@ struct Job {
 }
 
 impl Access {
-    pub(in crate::desktop) fn complete_export(&mut self, id: u64, success: bool, cancelled: bool) {
+    pub(in crate::desktop) fn complete_export(
+        &mut self,
+        id: u64,
+        success: bool,
+        cancelled: bool,
+        error: Option<&anyhow::Error>,
+    ) {
         if let Some(job) = &mut self.output.last
             && job.id == id
         {
@@ -66,6 +110,8 @@ impl Access {
             job.summary["canCancel"] = json!(false);
             if success {
                 job.summary["percent"] = json!(100);
+            } else if !cancelled {
+                job.summary["error"] = json!(failure_message(error));
             }
         }
     }
@@ -212,6 +258,39 @@ mod tests {
         Ok(())
     }
     #[test]
+    fn only_the_default_directory_can_be_created_on_grant() -> Result<()> {
+        let home = tempfile::tempdir()?;
+        let default = home.path().join("M3WE Exports");
+        let other = home.path().join("custom");
+        let approve = |path: &Path, picked: Option<&Path>| grant_directory(path, Some(&default), picked, None);
+        assert!(approve(&other, None).is_err());
+        assert!(approve(&other, Some(&other)).is_err());
+        assert!(!other.exists() && !default.exists());
+        let grant = approve(&default, None)?;
+        assert!(grant.is_dir());
+        assert_eq!(approve(&default, None)?, grant);
+        std::fs::create_dir(&other)?;
+        assert!(approve(&other, None).is_err());
+        assert_eq!(approve(&other, Some(&other))?, crate::project::local_directory(&other)?);
+        Ok(())
+    }
+    #[test]
+    fn export_errors_are_scoped_to_the_job_and_do_not_return_paths() {
+        let mut access = Access::default();
+        access.output.last = Some(Job { id: 7, owner: 11, summary: json!({"state":"running"}) });
+        let failure =
+            anyhow::Error::new(std::io::Error::new(std::io::ErrorKind::PermissionDenied, "private-file"))
+                .context("private-dir");
+        access.complete_export(6, false, false, Some(&failure));
+        assert_eq!(access.output.status(11, None)["state"], "running");
+        access.complete_export(7, false, false, Some(&failure));
+        let status = access.output.status(11, None);
+        assert_eq!(status["state"], "failed");
+        assert_eq!(status["error"], "ファイルの読み書きが許可されていません");
+        assert!(!status.to_string().contains("private"));
+        assert_eq!(access.output.status(12, None)["state"], "idle");
+    }
+    #[test]
     fn cancel_does_not_target_a_manual_job_or_a_different_tab() {
         let mut access = Access::default();
         assert!(!access.output.owns("1", 3));
@@ -221,7 +300,7 @@ mod tests {
         assert!(!access.output.owns("1", 5));
         assert!(!access.output.owns("2", 3));
         assert_eq!(access.output.status(5, None)["state"], "idle");
-        access.complete_export(1, false, true);
+        access.complete_export(1, false, true, None);
         assert!(!access.output.owns("1", 3));
         assert_eq!(access.output.status(3, None)["state"], "cancelled");
     }
