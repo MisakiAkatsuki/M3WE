@@ -27,6 +27,14 @@ pub(crate) fn relative(s:&str)->Option<String>{
 }
 
 impl Material {
+    /// MMD samples white when a model-specific ramp cannot be loaded.
+    /// Keep the filename for relinking, and leave numbered shared ramps
+    /// to the user's shared-toon setting.
+    pub(crate) fn white_toon_fallback(&self) -> bool {
+        self.neutral_toon || (self.shared_toon == u8::MAX
+            && (self.toon.is_some() || self.unresolved.as_ref().is_some_and(|m| m.files[2].is_some())))
+    }
+
     pub(super) fn missing(&mut self,slot:usize,name:&str,mode:u8){
         let Some(name)=relative(name) else{return};
         let list=Arc::make_mut(self.unresolved.get_or_insert_with(Default::default));

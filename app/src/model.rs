@@ -201,6 +201,8 @@ pub struct Model {
     pub(crate) limb_surfaces: Vec<LimbSurface>,
     pub indices: Vec<u32>,
     pub materials: Vec<Material>,
+    /// A nonnegative material morph index refers past the end of the original PMX.
+    pub(crate) stale_material_index: bool,
     pub(crate) missing_x_materials: Vec<String>,
     pub(crate) texture_links: images::Links,
     pub bones: Vec<Bone>,
@@ -651,6 +653,30 @@ impl Default for Material {
             count: 0,
             edge: false,
             double_sided: false,
+        }
+    }
+}
+
+impl Material {
+    // PMD and MMD's X accessories can combine two image names in one field.
+    // Resolve each independently so a missing reflection never hides the paint.
+    fn load_mmd_maps(&mut self, root: &Path, names: &str) {
+        for path in names.split('*').map(str::trim).filter(|s| !s.is_empty()) {
+            let lower = path.to_ascii_lowercase();
+            if lower.ends_with(".sph") || lower.ends_with(".spa") {
+                self.sphere_add = lower.ends_with(".spa");
+                self.sphere = texture(root, path);
+                let mode = if self.sphere_add { 2 } else { 1 };
+                self.sphere_mode = if self.sphere.is_some() { mode } else { 0 };
+                if self.sphere.is_none() {
+                    self.missing(1, path, mode);
+                }
+            } else {
+                self.texture = texture(root, path);
+                if self.texture.is_none() {
+                    self.missing(0, path, 0);
+                }
+            }
         }
     }
 }
@@ -1133,36 +1159,10 @@ impl Binary<'_> {
             let edge = self.u8()? != 0;
             let count = self.u32()?;
             let paths = self.fixed(20)?;
-            let mut base = None;
-            let mut sphere = None;
-            let mut sphere_add = false;
-            let mut unresolved = Material::default();
-            for path in paths.split('*').map(str::trim).filter(|s| !s.is_empty()) {
-                let lower = path.to_ascii_lowercase();
-                if lower.ends_with(".sph") || lower.ends_with(".spa") {
-                    sphere = texture(root, path);
-                    sphere_add = lower.ends_with(".spa");
-                    if sphere.is_none(){unresolved.missing(1,path,if sphere_add{2}else{1})}
-                } else {
-                    base = texture(root, path);
-                    if base.is_none(){unresolved.missing(0,path,0)}
-                }
-            }
-            model.materials.push(Material {
+            let mut material = Material {
                 name: format!("材質 {}", model.materials.len() + 1),
-                unresolved:unresolved.unresolved,
                 shared_toon,
                 neutral_toon: shared_toon == u8::MAX,
-                sphere_mode: if sphere.is_none() {
-                    0
-                } else if sphere_add {
-                    2
-                } else {
-                    1
-                },
-                texture: base,
-                sphere,
-                sphere_add,
                 diffuse,
                 power,
                 specular,
@@ -1171,7 +1171,9 @@ impl Binary<'_> {
                 count,
                 double_sided: diffuse.w < 1.,
                 ..Default::default()
-            });
+            };
+            material.load_mmd_maps(root, &paths);
+            model.materials.push(material);
         }
         let mut twists = vec![];
         for _ in 0..self.u16()? {
@@ -1621,7 +1623,15 @@ impl Binary<'_> {
                     _ => BoneTail::None,
                 }
             } else {
-                BoneTail::Offset(self.v3()?)
+                // Some PMX files use NaN for an undefined display tip. Only
+                // this guide can be omitted. Pose data must remain finite.
+                let mut component = || self.u32().map(f32::from_bits);
+                let offset = Vec3::new(component()?, component()?, component()?);
+                if offset.is_finite() {
+                    BoneTail::Offset(offset)
+                } else {
+                    BoneTail::None
+                }
             };
             let (grant, ratio) = if flags & 0x300 != 0 {
                 let i = self.index(bi)?;
@@ -1740,11 +1750,7 @@ impl Binary<'_> {
             } else if kind == 8 {
                 for _ in 0..size {
                     let target = self.index(mi)?;
-                    ensure!(
-                        (-1..model.materials.len() as i32).contains(&target),
-                        "材質モーフの参照先が範囲外です"
-                    );
-                    morph.materials.push(MaterialDelta {
+                    let delta = MaterialDelta {
                         target: (target >= 0).then_some(target as usize),
                         add: self.u8()? != 0,
                         diffuse: self.v4()?,
@@ -1756,7 +1762,14 @@ impl Binary<'_> {
                         tint: self.v4()?,
                         sphere_tint: self.v4()?,
                         toon_tint: self.v4()?,
-                    });
+                    };
+                    // Parts split from a model can retain references to removed materials.
+                    // Read the complete record, but only -1 may affect all materials.
+                    if target == -1 || (target >= 0 && (target as usize) < model.materials.len()) {
+                        morph.materials.push(delta);
+                    } else if target >= 0 {
+                        model.stale_material_index = true;
+                    }
                 }
             } else if kind == 10 {
                 for _ in 0..size {
@@ -1859,11 +1872,19 @@ mod metadata_tests {
             assert_eq!(m.materials[0].shared_toon, u8::MAX);
             assert_eq!(m.materials[1].shared_toon, u8::MAX);
             assert_eq!(m.materials[2].shared_toon, 1);
+            assert_eq!(m.missing_images(), ["missing.bmp"]);
+            assert!(m.materials[0].white_toon_fallback());
+            assert!(m.materials[1].white_toon_fallback());
+            assert!(!m.materials[2].white_toon_fallback());
             assert!(m.materials[0].neutral_toon);
             assert!(!m.materials[1].neutral_toon);
             assert!(!m.materials[2].neutral_toon);
         }
         assert!(!Material::default().neutral_toon);
+        let mut other = Material::default();
+        other.missing(0, "paint.png", 0);
+        other.missing(1, "map.sph", 1);
+        assert!(!other.white_toon_fallback());
         Ok(())
     }
 
@@ -1892,12 +1913,96 @@ mod metadata_tests {
             Binary { rest: &bytes, utf8: false }.pmx(Path::new("."), &mut model)?;
             assert_eq!(model.missing_images(), ["missing-individual-toon.bmp"]);
             for m in [&model, &model.preview_copy()] {
+                assert!(m.materials[0].white_toon_fallback());
+                assert!(m.materials[1].white_toon_fallback());
+                assert!(!m.materials[2].white_toon_fallback());
                 assert!(m.materials[0].neutral_toon);
                 assert!(!m.materials[1].neutral_toon);
                 assert!(!m.materials[2].neutral_toon);
                 assert_eq!(m.materials[2].shared_toon, 7);
             }
         }
+        Ok(())
+    }
+
+    #[test]
+    fn pmx_material_morph_keeps_valid_offsets_and_morph_slots() -> Result<()> {
+        for width in [1u8, 2, 4] {
+            let mut bytes = b"PMX ".to_vec();
+            bytes.extend(2f32.to_le_bytes());
+            bytes.extend([8, 1, 0, 1, 1, width, 1, 1, 1]);
+            bytes.extend([0; 28]); // No metadata, geometry or textures.
+            bytes.extend(1u32.to_le_bytes());
+            bytes.extend([0; 8 + 44 + 1 + 20]); // One material.
+            bytes.extend([255, 255, 0, 0, 255]);
+            bytes.extend([0; 8 + 4]); // Empty memo, no triangles or bones.
+            bytes.extend(3u32.to_le_bytes());
+            let mut first = 0;
+            for targets in [&[21i32][..], &[-2, 0, 1, -2], &[-1]] {
+                bytes.extend([0; 8]);
+                bytes.extend([4, 8]);
+                bytes.extend((targets.len() as u32).to_le_bytes());
+                for &target in targets {
+                    bytes.extend(&target.to_le_bytes()[..width as usize]);
+                    bytes.push(0);
+                    if first == 0 { first = bytes.len(); }
+                    bytes.extend([0; 112]);
+                }
+            }
+            let end = bytes.len();
+            bytes.extend([0; 12]); // Display frames, rigid bodies and joints.
+            let parse = |rest: &[u8]| -> Result<Model> {
+                let mut model = Model::default();
+                Binary { rest, utf8: false }.pmx(Path::new("."), &mut model)?;
+                Ok(model)
+            };
+            let model = parse(&bytes)?;
+            assert_eq!(model.morphs.len(), 3);
+            assert!(model.stale_material_index);
+            assert!(model.morphs[0].materials.is_empty());
+            assert_eq!(model.morphs[1].materials.len(), 1);
+            assert_eq!(model.morphs[1].materials[0].target, Some(0));
+            assert_eq!(model.morphs[2].materials.len(), 1);
+            assert_eq!(model.morphs[2].materials[0].target, None);
+            assert!(parse(&bytes[..end - 1]).is_err());
+            bytes[first..first + 4].copy_from_slice(&f32::NAN.to_le_bytes());
+            assert!(parse(&bytes).is_err());
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn pmx_ignores_only_invalid_display_tips() -> Result<()> {
+        let mut bytes = b"PMX ".to_vec();
+        bytes.extend(2f32.to_le_bytes());
+        bytes.extend([8, 1, 0, 1, 1, 1, 1, 1, 1]);
+        bytes.extend([0; 32]); // No metadata, geometry, images or materials.
+        bytes.extend(3u32.to_le_bytes());
+        let first_position = bytes.len() + 8;
+        for tip in [[f32::NAN; 3], [1., f32::INFINITY, 2.], [0., 1., 0.]] {
+            bytes.extend([0; 8 + 12]); // Names and bind position.
+            bytes.push(0xff); // No parent.
+            bytes.extend(0u32.to_le_bytes());
+            bytes.extend(0x1eu16.to_le_bytes()); // Visible, movable and selectable.
+            for v in tip {
+                bytes.extend(v.to_le_bytes());
+            }
+        }
+        bytes.extend([0; 16]); // Morphs, display frames, rigid bodies and joints.
+        let parse = |rest: &[u8]| -> Result<Model> {
+            let mut model = Model::default();
+            Binary { rest, utf8: false }.pmx(Path::new("."), &mut model)?;
+            Ok(model)
+        };
+        let model = parse(&bytes)?;
+        assert_eq!(model.bones.len(), 3);
+        assert!(model.bones[0].movable && !model.bones[0].auxiliary);
+        assert_eq!(model.bones[0].display_tail, BoneTail::None);
+        assert_eq!(model.bones[1].display_tail, BoneTail::None);
+        assert_eq!(model.bones[2].display_tail, BoneTail::Offset(Vec3::Y));
+        assert!(parse(&bytes[..bytes.len() - 17]).is_err());
+        bytes[first_position..first_position + 4].copy_from_slice(&f32::NAN.to_le_bytes());
+        assert!(parse(&bytes).is_err());
         Ok(())
     }
 
@@ -2322,8 +2427,7 @@ impl<'a> XParser<'a> {
             self.block()?;
             if key.eq_ignore_ascii_case("TextureFilename") {
                 let filename = self.next()?;
-                m.texture = texture(self.root, &filename);
-                if m.texture.is_none(){m.missing(0,&filename,0)}
+                m.load_mmd_maps(self.root, &filename);
             }
             self.skip()?;
         }
@@ -2590,6 +2694,47 @@ mod x_tests {
             assert!(parse(&data[..data.len() - 4]).is_err());
         }
         assert!(parse(b"xof 0303bin 0064\x07\0\xff\xff\xff\xff").is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn x_materials_split_paint_and_sphere_maps() -> Result<()> {
+        let dir = std::env::temp_dir().join(format!("M3WE-x-maps-{}", crate::project::guid()?));
+        fs::create_dir(&dir)?;
+        let root = dir.canonicalize()?;
+        let paint = root.join("paint.tga");
+        let reflection = root.join("light.SPH");
+        fs::write(&paint, [1])?;
+        fs::write(&reflection, [2])?;
+        let mut model = Model::default();
+        read_x(br#"xof 0303txt 0032
+            Mesh { 4;0;0;0;,1;0;0;,1;1;0;,0;1;0;;
+                3;3;0,1,2;,3;0,2,3;,3;0,3,1;;
+                MeshMaterialList {3;3;0,1,2;;
+                    Material a {1;1;1;1;;4;0;0;0;;0;0;0;;TextureFilename {"paint.tga*light.SPH";}}
+                    Material b {1;1;1;1;;4;0;0;0;;0;0;0;;TextureFilename {"light.SPH";}}
+                    Material c {1;1;1;1;;4;0;0;0;;0;0;0;;TextureFilename {"paint.tga*lost.spa";}}
+                }
+            }"#, &root, &mut model)?;
+        let mats = &model.materials;
+        assert_eq!(mats[0].texture.as_ref(), Some(&paint));
+        assert!(mats[1].texture.is_none());
+        for mat in &mats[..2] {
+            assert_eq!(mat.sphere.as_ref(), Some(&reflection));
+            assert_eq!(mat.sphere_mode, 1);
+            assert!(!mat.sphere_add);
+        }
+        assert_eq!(mats[2].texture.as_ref(), Some(&paint));
+        assert!(mats[2].sphere.is_none() && mats[2].sphere_add);
+        assert_eq!(model.missing_images(), ["lost.spa"]);
+        let light = root.join("lost.spa");
+        fs::write(&light, [3])?;
+        model.link_images(&images::Links::from([("lost.spa".into(), light.clone())]));
+        assert_eq!(model.materials[2].sphere_mode, 2);
+        assert_eq!(model.materials[2].sphere.as_ref(), Some(&light));
+        assert!(model.missing_images().is_empty());
+        for path in [light, paint, reflection] { fs::remove_file(path)?; }
+        fs::remove_dir(dir)?;
         Ok(())
     }
 

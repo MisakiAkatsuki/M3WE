@@ -296,7 +296,7 @@ fn local_path(path: &Path, new_file: bool, folder: bool) -> Result<PathBuf> {
             _ => continue,
         };
         ensure!(
-            !name.contains(':') && !name.ends_with(['.', ' ']),
+            !name.contains(':') && crate::asset_path::valid_ending(name, folder || current != full),
             "無効なファイル名です"
         );
         let info = match fs::symlink_metadata(&current) {

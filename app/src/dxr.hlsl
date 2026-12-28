@@ -236,6 +236,13 @@ float2 reflectedSphere(Hit h,float3 receiver){
     float pad=.5/scene.y;
     return clamp(uv,pad,1.-pad);
 }
+float3 applySphere(float3 base,Hit h,float3 receiver,uint offset,uint slot){
+    if(slot==0u)return base;
+    float3 mapped=sampleTile(slot,reflectedSphere(h,receiver)).rgb;
+    bool additive=stream.Load(offset+104)==2u;
+    mapped=tinted(mapped,attr(offset+144),attr(offset+160),additive?0.:1.);
+    return additive?base+mapped:base*mapped;
+}
 float mirrorVisibility(Hit h,float3 p,float3 dir,float limit,float2 disk){
     if(!(scene.z&2u) || !(h.flags&16u))return 1.;
     // Each mirror subpixel contributes one emitter sample. This bounds
@@ -284,6 +291,7 @@ float4 radiance(Hit h,float3 position,float3 dir,float3 receiver,float2 disk) {
     float gloss=saturate(dot(n,halfDir));
     float3 shine=spec.w>=.00001 ? spec.rgb*pow(gloss,max(.00001,spec.w))*vis*key : 0.;
     float style=filterSettings.w;
+    uint2 maps=stream.Load2(offset+96);
     if(h.flags&256u){
         float shape=h.cosine*vis-.3;
         if(style>.5 && diffuse.a>=.999){
@@ -292,10 +300,10 @@ float4 radiance(Hit h,float3 position,float3 dir,float3 receiver,float2 disk) {
             shape=style<1.5 ? lerp(shape,soft,.55) : lerp(shape,lit,.76);
         }
         float3 direct=key+fill+shape;
-        return saturate(float4(color*saturate(ambient+diffuse.rgb*direct)+shine,alpha));
+        float3 paintColor=color*saturate(ambient+diffuse.rgb*direct);
+        return saturate(float4(applySphere(paintColor,h,receiver,offset,maps.y)+shine,alpha));
     }
 
-    uint2 maps=stream.Load2(offset+96);
     float3 albedo=saturate(diffuse.rgb*key+ambient)*color;
     float3 base;
     if(h.flags&512u){
@@ -325,13 +333,7 @@ float4 radiance(Hit h,float3 position,float3 dir,float3 receiver,float2 disk) {
         }
     }
     base+=diffuse.rgb*color*fill;
-    if(maps.y!=0u){
-        float2 uv=reflectedSphere(h,receiver);
-        float3 mapped=sampleTile(maps.y,uv).rgb;
-        bool additive=stream.Load(offset+104)==2u;
-        mapped=tinted(mapped,attr(offset+144),attr(offset+160),additive?0.:1.);
-        base=additive?base+mapped:base*mapped;
-    }
+    base=applySphere(base,h,receiver,offset,maps.y);
     return saturate(float4(base+shine,alpha));
 }
 float4 reflectedColor(float3 start,float3 dir,float3 receiver,float2 disk) {

@@ -103,12 +103,19 @@ struct Surface {
     @location(6) mouth_detail:f32,
     @location(7) occlusion:f32,
     @location(8) @interpolate(flat) first_index:u32,
+    @location(9) mmd_highlight:f32,
 };
 
 @vertex fn model(v: Vertex, @builtin(instance_index) first:u32) -> Surface {
     let cosine = saturate(dot(-camera.light_ray.xyz, v.normal));
+    // MMD interpolates the reflection intensity between vertices, like the diffuse cosine.
+    var highlight = 0.;
+    if camera.shadow_params.z < 0.5 && material.specular.w > 0. && any(material.specular.rgb > vec3f(0.)) {
+        let h = unit_normal(camera.eye.xyz - v.position) - camera.light_ray.xyz;
+        highlight = pow(saturate(dot(unit_normal(v.normal), unit_normal(h))), material.specular.w);
+    }
     return Surface(camera.world_to_clip * vec4f(v.position, 1), v.position, v.normal, v.uv, v.opacity, v.extra_uv, cosine,
-        select(0.,1.,v.mouth_detail>0.), v.occlusion, first);
+        select(0.,1.,v.mouth_detail>0.), v.occlusion, first, highlight);
 }
 
 // Four rotated pairs cover both axes without a screen-space noise pattern.
@@ -376,6 +383,18 @@ fn read_ramp(y: f32, pad: f32) -> vec3f {
 fn unit_normal(n:vec3f) -> vec3f {
     return n * inverseSqrt(max(dot(n,n),1e-12));
 }
+fn apply_sphere(diffuse:vec3f, mode:f32, n:vec3f, extra_uv:vec2f) -> vec3f {
+    if mode <= 0.0 { return diffuse; }
+    // Sphere maps follow the view-space normal, independently of the
+    // diffuse UVs. Clamp within the edge texels of the reflection map.
+    let direction = vec2f(dot(n, camera.right.xyz), -dot(n, camera.up.xyz));
+    let pad = vec2f(0.5) / vec2f(textureDimensions(sphere_map));
+    let uv = clamp(direction * 0.5 + vec2f(0.5), pad, vec2f(1.0) - pad);
+    let sample_color = textureSampleLevel(sphere_map, linear_repeat, select(uv,extra_uv,mode>2.5), 0.0).rgb;
+    let additive = mode > 1.5 && mode < 2.5;
+    let reflection = tint(sample_color,material.sphere_tint,material.sphere_add,select(1.0,0.0,additive));
+    return select(diffuse * reflection, diffuse + reflection, additive);
+}
 @fragment fn shade(v: Surface) -> @location(0) vec4f {
     // Derivatives must be taken before any alpha or material divergence.
     let du = dpdx(v.uv);
@@ -463,7 +482,10 @@ fn shade_body(v:Surface,du:vec2f,dv:vec2f,n:vec3f,l:vec3f,d:f32,footprint_d:f32,
     let h = eye + l;
     let half_vector = h * inverseSqrt(max(dot(h,h),1e-12));
     let visibility = select(1.0, key_visibility(ray,v.position,d), material.accessory.w>0.5);
-    let highlight = pow(saturate(dot(n, half_vector)), max(0.00001, material.specular.w));
+    var highlight = v.mmd_highlight;
+    if style > 0.5 {
+        highlight = pow(saturate(dot(n, half_vector)), max(0.00001, material.specular.w));
+    }
     var shine = material.specular.rgb * highlight * visibility * camera.light_color.rgb * step(0.00001,material.specular.w);
     if material.flags.w < 0.5 && material.accessory.x > 0.5 {
         // In the live X pass the interpolated cosine is independent of RGB.
@@ -477,7 +499,8 @@ fn shade_body(v:Surface,du:vec2f,dv:vec2f,n:vec3f,l:vec3f,d:f32,footprint_d:f32,
         }
         let direct = camera.light_color.rgb + fill + vec3f(shape);
         let color = material.ambient.rgb + material.diffuse.rgb * direct;
-        return surface_color(saturate(saturate(color) * texture_color + shine), alpha,ray);
+        let base = apply_sphere(saturate(color) * texture_color,mode,n,v.extra_uv);
+        return surface_color(saturate(base + shine), alpha,ray);
     }
     let band = smoothstep(0.13-footprint_d,0.13+footprint_d,d);
     var shade_color = vec3f(0.6,0.63,0.72);
@@ -527,17 +550,7 @@ fn shade_body(v:Surface,du:vec2f,dv:vec2f,n:vec3f,l:vec3f,d:f32,footprint_d:f32,
     }
     diffuse += material.diffuse.rgb * texture_color * fill;
     diffuse *= 1.0 - 0.38 * saturate(v.occlusion);
-    if mode > 0.0 {
-        // Sphere maps follow the view-space normal, independently of the
-        // diffuse UVs. Clamp within the edge texels of the reflection map.
-        let direction = vec2f(dot(n, camera.right.xyz), -dot(n, camera.up.xyz));
-        let pad = vec2f(0.5) / vec2f(textureDimensions(sphere_map));
-        let uv = clamp(direction * 0.5 + vec2f(0.5), pad, vec2f(1.0) - pad);
-        let sample_color = textureSampleLevel(sphere_map, linear_repeat, select(uv,v.extra_uv,mode>2.5), 0.0).rgb;
-        let additive = mode > 1.5 && mode < 2.5;
-        let reflection = tint(sample_color,material.sphere_tint,material.sphere_add,select(1.0,0.0,additive));
-        diffuse = select(diffuse * reflection, diffuse + reflection, additive);
-    }
+    diffuse = apply_sphere(diffuse,mode,n,v.extra_uv);
     return surface_color(saturate(diffuse + shine), alpha,ray);
 }
 

@@ -10,7 +10,14 @@ use std::{
 };
 
 pub(crate) fn read_rgba(path: &Path, side: u32, bytes: u64) -> Result<RgbaImage> {
-    let mut src = ImageReader::open(path)?.with_guessed_format()?;
+    decode_rgba(ImageReader::open(path)?.with_guessed_format()?, side, bytes)
+}
+
+pub(crate) fn decode_rgba(
+    mut src: ImageReader<impl std::io::BufRead + Seek>,
+    side: u32,
+    bytes: u64,
+) -> Result<RgbaImage> {
     if src.format() == Some(ImageFormat::Dds) {
         return dds(src.into_inner(), side, bytes);
     }

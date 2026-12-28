@@ -433,7 +433,7 @@ impl SurfaceOptions {
         (0.0..=100.0).contains(&self.width) && (0.0..=32.0).contains(&self.width_px)
             && self.line_color.is_none_or(|rgb| rgb <= 0xffffff)
     }
-    fn adjust(self, constants: &mut MaterialData, part: &Part, edge_unit: f32) {
+    fn adjust(self, constants: &mut MaterialData, part: &Part, edge_unit: f32, mmd: bool) {
         let edge = part.edge;
         let width = if self.all_edges && (!edge || constants[3][2] <= 0.) {
             1.
@@ -455,8 +455,20 @@ impl SurfaceOptions {
             constants[7][1] = ((rgb >> 8) & 255) as f32 / 255.;
             constants[7][2] = (rgb & 255) as f32 / 255.;
         }
-        if !self.highlights || constants[0][3] < 0.99 {
-            constants[2][3] = 0.;
+        if !self.highlights || (!mmd && constants[0][3] < 0.99) {
+            constants[2] = [0.; 4];
+        } else if mmd {
+            // MMD 9.32 attenuates specular colour on X accessories only.
+            // Translucent surfaces blend the highlight with the rest of the paint.
+            if constants[3][0] > 0.5 && !self.toon {
+                for channel in &mut constants[2][..3] {
+                    *channel *= 0.1;
+                }
+            }
+            // A zero exponent is a broad reflection. Reserve the GPU's zero for off.
+            if constants[2][3] == 0. && constants[2][..3].iter().any(|&x| x > 0.) {
+                constants[2][3] = 0.00001;
+            }
         }
         if !self.sphere_maps && constants[1][3] > 0. || !self.textures && constants[1][3] < 0. {
             constants[1][3] = 0.;
@@ -781,6 +793,7 @@ struct Part {
     has_lip_morph: bool,
     cast_shadow: bool,
     edge: bool,
+    source_double_sided: bool,
     double_sided: bool,
     inward_winding: bool,
     translucent: bool,
@@ -898,6 +911,7 @@ struct Mesh {
     accessory: bool,
     has_screen: bool,
     material_override: bool,
+    mmd_lighting: bool,
     x_upload: Option<((Vec3, Quat, f32), f32)>,
     vertices: Vec<Vertex>,
     original_uv: Vec<SurfaceVertex>,
@@ -990,6 +1004,22 @@ struct UploadSettings {
 }
 
 const TEXTURE_BUDGET: usize = 512 << 20;
+const IMAGE_BUDGET: usize = 256 << 20;
+
+// Identical model images can have different paths. Keep their bindings and
+// reload semantics separate, but charge the resident GPU allocation once.
+#[derive(Clone)]
+struct PaintIndex {
+    by_content: HashMap<(image::ImageFormat, [u8; 32]), PaintImage>,
+    max_bytes: usize,
+    overflow: bool,
+}
+
+impl PaintIndex {
+    fn new(max_bytes: usize) -> Self {
+        Self { by_content: HashMap::new(), max_bytes, overflow: false }
+    }
+}
 
 // The raster and ray passes must agree about cutouts, including after
 // an asynchronous texture reload. Retain only a handle and the alpha test.
@@ -1007,6 +1037,7 @@ fn paint_view<'a>(image: Option<&'a PaintImage>, white: &'a gpu::TextureView) ->
 #[derive(Clone)]
 struct SceneTextures {
     images: HashMap<PathBuf, Option<PaintImage>>,
+    paints: PaintIndex,
     // A toon may also be referenced by a model as a local texture. Only
     // reclaim entries and decoded-byte budgets owned solely by the folder.
     shared_only: HashMap<PathBuf, usize>,
@@ -1074,7 +1105,7 @@ struct PaintPart {
     sphere: Option<PathBuf>,
     toon: Option<PathBuf>,
     shared_toon: u8,
-    neutral_toon: bool,
+    white_toon_fallback: bool,
     sphere_mode: f32,
     monitor: bool,
 }
@@ -1155,6 +1186,7 @@ impl MipmapRequest {
         let mut next = (*self.base).clone();
         next.settings.mipmaps = self.uploader.settings.mipmaps;
         next.remaining = TEXTURE_BUDGET;
+        next.paints.by_content.clear();
         let mut last_submit = next.remaining;
         // Reserve space for the working set before retrying missing images.
         // A half-written replacement must never blank a working material.
@@ -1163,7 +1195,8 @@ impl MipmapRequest {
                 continue;
             }
             let before = next.remaining;
-            *view = Some(self.uploader.load_paint(path, &mut next.remaining)
+            let index = (!next.shared_only.contains_key(path)).then_some(&mut next.paints);
+            *view = Some(self.uploader.load_paint(path, &mut next.remaining, index)
                 .with_context(|| format!("テクスチャを再読み込みできません: {}", path.display()))?);
             if let Some(bytes) = next.shared_only.get_mut(path) {
                 *bytes = before - next.remaining;
@@ -1177,7 +1210,8 @@ impl MipmapRequest {
             for (path, view) in &mut next.images {
                 if view.is_some() { continue; }
                 let before = next.remaining;
-                *view = self.uploader.load_paint(path, &mut next.remaining);
+                let index = (!next.shared_only.contains_key(path)).then_some(&mut next.paints);
+                *view = self.uploader.load_paint(path, &mut next.remaining, index);
                 if let Some(cost) = next.shared_only.get_mut(path) {
                     *cost = before - next.remaining;
                 }
@@ -1187,6 +1221,7 @@ impl MipmapRequest {
                 }
             }
         }
+        ensure!(!next.paints.overflow, "テクスチャがメモリに収まりません");
         let loaded = |path: &PathBuf| next.images.get(path).is_some_and(Option::is_some);
         let image = |path: &Option<PathBuf>| {
             paint_view(path.as_ref().and_then(|p| next.images.get(p)?.as_ref()), &next.white)
@@ -1215,7 +1250,7 @@ impl MipmapRequest {
                 ramp_view: ramp_view.clone(),
                 sphere_view: image(&p.sphere).clone(),
                 screen,
-                enabled: p.neutral_toon || toon.is_some(),
+                enabled: p.white_toon_fallback || toon.is_some(),
                 sphere_mode: Some(if p.monitor || p.sphere.as_ref().is_some_and(loaded) { p.sphere_mode } else { 0. }),
             });
         }
@@ -1245,7 +1280,7 @@ impl ToonRequest {
                     .entry(path.clone())
                     .or_insert_with(|| {
                         let before = next.remaining;
-                        let view = self.uploader.load_paint(&path, &mut next.remaining);
+                        let view = self.uploader.load_paint(&path, &mut next.remaining, None);
                         next.shared_only.insert(path, before - next.remaining);
                         view
                     })
@@ -1394,6 +1429,201 @@ fn preview_quality_keeps_meshes_and_matches_a_fresh_renderer() -> Result<()> {
         assert_eq!(mesh.indices, indices);
     }
     println!("{} / {at} F / {} actors / {} textures / {samples} samples / screen={screen}", gpu.adapter_name, models.len(), textures.len());
+    Ok(())
+}
+
+#[test]
+#[ignore = "requires a preview GPU"]
+fn mmd_accessory_faces_match_color_and_depth_on_style_change() -> Result<()> {
+    let mut scene = crate::test_scene::scene();
+    let sheet = &mut scene.actors[0].model;
+    sheet.path = "panel.x".into();
+    for m in &mut sheet.materials {
+        m.edge = false;
+        m.diffuse.w = 0.5;
+    }
+    let mut gpu = Renderer::new()?;
+    gpu.style.edges = false;
+    gpu.style.ground = false;
+    gpu.style.transparent = true;
+    gpu.upload(&[sheet])?;
+    let poses = crate::scene::pose(&scene, 0.);
+    let mut camera = Camera { target: Vec3::Y * 7., distance: -20., ..Default::default() };
+    let pixel = 64 * 128 + 68;
+    // MMD culls the rear even for translucent X files. Other looks retain
+    // the two-sided preview, including when reusing the same uploaded mesh.
+    for (look, yaw, visible) in [
+        (Look::Mmd, 0., true),
+        (Look::Mmd, std::f32::consts::PI, false),
+        (Look::Soft, std::f32::consts::PI, true),
+        (Look::Mmd, std::f32::consts::PI, false),
+    ] {
+        gpu.style.look = look;
+        camera.rotation.y = yaw;
+        let color = gpu.draw(&poses, &camera, 128, 128)?;
+        let id = gpu.surface_map(&poses, 128, 128, 1)?[pixel][0];
+        let depth = gpu.surface_map(&poses, 128, 128, 0)?[pixel][3];
+        assert_eq!(color[pixel * 4 + 3] > 0, visible);
+        assert_eq!(id > 0., visible);
+        assert_eq!(depth > 0., visible);
+    }
+    Ok(())
+}
+
+#[test]
+#[ignore = "requires a preview GPU"]
+fn mmd_accessory_highlight_respects_gloss_and_style() -> Result<()> {
+    let mut scene = crate::test_scene::scene();
+    let model = &mut scene.actors[0].model;
+    model.path = "test.x".into();
+    for mat in &mut model.materials {
+        mat.specular = Vec3::ONE;
+        mat.power = 0.;
+        mat.ambient = Vec3::ZERO;
+        mat.diffuse = Vec3::splat(0.25).extend(0.8);
+    }
+    let mut gpu = Renderer::for_preview(LiveQuality::default())?;
+    gpu.style.ground = false;
+    gpu.upload(&[model])?;
+    let poses = crate::scene::pose(&scene, 0.);
+    let camera = Camera { target: Vec3::Y * 6., ..Default::default() };
+    let lit = gpu.draw(&poses, &camera, 224, 168)?;
+    gpu.style.look = Look::Soft;
+    let _ = gpu.draw(&poses, &camera, 224, 168)?;
+    assert_eq!(gpu.meshes[0].parts[0].active[2], [0.; 4]);
+    gpu.style.look = Look::Mmd;
+    assert!(gpu.draw(&poses, &camera, 224, 168)? == lit);
+    assert_eq!(gpu.meshes[0].parts[0].active[2], [0.1, 0.1, 0.1, 0.00001]);
+    gpu.surfaces = vec![(0, SurfaceOptions { highlights: false, ..SurfaceOptions::for_actor(true) })];
+    let unlit = gpu.draw(&poses, &camera, 224, 168)?;
+    assert!(lit != unlit);
+    for (a, b) in lit.chunks_exact(4).zip(unlit.chunks_exact(4)) {
+        assert_eq!(a[3], b[3]);
+        assert!(a[..3].iter().zip(b).all(|(&x, &y)| x.abs_diff(y) <= 26));
+    }
+    Ok(())
+}
+
+#[test]
+#[ignore = "requires a preview GPU"]
+fn mmd_material_color_keeps_diffuse_without_double_tinting() -> Result<()> {
+    let scene = crate::test_scene::scene();
+    let model = &scene.actors[0].model;
+    let mut poses = crate::scene::pose(&scene, 0.);
+    let camera = Camera { target: Vec3::Y * 6., ..Default::default() };
+    let mut gpu = Renderer::for_preview(LiveQuality::default())?;
+    gpu.style.ground = false;
+    gpu.upload(&[model])?;
+    let original = gpu.draw(&poses, &camera, 224, 168)?;
+    poses[0].materials = model.materials.clone();
+    for mat in &mut poses[0].materials {
+        mat.diffuse.x = 0.1;
+        mat.diffuse.w = 0.7;
+    }
+    let diffuse = poses[0].materials.clone();
+    for look in [Look::Mmd, Look::Soft, Look::Realistic, Look::Mmd] {
+        gpu.style.look = look;
+        poses[0].materials.clone_from(&diffuse);
+        let dim = gpu.draw(&poses, &camera, 224, 168)?;
+        for mat in &mut poses[0].materials {
+            mat.tint_add = glam::Vec4::new(-0.8, -0.8, -0.5, 0.);
+            mat.toon_tint.y = 0.2;
+            mat.sphere_tint_add.z = -0.3;
+        }
+        let tinted = gpu.draw(&poses, &camera, 224, 168)?;
+        assert_eq!(dim == tinted, look == Look::Mmd);
+        if look == Look::Mmd { assert!(dim != original); }
+    }
+    poses[0].materials.clear();
+    assert!(gpu.draw(&poses, &camera, 224, 168)? == original);
+    Ok(())
+}
+
+#[test]
+#[ignore = "requires a preview GPU"]
+fn large_models_keep_all_images_in_either_order() -> Result<()> {
+    let dir = std::env::temp_dir().join(format!("M3WE-fit-{}", crate::project::guid()?));
+    std::fs::create_dir(&dir)?;
+    let a = dir.join("a.png");
+    let b = dir.join("b.png");
+    let small = dir.join("small.png");
+    let image = |size, alpha| image::RgbaImage::from_pixel(size, size, image::Rgba([20, 90, 111, alpha]));
+    image(16, 255).save(&a)?;
+    image(16, 128).save(&b)?;
+    image(4, 255).save(&small)?;
+    let actor = |path: &PathBuf| {
+        let mut m = Model::default();
+        m.vertices.resize(3, Default::default());
+        m.indices = vec![0, 1, 2];
+        m.materials.push(crate::model::Material {
+            count: 3, texture: Some(path.clone()), sphere: Some(small.clone()),
+            ..Default::default()
+        });
+        m
+    };
+    let first = actor(&a);
+    let second = actor(&b);
+    let gpu = Renderer::for_preview(LiveQuality::default())?;
+    let worker = gpu.uploader();
+    for models in [[&first, &second], [&second, &first]] {
+        let full = worker.fit_textures(&models, ToonSource::Off, 2112)?;
+        assert_eq!(full.textures.remaining, 0);
+        assert_eq!(full.texture_counts, (3, 0));
+        let fit = worker.fit_textures(&models, ToonSource::Off, 1300)?;
+        assert_eq!(fit.texture_counts, (3, 0));
+        assert_eq!(fit.textures.remaining, 1300 - 2 * 8 * 8 * 4 - 4 * 4 * 4);
+        assert!(!fit.textures.images[&a].as_ref().unwrap().has_alpha);
+        assert!(fit.textures.images[&b].as_ref().unwrap().has_alpha);
+    }
+    worker.queue.submit([]);
+    for path in [a, b, small] {
+        std::fs::remove_file(path)?;
+    }
+    std::fs::remove_dir(dir)?;
+    Ok(())
+}
+
+#[test]
+#[ignore = "requires a preview GPU"]
+fn texture_aliases_share_storage_until_one_image_changes() -> Result<()> {
+    let dir = std::env::temp_dir().join(format!("M3WE-alias-{}", crate::project::guid()?));
+    std::fs::create_dir(&dir)?;
+    let a = dir.join("a.png");
+    let b = dir.join("b.png");
+    let solid = |alpha| image::RgbaImage::from_pixel(4, 4, image::Rgba([32, 64, 128, alpha]));
+    solid(255).save(&a)?;
+    std::fs::copy(&a, &b)?;
+    let mut model = Model::default();
+    model.vertices.resize(3, Default::default());
+    model.indices = vec![0, 1, 2];
+    model.materials.push(crate::model::Material {
+        count: 3, texture: Some(a.clone()), sphere: Some(b.clone()),
+        ..Default::default()
+    });
+    let mut gpu = Renderer::for_preview(LiveQuality::default())?;
+    gpu.upload(&[&model])?;
+    let check = |gpu: &Renderer, same: bool| {
+        let textures = gpu.textures.as_ref().unwrap();
+        let left = textures.images[&a].as_ref().unwrap();
+        let right = textures.images[&b].as_ref().unwrap();
+        assert_eq!(gpu.texture_counts, (2, 0));
+        assert_eq!(left.view == right.view, same);
+        assert!(!left.has_alpha);
+        assert_eq!(right.has_alpha, !same);
+        assert_eq!(TEXTURE_BUDGET - textures.remaining, if same { 64 } else { 128 });
+    };
+    check(&gpu, true);
+    solid(128).save(&b)?;
+    let split = gpu.reload_request(&[&model]).unwrap().reload()?;
+    assert!(gpu.accept_toon(split));
+    check(&gpu, false);
+    std::fs::copy(&a, &b)?;
+    let joined = gpu.reload_request(&[&model]).unwrap().reload()?;
+    assert!(gpu.accept_toon(joined));
+    check(&gpu, true);
+    std::fs::remove_file(a)?;
+    std::fs::remove_file(b)?;
+    std::fs::remove_dir(dir)?;
     Ok(())
 }
 
@@ -2685,7 +2915,7 @@ impl Renderer {
                     constants: current.constants.clone(),
                     source: mat.texture.clone(),
                     sphere: mat.sphere.clone(),
-                    neutral_toon: mat.neutral_toon,
+                    white_toon_fallback: mat.white_toon_fallback(),
                     toon: mat.toon.clone(),
                     shared_toon: mat.shared_toon,
                     sphere_mode: sphere_mode(mat, current.screen.is_some(), true),
@@ -3319,15 +3549,58 @@ impl Uploader {
         tex.create_view(&Default::default())
     }
 
-    fn load_paint(&self, path: &Path, remaining: &mut usize) -> Option<PaintImage> {
+    fn load_paint(
+        &self,
+        path: &Path,
+        remaining: &mut usize,
+        mut index: Option<&mut PaintIndex>,
+    ) -> Option<PaintImage> {
+        use std::io::{Cursor, Read};
+        // After the first overflow, count remaining paths without attempting
+        // more full-size uploads. The incomplete batch is never installed.
+        if index.as_ref().is_some_and(|p| p.overflow) { return None; }
         let max = self.device.limits().max_texture_dimension_2d.min(8192);
         // Resolve again on reload so a replacement file cannot silently
         // redirect the previously approved local texture path.
         let path = crate::project::local(path, false).ok()?;
-        let rgba = crate::export::read_rgba(&path, max, (*remaining).min(256 << 20) as u64).ok()?;
+        let limit = if index.is_some() { IMAGE_BUDGET } else { (*remaining).min(IMAGE_BUDGET) } as u64;
+        let reader = image::ImageReader::open(&path).ok()?.with_guessed_format().ok()?;
+        let mut key = None;
+        // Hash and decode the same bounded snapshot. Large files still stream
+        // through the original decoder, and switchable toon folders retain
+        // independent ownership so replacing one can reclaim its full cost.
+        let mut rgba = if let Some(paints) = index.as_deref()
+            && let Some(format) = reader.format()
+            && let Ok(meta) = std::fs::metadata(&path)
+            && meta.len() <= 32 << 20
+        {
+            let mut data = Vec::with_capacity(meta.len() as usize);
+            reader.into_inner().take(meta.len() + 1).read_to_end(&mut data).ok()?;
+            if data.len() as u64 != meta.len() { return None; }
+            key = crate::model::pmd_digest(&data).map(|digest| (format, digest));
+            if let Some(existing) = key.and_then(|k| paints.by_content.get(&k)) {
+                return Some(existing.clone());
+            }
+            crate::export::decode_rgba(image::ImageReader::with_format(Cursor::new(data), format), max, limit)
+        } else {
+            crate::export::decode_rgba(reader, max, limit)
+        }.ok()?;
+        if let Some(paints) = index.as_deref_mut() {
+            while rgba.as_raw().len() > paints.max_bytes {
+                rgba = mip::next(&rgba);
+            }
+            if rgba.as_raw().len() > *remaining {
+                paints.overflow = true;
+                return None;
+            }
+        }
         *remaining = remaining.checked_sub(rgba.as_raw().len())?;
         let has_alpha = rgba.as_raw().chunks_exact(4).any(|pixel| pixel[3] != 255);
-        Some(PaintImage { view: self.paint(rgba), has_alpha })
+        let paint = PaintImage { view: self.paint(rgba), has_alpha };
+        if let (Some(key), Some(paints)) = (key, index) {
+            paints.by_content.insert(key, paint.clone());
+        }
+        Some(paint)
     }
 
     pub(crate) fn prepare(
@@ -3335,14 +3608,36 @@ impl Uploader {
         models: &[&Model],
         shared_toon: ToonSource,
     ) -> Result<Uploaded> {
-        let result = self.build(models, shared_toon);
+        let result = self.fit_textures(models, shared_toon, TEXTURE_BUDGET);
         // write_texture only stages the bytes. Start the transfers even if
         // the editor is idle, and release pending writes on failed imports.
         self.queue.submit([]);
         result
     }
 
-    fn build(&self, models: &[&Model], shared_toon: ToonSource) -> Result<Uploaded> {
+    fn fit_textures(&self, models: &[&Model], shared_toon: ToonSource, budget: usize) -> Result<Uploaded> {
+        let first = self.build(models, shared_toon.clone(), budget, IMAGE_BUDGET)?;
+        if !first.textures.paints.overflow {
+            return Ok(first);
+        }
+        // Keep ordinary scenes at full resolution. If a scene would otherwise
+        // lose whole materials, share the available space across model paths.
+        // Resolve the same mip level regardless of material or actor order.
+        let previous = self.append.as_ref().and_then(|a| a.textures.as_deref());
+        let room = previous.map_or(budget, |p| p.remaining);
+        let unique = first.textures.images.len().saturating_sub(previous.map_or(0, |p| p.images.len()));
+        let shared = first.textures.shared_only.values().sum::<usize>()
+            .saturating_sub(previous.map_or(0, |p| p.shared_only.values().sum()));
+        let cap = room.saturating_sub(shared) / unique.max(1);
+        drop(first);
+        self.queue.submit([]);
+        ensure!(cap >= 4, "テクスチャが多すぎます");
+        let scaled = self.build(models, shared_toon, budget, cap.min(IMAGE_BUDGET))?;
+        ensure!(!scaled.textures.paints.overflow, "テクスチャがメモリに収まりません");
+        Ok(scaled)
+    }
+
+    fn build(&self, models: &[&Model], shared_toon: ToonSource, budget: usize, cap: usize) -> Result<Uploaded> {
         // Keep the current scene usable until all of its replacement is ready.
         let mut meshes = Vec::with_capacity(models.len());
         let first_actor = self.append.as_ref().map_or(0, |base| base.count);
@@ -3358,8 +3653,10 @@ impl Uploader {
         // Copy path keys and reference-counted views on the worker, never
         // texture contents. The size limit covers the entire resulting scene.
         let mut images = previous.map_or_else(HashMap::new, |old| old.images.clone());
+        let mut paints = previous.map_or_else(|| PaintIndex::new(cap), |old| old.paints.clone());
+        paints.max_bytes = paints.max_bytes.min(cap);
         let mut shared_only = previous.map_or_else(HashMap::new, |old| old.shared_only.clone());
-        let mut texture_budget = previous.map_or(TEXTURE_BUDGET, |old| old.remaining);
+        let mut texture_budget = previous.map_or(budget, |old| old.remaining);
         let mut last_submit = texture_budget;
         let mut cached = |path: &PathBuf, shared: bool| {
             if !shared {
@@ -3369,7 +3666,7 @@ impl Uploader {
                 .entry(path.clone())
                 .or_insert_with(|| {
                     let before = texture_budget;
-                    let view = self.load_paint(path, &mut texture_budget);
+                    let view = self.load_paint(path, &mut texture_budget, (!shared).then_some(&mut paints));
                     if shared {
                         shared_only.insert(path.clone(), before - texture_budget);
                     }
@@ -3536,9 +3833,7 @@ impl Uploader {
                     mode,
                     if accessory { 1. } else { 0. },
                     (first_actor + index + 1) as f32,
-                    // A neutral ramp samples the white binding. Only unresolved
-                    // textures use the renderer's fallback shading.
-                    if mat.neutral_toon || toon.is_some() { 1. } else { 0. },
+                    if mat.white_toon_fallback() || toon.is_some() { 1. } else { 0. },
                 );
                 let constants = self
                     .device
@@ -3595,6 +3890,7 @@ impl Uploader {
                     ramp_view: paint_view(toon.as_ref(), &white).clone(),
                     sphere_view: paint_view(sphere.as_ref(), &white).clone(),
                     edge: mat.edge,
+                    source_double_sided: mat.double_sided,
                     double_sided: mat.double_sided,
                     translucent: mat.diffuse.w < 1.0,
                     screen: monitor_bindings,
@@ -3639,6 +3935,7 @@ impl Uploader {
                 accessory,
                 has_screen: parts.iter().any(|p| p.screen.is_some()),
                 material_override: true,
+                mmd_lighting: false,
                 x_upload: None,
                 original_uv,
                 surface_buffer,
@@ -3659,6 +3956,7 @@ impl Uploader {
             device: self.device.clone(),
             textures: Arc::new(SceneTextures {
                 images,
+                paints,
                 shared_only,
                 remaining: texture_budget,
                 white,
@@ -4174,10 +4472,18 @@ impl Renderer {
             let alpha = pose.opacity.clamp(0.0, 1.0);
             // Static materials need no CPU remapping per frame. Retain one
             // reset after a material morph returns to its neutral state.
-            if mesh.surface != surface || mesh.material_override || !pose.materials.is_empty() {
+            let mmd_lighting = self.style.look == Look::Mmd;
+            if mesh.surface != surface || mesh.mmd_lighting != mmd_lighting
+                || mesh.material_override || !pose.materials.is_empty()
+            {
                 mesh.surface = surface;
+                mesh.mmd_lighting = mmd_lighting;
                 mesh.material_override = !pose.materials.is_empty();
                 for part in &mut mesh.parts {
+                    // X files can put different artwork on two coincident faces.
+                    // Use MMD's winding in all passes, including masks and depth.
+                    part.double_sided = part.source_double_sided
+                        && !(mesh.accessory && mmd_lighting && !surface.additive);
                     let original = &part.original;
                     let mut data = pose.materials.get(part.slot).map_or(*original, |mat| {
                         material_data(
@@ -4188,7 +4494,13 @@ impl Renderer {
                             original[8][0],
                         )
                     });
-                    mesh.surface.adjust(&mut data, part, mesh.edge_unit);
+                    // MMD 9.32 applies material colour and opacity, leaving the
+                    // extra PMX texture, sphere and toon factors to effects.
+                    if mmd_lighting {
+                        data[4..7].copy_from_slice(&original[4..7]);
+                        data[9..12].copy_from_slice(&original[9..12]);
+                    }
+                    mesh.surface.adjust(&mut data, part, mesh.edge_unit, mmd_lighting);
                     if part.active != data {
                         if part.cast_ground
                             && (part.active[0][3] != data[0][3] || part.active[8][1] != data[8][1])

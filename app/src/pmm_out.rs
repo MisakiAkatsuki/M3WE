@@ -1118,6 +1118,12 @@ pub(crate) fn omissions(d: &Document) -> Vec<String> {
 }
 
 fn validate_model(a: &Actor, current: &crate::model::Model) -> Result<()> {
+    // PMM reopens the original file in MMD, including references ignored by the editor.
+    ensure!(
+        !current.stale_material_index,
+        "材質モーフが存在しない材質を参照しているため、PMM に書き出せません。PMX の参照先を修正してください　{}",
+        current.name
+    );
     // The display count and row IDs must still match the asset on disk.
     let model = &a.model;
     fn sig(b: &crate::model::Bone) -> (&str, bool, bool) {
@@ -1451,6 +1457,17 @@ pub fn write(d: &Document, path: &Path) -> Result<()> {
 mod tests {
     use super::*;
     use std::fs;
+    #[test]
+    fn pmm_rejects_stale_material_indices_in_the_external_model() -> Result<()> {
+        let scene = crate::test_scene::scene();
+        let actor = &scene.actors[0];
+        let mut current = actor.model.clone();
+        validate_model(actor, &current)?;
+        current.stale_material_index = true;
+        assert!(validate_model(actor, &current).is_err());
+        Ok(())
+    }
+
     #[test]
     fn accessory_parent_cut_exports_the_previous_placement_for_pmm_only() {
         let start = AccessoryKey { opacity: 1., scale: 1., ..Default::default() };

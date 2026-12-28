@@ -307,6 +307,7 @@ fn sample_view(s: &Scene, f: f32, index: usize) -> Camera {
     } else if index == 0 && let Some(view) = s.rig.framing {
         c.target = view.target;
         c.distance = view.distance;
+        c.rotation = view.rotation;
     }
     s.illumination(f, &mut c);
     if let Some((a, b, u)) = between(&s.shadows, f, |k| k.frame) {

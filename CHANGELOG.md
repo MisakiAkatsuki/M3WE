@@ -1,5 +1,29 @@
 # M3WE の変更履歴
 
+## 20261229.2
+
+### 日本語
+
+- 高解像度のテクスチャを多く使う作品で、髪や衣装の一部が白く表示される問題を修正しました。画像を展開した後の合計が512 MiBを超える場合は、描画用のテクスチャを必要に応じて縮小するようにしました。
+- モデルが個別に指定したトゥーン画像が見つからないときに、顔や衣装に不自然な影が出る問題を修正しました。
+- ボーンの表示先が未定義のPMXモデルや、材質モーフの一部に無効な参照があるPMXモデルを開けるようにしました。存在しない材質番号を参照している場合は、PMMの書き出しを中止し、理由を表示するようにしました。
+- 「MMD標準」で材質モーフを使うと、色が二重に反映されて暗い部分が黒くつぶれる問題を修正しました。
+- X形式のアクセサリで、テクスチャとスフィアマップを同時に指定したときに色が抜ける問題を修正しました。「MMD標準」での面の表裏と光沢の描画も見直しました。
+- Windowsで、半透明のX形式アクセサリが床の映り込みから消えたり、スフィアマップの色が反映されなかったりする問題を修正しました。
+- 床や側板などの平面モデルを単独で開いたときに、面が見える角度にカメラの初期位置を調整するようにしました。
+- Macで、フォルダー名の末尾に半角スペースがあるとモデルを読み込めない問題を修正しました。
+
+### English
+
+- Fixed missing textures that made parts of hair and clothing appear white in projects with many high-resolution textures. When decoded textures exceed 512 MiB in total, M3WE now scales down the copies used for rendering as needed.
+- Fixed unwanted shading on faces and clothing when a model's custom toon texture was missing.
+- M3WE can now open PMX models with undefined bone display endpoints or invalid references in material morphs. If a model references a material index that does not exist, M3WE explains why the project cannot be exported to PMM.
+- Fixed an issue in “MMD standard” that applied material morph colors twice, turning dark areas black.
+- Fixed missing colors on X accessories that use both a texture and a sphere map. Also adjusted how “MMD standard” renders front and back faces and specular highlights.
+- On Windows, fixed translucent X accessories disappearing from floor reflections and sphere map colors missing from reflections.
+- When you open a flat model such as a floor or side panel on its own, the initial camera now shows the surface at an angle.
+- Fixed an issue on Mac that prevented models from loading when a folder name ended in a space.
+
 ## 20261229.1
 
 ### 日本語
