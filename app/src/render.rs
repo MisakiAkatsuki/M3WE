@@ -990,10 +990,22 @@ struct UploadSettings {
 }
 
 const TEXTURE_BUDGET: usize = 512 << 20;
+const IMAGE_BUDGET: usize = 256 << 20;
 
 // Identical model images can have different paths. Keep their bindings and
 // reload semantics separate, but charge the resident GPU allocation once.
-type PaintIndex = HashMap<(image::ImageFormat, [u8; 32]), PaintImage>;
+#[derive(Clone)]
+struct PaintIndex {
+    by_content: HashMap<(image::ImageFormat, [u8; 32]), PaintImage>,
+    max_bytes: usize,
+    overflow: bool,
+}
+
+impl PaintIndex {
+    fn new(max_bytes: usize) -> Self {
+        Self { by_content: HashMap::new(), max_bytes, overflow: false }
+    }
+}
 
 // The raster and ray passes must agree about cutouts, including after
 // an asynchronous texture reload. Retain only a handle and the alpha test.
@@ -1160,7 +1172,7 @@ impl MipmapRequest {
         let mut next = (*self.base).clone();
         next.settings.mipmaps = self.uploader.settings.mipmaps;
         next.remaining = TEXTURE_BUDGET;
-        next.paints.clear();
+        next.paints.by_content.clear();
         let mut last_submit = next.remaining;
         // Reserve space for the working set before retrying missing images.
         // A half-written replacement must never blank a working material.
@@ -1195,6 +1207,7 @@ impl MipmapRequest {
                 }
             }
         }
+        ensure!(!next.paints.overflow, "テクスチャがメモリに収まりません");
         let loaded = |path: &PathBuf| next.images.get(path).is_some_and(Option::is_some);
         let image = |path: &Option<PathBuf>| {
             paint_view(path.as_ref().and_then(|p| next.images.get(p)?.as_ref()), &next.white)
@@ -1402,6 +1415,50 @@ fn preview_quality_keeps_meshes_and_matches_a_fresh_renderer() -> Result<()> {
         assert_eq!(mesh.indices, indices);
     }
     println!("{} / {at} F / {} actors / {} textures / {samples} samples / screen={screen}", gpu.adapter_name, models.len(), textures.len());
+    Ok(())
+}
+
+#[test]
+#[ignore = "requires a preview GPU"]
+fn large_models_keep_all_images_in_either_order() -> Result<()> {
+    let dir = std::env::temp_dir().join(format!("M3WE-fit-{}", crate::project::guid()?));
+    std::fs::create_dir(&dir)?;
+    let a = dir.join("a.png");
+    let b = dir.join("b.png");
+    let small = dir.join("small.png");
+    let image = |size, alpha| image::RgbaImage::from_pixel(size, size, image::Rgba([20, 90, 111, alpha]));
+    image(16, 255).save(&a)?;
+    image(16, 128).save(&b)?;
+    image(4, 255).save(&small)?;
+    let actor = |path: &PathBuf| {
+        let mut m = Model::default();
+        m.vertices.resize(3, Default::default());
+        m.indices = vec![0, 1, 2];
+        m.materials.push(crate::model::Material {
+            count: 3, texture: Some(path.clone()), sphere: Some(small.clone()),
+            ..Default::default()
+        });
+        m
+    };
+    let first = actor(&a);
+    let second = actor(&b);
+    let gpu = Renderer::for_preview(LiveQuality::default())?;
+    let worker = gpu.uploader();
+    for models in [[&first, &second], [&second, &first]] {
+        let full = worker.fit_textures(&models, ToonSource::Off, 2112)?;
+        assert_eq!(full.textures.remaining, 0);
+        assert_eq!(full.texture_counts, (3, 0));
+        let fit = worker.fit_textures(&models, ToonSource::Off, 1300)?;
+        assert_eq!(fit.texture_counts, (3, 0));
+        assert_eq!(fit.textures.remaining, 1300 - 2 * 8 * 8 * 4 - 4 * 4 * 4);
+        assert!(!fit.textures.images[&a].as_ref().unwrap().has_alpha);
+        assert!(fit.textures.images[&b].as_ref().unwrap().has_alpha);
+    }
+    worker.queue.submit([]);
+    for path in [a, b, small] {
+        std::fs::remove_file(path)?;
+    }
+    std::fs::remove_dir(dir)?;
     Ok(())
 }
 
@@ -3375,20 +3432,23 @@ impl Uploader {
         &self,
         path: &Path,
         remaining: &mut usize,
-        index: Option<&mut PaintIndex>,
+        mut index: Option<&mut PaintIndex>,
     ) -> Option<PaintImage> {
         use std::io::{Cursor, Read};
+        // After the first overflow, count remaining paths without attempting
+        // more full-size uploads. The incomplete batch is never installed.
+        if index.as_ref().is_some_and(|p| p.overflow) { return None; }
         let max = self.device.limits().max_texture_dimension_2d.min(8192);
         // Resolve again on reload so a replacement file cannot silently
         // redirect the previously approved local texture path.
         let path = crate::project::local(path, false).ok()?;
-        let limit = (*remaining).min(256 << 20) as u64;
+        let limit = if index.is_some() { IMAGE_BUDGET } else { (*remaining).min(IMAGE_BUDGET) } as u64;
         let reader = image::ImageReader::open(&path).ok()?.with_guessed_format().ok()?;
         let mut key = None;
         // Hash and decode the same bounded snapshot. Large files still stream
         // through the original decoder, and switchable toon folders retain
         // independent ownership so replacing one can reclaim its full cost.
-        let rgba = if let Some(paints) = index.as_deref()
+        let mut rgba = if let Some(paints) = index.as_deref()
             && let Some(format) = reader.format()
             && let Ok(meta) = std::fs::metadata(&path)
             && meta.len() <= 32 << 20
@@ -3397,18 +3457,27 @@ impl Uploader {
             reader.into_inner().take(meta.len() + 1).read_to_end(&mut data).ok()?;
             if data.len() as u64 != meta.len() { return None; }
             key = crate::model::pmd_digest(&data).map(|digest| (format, digest));
-            if let Some(existing) = key.and_then(|k| paints.get(&k)) {
+            if let Some(existing) = key.and_then(|k| paints.by_content.get(&k)) {
                 return Some(existing.clone());
             }
             crate::export::decode_rgba(image::ImageReader::with_format(Cursor::new(data), format), max, limit)
         } else {
             crate::export::decode_rgba(reader, max, limit)
         }.ok()?;
+        if let Some(paints) = index.as_deref_mut() {
+            while rgba.as_raw().len() > paints.max_bytes {
+                rgba = mip::next(&rgba);
+            }
+            if rgba.as_raw().len() > *remaining {
+                paints.overflow = true;
+                return None;
+            }
+        }
         *remaining = remaining.checked_sub(rgba.as_raw().len())?;
         let has_alpha = rgba.as_raw().chunks_exact(4).any(|pixel| pixel[3] != 255);
         let paint = PaintImage { view: self.paint(rgba), has_alpha };
         if let (Some(key), Some(paints)) = (key, index) {
-            paints.insert(key, paint.clone());
+            paints.by_content.insert(key, paint.clone());
         }
         Some(paint)
     }
@@ -3418,14 +3487,36 @@ impl Uploader {
         models: &[&Model],
         shared_toon: ToonSource,
     ) -> Result<Uploaded> {
-        let result = self.build(models, shared_toon);
+        let result = self.fit_textures(models, shared_toon, TEXTURE_BUDGET);
         // write_texture only stages the bytes. Start the transfers even if
         // the editor is idle, and release pending writes on failed imports.
         self.queue.submit([]);
         result
     }
 
-    fn build(&self, models: &[&Model], shared_toon: ToonSource) -> Result<Uploaded> {
+    fn fit_textures(&self, models: &[&Model], shared_toon: ToonSource, budget: usize) -> Result<Uploaded> {
+        let first = self.build(models, shared_toon.clone(), budget, IMAGE_BUDGET)?;
+        if !first.textures.paints.overflow {
+            return Ok(first);
+        }
+        // Keep ordinary scenes at full resolution. If a scene would otherwise
+        // lose whole materials, share the available space across model paths.
+        // Resolve the same mip level regardless of material or actor order.
+        let previous = self.append.as_ref().and_then(|a| a.textures.as_deref());
+        let room = previous.map_or(budget, |p| p.remaining);
+        let unique = first.textures.images.len().saturating_sub(previous.map_or(0, |p| p.images.len()));
+        let shared = first.textures.shared_only.values().sum::<usize>()
+            .saturating_sub(previous.map_or(0, |p| p.shared_only.values().sum()));
+        let cap = room.saturating_sub(shared) / unique.max(1);
+        drop(first);
+        self.queue.submit([]);
+        ensure!(cap >= 4, "テクスチャが多すぎます");
+        let scaled = self.build(models, shared_toon, budget, cap.min(IMAGE_BUDGET))?;
+        ensure!(!scaled.textures.paints.overflow, "テクスチャがメモリに収まりません");
+        Ok(scaled)
+    }
+
+    fn build(&self, models: &[&Model], shared_toon: ToonSource, budget: usize, cap: usize) -> Result<Uploaded> {
         // Keep the current scene usable until all of its replacement is ready.
         let mut meshes = Vec::with_capacity(models.len());
         let first_actor = self.append.as_ref().map_or(0, |base| base.count);
@@ -3441,9 +3532,10 @@ impl Uploader {
         // Copy path keys and reference-counted views on the worker, never
         // texture contents. The size limit covers the entire resulting scene.
         let mut images = previous.map_or_else(HashMap::new, |old| old.images.clone());
-        let mut paints = previous.map_or_else(PaintIndex::new, |old| old.paints.clone());
+        let mut paints = previous.map_or_else(|| PaintIndex::new(cap), |old| old.paints.clone());
+        paints.max_bytes = paints.max_bytes.min(cap);
         let mut shared_only = previous.map_or_else(HashMap::new, |old| old.shared_only.clone());
-        let mut texture_budget = previous.map_or(TEXTURE_BUDGET, |old| old.remaining);
+        let mut texture_budget = previous.map_or(budget, |old| old.remaining);
         let mut last_submit = texture_budget;
         let mut cached = |path: &PathBuf, shared: bool| {
             if !shared {
