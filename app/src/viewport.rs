@@ -7,13 +7,51 @@ use glam::Vec3;
 pub(crate) struct Framing {
     pub target: Vec3,
     pub distance: f32,
+    #[serde(default, skip_serializing_if = "straight_ahead")]
+    pub rotation: Vec3,
 }
+
+fn straight_ahead(angle: &Vec3) -> bool { *angle == Vec3::ZERO }
 
 const FILL: f32 = 0.88;
 
 fn fit_distance(half: Vec3, aspect: f32, tan: f32) -> f32 {
     // The nearest face of a deep or wide model must fit too.
     half.z + half.y.max(half.x / aspect) / (tan * FILL)
+}
+
+/// A horizontal floor or a side panel would project to a line when viewed
+/// straight ahead at its centre. Use triangle winding to see the front of a
+/// one-sided sheet and fit its bounds in the rotated view.
+fn plane_view(
+    half: Vec3, model: &crate::model::Model, position: impl Fn(usize) -> Option<Vec3>,
+) -> (Vec3, Vec3) {
+    let forward = (Vec3::ZERO, half);
+    let thin = half.max_element() * 1e-5;
+    if half.z <= thin || half.x.max(half.y) <= thin || half.x.min(half.y) > thin {
+        return forward;
+    }
+    let axis = if half.y <= thin { 1 } else { 0 };
+    let mut area = 0.;
+    let mut first = 0;
+    for mat in &model.materials {
+        let end = first + mat.count as usize;
+        let Some(indices) = model.indices.get(first..end) else { return forward };
+        first = end;
+        if mat.diffuse.w <= 0. || mat.double_sided { continue; }
+        for face in indices.chunks_exact(3) {
+            let [Some(a), Some(b), Some(c)] = [0, 1, 2].map(|i| position(face[i] as usize))
+                else { return forward };
+            area += (b - a).cross(c - a)[axis];
+        }
+    }
+    let angle = if area < 0. { -std::f32::consts::FRAC_PI_4 } else { std::f32::consts::FRAC_PI_4 };
+    let span = (half[axis] + half.z) * std::f32::consts::FRAC_1_SQRT_2;
+    if axis == 1 {
+        (Vec3::X * -angle, Vec3::new(half.x, span, span))
+    } else {
+        (Vec3::Y * angle, Vec3::new(span, half.y, span))
+    }
 }
 
 impl Scene {
@@ -55,13 +93,14 @@ impl Scene {
         let half = (hi - lo) * 0.5;
         if !half.is_finite() || half.x.max(half.y) < 0.0001 { return; }
         let target = lo + half;
-        let distance = fit_distance(half, aspect, tan).max(1.);
+        let (rotation, bounds) = plane_view(half, model, |i| model.vertices.get(i).map(|v| v.pos));
+        let distance = fit_distance(bounds, aspect, tan).max(1.);
         // Keep the familiar default composition for regular-sized models.
         // A short character or a small prop would occupy too little of it.
         let depth = target.z - camera.target.z - camera.distance;
-        if fits && half.y.max(half.x / aspect) >= 0.55 * depth * tan { return; }
-        if target.is_finite() && distance + half.z < 10000. {
-            self.rig.framing = Some(Framing { target, distance: -distance });
+        if straight_ahead(&rotation) && fits && half.y.max(half.x / aspect) >= 0.55 * depth * tan { return; }
+        if target.is_finite() && distance + bounds.z < 10000. {
+            self.rig.framing = Some(Framing { target, distance: -distance, rotation });
         }
     }
 }
@@ -88,7 +127,7 @@ pub(crate) fn initial_work_camera(
         hi = hi.max(*p);
     }
     if !lo.is_finite() {
-        for p in visible
+        for p in visible.clone()
             .flat_map(|(_, p)| &p.joints)
             .filter(|p| p.is_finite())
         {
@@ -105,10 +144,19 @@ pub(crate) fn initial_work_camera(
         .max((size.x + size.z * 0.22) / aspect.max(0.25))
         * 2.12;
     let tan = (Camera::default().fov.to_radians() * 0.5).tan();
-    let distance = distance.max(fit_distance(size * 0.5, aspect.max(0.001), tan));
+    let mut actors = visible;
+    let half = size * 0.5;
+    let (rotation, bounds) = match (actors.next(), actors.next()) {
+        (Some((i, pose)), None) if !pose.positions.is_empty() => {
+            let model = &doc.scene.actors.get(i)?.model;
+            plane_view(half, model, |j| pose.positions.get(j).copied())
+        }
+        _ => (Vec3::ZERO, half),
+    };
+    let distance = distance.max(fit_distance(bounds, aspect.max(0.001), tan));
     Some(crate::scene::Camera {
         target: (lo + hi) * 0.5,
-        rotation: Vec3::ZERO,
+        rotation,
         distance: -distance.clamp(1., 9999.),
         aspect,
         ..Default::default()
@@ -158,6 +206,45 @@ mod tests {
             for v in s.actors[0].model.vertices.iter().take(3) {
                 let p = matrix.project_point3(v.pos);
                 assert!(p.x.abs().max(p.y.abs()) < 0.9 && (0.0..1.0).contains(&p.z), "{p:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn edge_on_sheet_is_visible_in_both_views_and_inherits_the_first_key() {
+        let saved: super::Framing = serde_json::from_str(
+            r#"{"target":[0.0,0.03,0.0],"distance":-64.59117}"#,
+        ).unwrap();
+        assert_eq!(saved.rotation, Vec3::ZERO);
+        for size in [Vec3::new(40., 0., 40.), Vec3::new(0., 12., 18.)] {
+            for reverse in [false, true] {
+                let mut d = Document::new_blank();
+                let mut sheet = model(Vec3::ZERO, size);
+                if reverse { sheet.model.indices.swap(0, 1); }
+                let positions = sheet.model.vertices[..3].iter().map(|v| v.pos).collect();
+                let pose = scene::Pose { positions, opacity: 1., ..Default::default() };
+                d.append_actor(sheet, true, false);
+                let output = scene::view(&d.scene, 0.);
+                let work = super::initial_work_camera(&[pose], &d, 16. / 9.).unwrap();
+                assert_ne!(output.rotation, Vec3::ZERO);
+                assert_eq!(output.rotation, work.rotation);
+                for camera in [work, output] {
+                    let matrix = crate::render::camera_matrix(&camera, camera.aspect);
+                    let mesh = &d.scene.actors[0].model;
+                    let [a, b, c] = [0, 1, 2].map(|i| {
+                        let p = matrix.project_point3(mesh.vertices[mesh.indices[i] as usize].pos);
+                        assert!(p.x.abs().max(p.y.abs()) < 0.9 && (0.0..1.0).contains(&p.z), "{p:?}");
+                        p
+                    });
+                    assert!((b - a).cross(c - a).z < -0.01);
+                }
+                assert!(d.scene.camera.is_empty());
+                d.history(false);
+                assert!(d.scene.rig.framing.is_none());
+                d.history(true);
+                assert_eq!(scene::view(&d.scene, 0.).rotation, output.rotation);
+                Target::Camera.insert_key(&mut d.scene, 15, 0, 3., crate::track::Insertion::Linear).unwrap();
+                assert_eq!(d.scene.camera[0].rotation, output.rotation);
             }
         }
     }

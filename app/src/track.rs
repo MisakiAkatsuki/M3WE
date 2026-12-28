@@ -110,7 +110,7 @@ fn initial_camera(scene: &Scene, frame: u32) -> Option<CameraKey> {
     if scene.rig.camera != 0 { return None; }
     let framing = scene.rig.framing?;
     Some(CameraKey {
-        target: framing.target, distance: framing.distance,
+        target: framing.target, distance: framing.distance, rotation: framing.rotation,
         ..CameraKey::sample(&[], frame as f32)
     })
 }

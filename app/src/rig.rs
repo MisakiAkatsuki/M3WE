@@ -108,7 +108,8 @@ impl Rig {
     }
 
     pub fn validate(&self) -> Result<()> {
-        ensure!(self.framing.is_none_or(|c| c.target.is_finite() && (-10000.0..=-1.).contains(&c.distance)),
+        ensure!(self.framing.is_none_or(|c| c.target.is_finite() && c.rotation.is_finite()
+            && (-10000.0..=-1.).contains(&c.distance)),
             "カメラの初期位置が不正です");
         ensure!(self.dissolves.iter().all(|(f, n)| self.cuts.contains_key(f) && *n <= 1_000_000),
             "カメラのディゾルブに対応する切り替え位置がありません");
