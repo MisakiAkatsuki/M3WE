@@ -1071,6 +1071,7 @@ impl Document {
         self.refresh_toon();
         self.follow.detach_actor(removed);
         if self.scene.actors.is_empty() {
+            self.scene.rig.framing = None;
             self.follow.edit = false;
         }
         self.cache.detach_actor(removed);

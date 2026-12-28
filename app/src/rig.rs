@@ -55,6 +55,8 @@ pub struct Lamp {
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Rig {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) framing: Option<crate::viewport::Framing>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub(crate) gaze: BTreeMap<usize, crate::gaze::Gaze>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
@@ -75,6 +77,7 @@ pub struct Rig {
 impl Default for Rig {
     fn default() -> Self {
         Self {
+            framing: None,
             gaze: BTreeMap::new(),
             targets: BTreeMap::new(),
             motion: BTreeMap::new(),
@@ -90,6 +93,10 @@ impl Default for Rig {
 }
 
 impl Rig {
+    pub(crate) fn can_omit(&self) -> bool {
+        self.framing.is_none() && self.standard()
+    }
+
     pub fn standard(&self) -> bool {
         self.cameras.len() == 1
             && self.lights.len() == 1
@@ -101,6 +108,8 @@ impl Rig {
     }
 
     pub fn validate(&self) -> Result<()> {
+        ensure!(self.framing.is_none_or(|c| c.target.is_finite() && (-10000.0..=-1.).contains(&c.distance)),
+            "カメラの初期位置が不正です");
         ensure!(self.dissolves.iter().all(|(f, n)| self.cuts.contains_key(f) && *n <= 1_000_000),
             "カメラのディゾルブに対応する切り替え位置がありません");
         ensure!(
