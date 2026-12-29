@@ -354,6 +354,9 @@ pub(crate) struct Prepared {
 type Decode = OnceLock<Result<Prepared, String>>;
 
 impl Prepared {
+    pub(crate) fn frame_count(&self) -> u32 {
+        (self.samples.len() as u64 * 30).div_ceil(u64::from(self.hz)) as u32
+    }
     pub(crate) fn open(path: &Path) -> Result<Self> {
         // Coalesce simultaneous requests from FileQueue and scene activation.
         // A later explicit reload must still see the current contents on disk.

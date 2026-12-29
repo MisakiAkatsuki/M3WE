@@ -1,5 +1,5 @@
 use super::*;
-use crate::compositing::{Align, Blend, Channel, Effect, Kind, Layer, MISSING, SCENE, STAGE, Stack, Title};
+use crate::compositing::{Blend, Channel, Effect, Kind, Layer, MISSING, SCENE, STAGE, Stack, Title};
 use crate::desktop::sequence::Command;
 use std::collections::BTreeMap;
 
@@ -146,45 +146,13 @@ fn assign<T: serde::de::DeserializeOwned>(a: &Value, k: &str, out: &mut T) -> Re
     }
     Ok(())
 }
-fn new_title(d: &Document, body: &str) -> Title {
-    let (w, h) = d.output.size(&d.scene);
-    let size = ((h + 7) / 14).clamp(14, 320);
-    Title {
-        body: body.to_string(),
-        font: "Yu Gothic UI".into(),
-        bold: true,
-        size,
-        spacing: 0,
-        leading: 0,
-        align: Align::Center,
-        fill: [255; 3],
-        outline: [24, 28, 38],
-        stroke: (size + 14) / 28,
-        shadow: 60,
-        x: channel(w as f32 / 2.),
-        y: channel((h as f32 * 0.8).round()),
-        rotation: channel(0.),
-        scale: channel(100.),
-    }
-}
-fn next_id(stack: &Stack) -> Result<u32> {
-    stack
-        .layers
-        .iter()
-        .flat_map(|l| std::iter::once(l.id).chain(l.effects.iter().map(|e| e.id)))
-        .max()
-        .unwrap_or(0)
-        .checked_add(1)
-        .context("レイヤーIDが上限です")
-}
-
 fn layer(d: &Document, s: &Scope<'_>, stack: &mut Stack, a: &Value) -> Result<Value> {
     let op = text_field(a, "op")?;
     let i = if matches!(op, "add" | "title") {
         ensure!(a.get("layerId").is_none(), "新規レイヤーの ID は自動で決まります");
         let text = if op == "title" {
             ensure!(s.cut.is_none(), "テキストはシーンまたはシーケンス全体に追加してください");
-            Some(new_title(d, text_field(&a["text"], "body")?))
+            Some(Title::new(d.output.size(&d.scene), text_field(&a["text"], "body")?.into()))
         } else {
             None
         };
@@ -197,7 +165,7 @@ fn layer(d: &Document, s: &Scope<'_>, stack: &mut Stack, a: &Value) -> Result<Va
         stack.layers.insert(
             0,
             Layer {
-                id: next_id(stack)?,
+                id: stack.next_id()?,
                 name: name.into(),
                 enabled: true,
                 start: s.first,
@@ -338,7 +306,7 @@ fn effect(d: &Document, s: &Scope<'_>, stack: &mut Stack, a: &Value) -> Result<V
         create == a.get("kind").is_some() && create != a.get("effectId").is_some(),
         "追加には kind、変更と削除には effectId が必要です"
     );
-    let id = if create { next_id(stack)? } else { number(a, "effectId", 0) };
+    let id = if create { stack.next_id()? } else { number(a, "effectId", 0) };
     let l =
         stack.layers.iter_mut().find(|l| l.id == number(a, "layerId", 0)).context("レイヤーがありません")?;
     ensure!(l.text.is_none(), "調整レイヤーを指定してください");

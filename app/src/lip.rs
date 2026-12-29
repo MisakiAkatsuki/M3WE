@@ -10,6 +10,8 @@ pub(crate) mod mouth;
 mod timing;
 #[path = "dialogue.rs"]
 pub(crate) mod studio;
+#[path = "voicevox.rs"]
+pub(crate) mod voicevox;
 #[path = "lip_history.rs"]
 mod history;
 #[path = "lip_overlap.rs"]

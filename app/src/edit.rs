@@ -37,6 +37,7 @@ pub struct Edit {
     // Placing a preset can change the active track without editing the
     // original one. Redo follows the placed keys, undo the original track.
     pub(crate) placed_track: Option<Box<(Target, usize)>>,
+    pub(crate) voice_media: Option<Box<crate::lip::voicevox::Media>>,
     // A model can expose an unkeyed morph without a corresponding entry
     // in the motion. Keep that distinct from a saved, explicitly empty row.
     absent: Set<Target>,
@@ -820,6 +821,7 @@ impl Document {
             channels: Vec::new(),
             view_target: None,
             placed_track: None,
+            voice_media: None,
             absent: Set::new(),
             original_rows: self.original_rows(),
             selection: self.sel.clone(),
@@ -1647,6 +1649,9 @@ impl Document {
         self.visibility_history(change_id, redo);
         self.surface_history(change_id, redo);
         self.lyrics.restore(change_id, redo);
+        if let Some(media) = &mut e.voice_media {
+            media.exchange(self);
+        }
         self.clip_history(change_id, redo);
         e.original_rows = self.original_rows();
         self.timeline_history(change_id, redo);

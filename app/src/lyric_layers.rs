@@ -242,6 +242,10 @@ impl Motion {
 
 impl Document {
     pub(crate) fn set_phrase_layer(&mut self, index: Option<usize>, next: Option<Region>) -> Result<usize> {
+        self.set_phrase_with_media(index, next, None)
+    }
+    pub(super) fn set_phrase_with_media(&mut self, index: Option<usize>, next: Option<Region>,
+        media: Option<Box<super::voicevox::Media>>) -> Result<usize> {
         let i = index.unwrap_or(self.lyrics.regions.len());
         let before = index
             .map(|i| {
@@ -316,6 +320,10 @@ impl Document {
                 .into_iter().filter(|(slot, _)| *slot != i)
                 .map(|(slot, view)| (slot - usize::from(slot > i), view)).collect();
             self.lyrics.regions.remove(i);
+        }
+        edit.voice_media = media;
+        if let Some(media) = &mut edit.voice_media {
+            media.exchange(self);
         }
         self.lyrics.pending = None;
         self.lyrics.active = None;
