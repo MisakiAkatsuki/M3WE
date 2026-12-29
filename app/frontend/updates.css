@@ -4,5 +4,8 @@
 .update-help,.update-detail p{margin:0;line-height:1.65}
 .update-help{color:var(--soft)}
 .update-notes{white-space:pre-wrap;overflow-wrap:anywhere;max-height:min(30vh,220px);overflow:auto;line-height:1.6;background:var(--field);border:1px solid var(--line);border-radius:var(--radius);padding:8px;user-select:text}
+.update-notes[role=region]{max-height:clamp(144px,100dvh - 370px,380px);padding:10px 12px;overscroll-behavior:contain}
+.update-version h3{font-size:inherit;font-variant-numeric:tabular-nums;margin:0 0 5px}
+.update-version+.update-version,.update-version+p{border-top:1px solid var(--line);margin-top:12px;padding-top:10px}
 .update-detail progress{width:100%;height:8px;accent-color:var(--accent)}
 .update-hint{flex:none;font-variant-numeric:tabular-nums}

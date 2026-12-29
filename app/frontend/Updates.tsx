@@ -11,10 +11,25 @@ import './updates.css'
 
 export const updatesSupported=isMac||navigator.userAgent.includes('Windows')
 
-type Candidate={version:string,notes:string}
-function updateNotes(notes:string){
+type Changes={version:string,ja:string,en:string}
+type Candidate={version:string,notes?:string,history?:Changes[],incomplete?:boolean}
+function legacyNotes(notes:string){
   const sections=notes.trim().match(/^### 日本語\r?\n([\s\S]+?)\r?\n### English\r?\n([\s\S]+)$/)
   return sections?t(sections[1].trim(),sections[2].trim()):notes
+}
+function UpdateNotes({release}:{release:Candidate}){
+  const title=t('新しいバージョン','New version')+'　'+versionLabel(release.version)
+  if(!release.history?.length)return <>
+    <strong>{title}</strong>
+    {release.notes&&<div className="update-notes" tabIndex={0}>{legacyNotes(release.notes)}</div>}
+  </>
+  return <div className="update-notes" role="region" aria-label={t('更新内容','Release notes')} tabIndex={0}>
+    {release.history.map((change,index)=><div className="update-version" key={change.version}>
+      <h3>{index===0?title:versionLabel(change.version)}</h3>
+      {t(change.ja,change.en)}
+    </div>)}
+    {release.incomplete&&<p role="status">{t('以前のバージョンの更新内容を一部取得できませんでした。','Some earlier release notes could not be loaded.')}</p>}
+  </div>
 }
 type Step='idle'|'checking'|'current'|'available'|'download'|'cancelling'|'ready'|'install'|'error'
 type View={step:Step,release?:Candidate,error?:string,bytes?:number,total?:number}
@@ -133,7 +148,7 @@ export function UpdatePanel(){
     view.set({step:'idle'})
     close()
   }
-  return <Dialog title={t('M3WEの更新','M3WE updates')} width={446} close={close}>
+  return <Dialog title={t('M3WEの更新','M3WE updates')} width={release?.history?.length?560:446} close={close}>
     <div className="update-info">
       <strong>M3WE　{versionLabel(version)}</strong>
       <label><input type="checkbox" checked={prefs.automatic} onChange={e=>remember({automatic:e.target.checked})}/>{t('起動時に更新を確認','Check on startup')}</label>
@@ -146,8 +161,7 @@ export function UpdatePanel(){
       {step==='checking'&&<strong>{t('更新を確認中…','Checking for updates…')}</strong>}
       {step==='current'&&<strong>{t('最新のバージョンです。','You’re up to date.')}</strong>}
       {release&&<>
-        <strong>{t('新しいバージョン','New version')}　{versionLabel(release.version)}</strong>
-        {release.notes&&<div className="update-notes" tabIndex={0}>{updateNotes(release.notes)}</div>}
+        <UpdateNotes release={release}/>
         {step==='download'&&<><progress aria-label={t('ダウンロード','Download')} max={total||1} value={total?bytes:undefined}/>
           <span>{(bytes/1048576).toFixed(1)} MB{total?' / '+(total/1048576).toFixed(1)+' MB':''}</span></>}
         {step==='ready'&&<p>{t('更新ファイルを確認しました。再起動する前に作品を保存してください。','The update is ready. Save your work before restarting.')}</p>}
