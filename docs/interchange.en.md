@@ -50,8 +50,6 @@ The subtitle is a text layer spanning the audio. Edit its text and timing in Com
 
 To use the result in MMD, export the model motion as VMD and load the audio separately. Save the project as `.m3we` to keep editing individual sounds.
 
-When using VOICEVOX audio, check the [VOICEVOX terms](https://voicevox.hiroshiba.jp/term/) and the [terms for your voice library](https://voicevox.hiroshiba.jp/). Include the required [credit](https://voicevox.hiroshiba.jp/qa/) in the video or its description.
-
 ### Create lip sync from a VOCALOID project
 
 Choose a `.vsq` file, a `.vsqx` file from VOCALOID 3 or 4, a `.vpr` file from VOCALOID 5 or 6, or a `.vprx` file from VOCALOID 7 (experimental).
