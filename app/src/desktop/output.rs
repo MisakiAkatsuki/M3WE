@@ -86,13 +86,18 @@ impl Editor{
         ensure!(self.exporting.is_none(),"現在の書き出しが終わるまでお待ちください");
         let d=self.d();
         let (action,ext)=match kind{
-            "vmd"=>(Cmd::Vmd,"vmd"),"camera"=>(Cmd::CameraVmd,"vmd"),
+            "vmd"=>(Cmd::Vmd,"vmd"),"camera"|"outputCamera"=>(Cmd::CameraVmd,"vmd"),
             "pose"=>(Cmd::Vpd,"vpd"),"selection"=>(Cmd::SaveSelection,"vmd"),
             "vac"=>(Cmd::Vac,"vac"),"pmm"=>(Cmd::Pmm,"pmm"),"pmmCopy"=>(Cmd::PmmCopy,"pmm"),
             "credits"=>(Cmd::CreditText,"txt"),_=>anyhow::bail!("ファイル形式が不正です")
         };
         let en=d.english_ui;
         ensure!(!d.has_drafts()||matches!(action,Cmd::Vpd|Cmd::CreditText),"未登録の編集を先に登録するか、取り消してください");
+        if kind=="outputCamera" && let Some(info)=crate::camera_follow::vmd::dissolve_notice(&d.scene,en) {
+            let title=if en{"Camera dissolves in VMD"}else{"VMDのカメラ切り替え"};
+            if rfd::MessageDialog::new().set_parent(&self.window).set_title(title).set_description(info)
+                .set_buttons(rfd::MessageButtons::OkCancel).show()!=rfd::MessageDialogResult::Ok{return Ok(())}
+        }
         if matches!(action,Cmd::PmmCopy){
             // Refuse ineligible documents before showing either file picker.
             crate::pmm_out::check_copy(d)?;
@@ -152,7 +157,8 @@ impl Editor{
         ensure!(project::extension(&path)==ext,"{}",if en{format!("Use the .{ext} extension for this file.")}else{format!("ファイル名の末尾に .{ext} を付けてください。")});
         let path=project::local(&path,true)?;
         ensure!(!path.try_exists()?,if en{"A file or folder with that name already exists. Choose a different name."}else{"同じ名前のファイルまたはフォルダーがあります。別の名前を指定してください。"});
-        let camera=if matches!(action,Cmd::CameraVmd|Cmd::SaveSelection){CameraSnapshot::new(d,matches!(action,Cmd::SaveSelection))?}else{None};
+        let camera=if kind=="outputCamera"{Some(CameraSnapshot::output(d)?)}
+            else if matches!(action,Cmd::CameraVmd|Cmd::SaveSelection){CameraSnapshot::new(d,matches!(action,Cmd::SaveSelection))?}else{None};
         let data=if camera.is_some(){None}
             else if prepared.is_some(){prepared}
             else if let Some(p)=source{Some(FileOutput::copy_of(d,p)?)}

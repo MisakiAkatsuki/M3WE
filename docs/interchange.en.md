@@ -32,7 +32,8 @@ Choose a command from **Export → MMD files**. For a VMD, record any pending ed
 
 - **Motion VMD…** exports the selected model. Clips, lip sync and corrections become keys. With gaze tracking enabled, M3WE writes rotation keys for the affected eyes, head and neck at every frame from frame 0 through the end of the scene. Gaze conversion supports scenes ending at frame 180,000 or earlier.
 - **Selected keys VMD…** exports only the selected keys. It adds no model rotation keys for gaze tracking. Choose **Start at frame zero** to move the first exported key to frame 0.
-- **Camera and lights VMD…** exports the camera and light you are editing, along with self-shadow keys. Export each camera separately. Select a **Directional** light to transfer light keys.
+- **Camera and lights VMD…** exports the camera and light you are editing, along with self-shadow keys. Use it to export cameras individually. Select a **Directional** light to transfer light keys.
+- **Combined camera VMD…** combines camera switches and tracking in one scene into a single camera track. It records the output camera at every frame from 0 to the last frame of the scene (up to frame 180,000). Dissolves become cuts at the camera switch frames. VMD rounds the field of view to whole degrees. The file contains no light or self-shadow keys.
 - **Current pose VPD…** saves bone positions, rotations and morph values, including pending edits at the current frame. Physics simulation and gaze tracking settings are omitted.
 
 If **Motion VMD…** shows a list of unmatched tracks, check the ones you want to include and click **Save as…**.

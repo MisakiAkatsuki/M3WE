@@ -302,7 +302,7 @@ pub(crate) fn projected_camera(s:&Scene, f:f32, poses:&[Pose], index:usize, loca
 pub(crate) fn local_view(s: &Scene, f: f32) -> Camera {
     sample_view(s, f, s.rig.camera)
 }
-fn sample_view(s: &Scene, f: f32, index: usize) -> Camera {
+pub(crate) fn sample_view(s: &Scene, f: f32, index: usize) -> Camera {
     let track = s.camera_track(index);
     let mut c = Camera {
         aspect: s.width.max(1) as f32 / s.height.max(1) as f32,

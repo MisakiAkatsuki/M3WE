@@ -212,7 +212,7 @@ fn cli(args: &[String]) -> Result<()> {
             "比較・計測結果は指定先または一時フォルダーの下に毎回新しいフォルダーを作って保存します。--benchmark は平均と各秒が30fps以上なら終了コード0、未達または実行失敗は1、引数の誤りは2です。"
         );
         println!(
-            "M3WE --mcp\nM3WE --blank NEW_FILE.m3we\nM3WE --vmd SCENE NEW.vmd ACTOR_NUMBER|camera [--assigned-only]\nM3WE --vpd SCENE NEW.vpd ACTOR_NUMBER FRAME\nM3WE --import-motion SCENE MOTION.vmd|POSE.vpd NEW.m3we ACTOR_NUMBER FRAME\nM3WE --pmm SCENE NEW.pmm\nM3WE --vac SCENE NEW.vac ACTOR_NUMBER FRAME"
+            "M3WE --mcp\nM3WE --blank NEW_FILE.m3we\nM3WE --vmd SCENE NEW.vmd ACTOR_NUMBER|camera|output-camera [--assigned-only]\nM3WE --vpd SCENE NEW.vpd ACTOR_NUMBER FRAME\nM3WE --import-motion SCENE MOTION.vmd|POSE.vpd NEW.m3we ACTOR_NUMBER FRAME\nM3WE --pmm SCENE NEW.pmm\nM3WE --vac SCENE NEW.vac ACTOR_NUMBER FRAME"
         );
         println!("M3WE --pmm-copy SCENE ORIGINAL.pmm NEW.pmm");
         println!("M3WE --bake-gpu SCENE NEW_FILE.m3we START END");
@@ -297,7 +297,7 @@ fn cli(args: &[String]) -> Result<()> {
             "出力先には新規ファイル名を指定してください"
         );
         let which = &args[3 + usize::from(add)];
-        if vmd && which == "camera" {
+        if vmd && matches!(which.as_str(), "camera" | "output-camera") {
             ensure!(!assigned, "--assigned-only はモデルの書き出し専用です");
             ensure!(
                 dest.extension()
@@ -305,6 +305,13 @@ fn cli(args: &[String]) -> Result<()> {
                 ".vmd を指定してください"
             );
             let d = edit::Document::open(file)?;
+            if which == "output-camera" {
+                if let Some(message) = camera_follow::vmd::dissolve_notice(&d.scene, d.english_ui) {
+                    eprintln!("{message}");
+                }
+                let camera = camera_follow::vmd::CameraSnapshot::output(&d)?;
+                return camera.write(&dest, &std::sync::atomic::AtomicBool::new(false), |_, _| {});
+            }
             return d.export_camera_cli(&dest, &std::sync::atomic::AtomicBool::new(false));
         }
         let n = which.parse::<usize>()?;

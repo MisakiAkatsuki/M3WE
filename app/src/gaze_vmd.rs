@@ -19,7 +19,7 @@ pub(crate) fn active(s: &Scene, actor: usize) -> bool {
     })
 }
 
-fn dependencies(s: &Scene, actor: usize) -> Vec<usize> {
+pub(crate) fn dependencies(s: &Scene, actor: usize) -> Vec<usize> {
     let mut models = vec![actor];
     let mut cameras = BTreeSet::new();
     match &s.rig.gaze[&actor].focus {

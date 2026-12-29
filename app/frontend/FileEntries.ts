@@ -14,6 +14,8 @@ export function fileEntries(s:Workspace):(Entry|string)[]{
     t('MMD用のファイル','MMD files'),
     item('vmd',t('モーション VMD…','Motion VMD…'),!actor),
     item('camera',t('カメラとライト VMD…','Camera and lights VMD…')),
+    {...item('outputCamera',t('カメラを統合してVMD…','Combined camera VMD…')),
+      alternateLabel:t('Combined camera VMD','カメラを統合してVMD'),keywords:'出力カメラ 切り替え 追従 カメラ統合 output bake switches tracking'},
     {label:t('選択キー VMD…','Selected keys VMD…'),disabled:!s.time.span,run:()=>pane.set('adjust-selection')},
     item('pose',t('現在のポーズ VPD…','Current pose VPD…'),!actor||actor.accessory),
     item('vac',t('アクセサリの配置 VAC…','Accessory placement VAC…'),!actor?.accessory),

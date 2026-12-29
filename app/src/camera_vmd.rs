@@ -32,11 +32,32 @@ fn full_motion(scene: &Scene) -> Result<Motion> {
     })
 }
 
+pub(crate) fn dissolve_notice(scene: &Scene, en: bool) -> Option<&'static str> {
+    scene.rig.dissolves.keys().any(|&f| scene.rig.dissolve_span(f, scene.end) > 0).then_some(
+        if en { "A VMD camera track cannot blend two views. Each dissolve will become a cut at the camera switch frame." }
+        else { "VMDでは2台のカメラの映像を重ねられません。ディゾルブの箇所は、カメラの切り替えフレームで次の構図に切り替わります。" })
+}
+
 pub(crate) struct CameraSnapshot {
     data:Motion, scene:Scene, physics:physics::Options, cache:physics::Cache, version:u64, origin:Option<u32>,
+    output: bool,
 }
 
 impl CameraSnapshot {
+    pub(crate) fn output(d: &Document) -> Result<Self> {
+        ensure!(!d.is_sequence(), if d.english_ui { "Open a scene to export its cameras." }
+            else { "カメラを書き出すシーンを開いてください。" });
+        ensure!(d.scene.end <= 180_000, if d.english_ui { "Combined camera export supports up to frame 180,000." }
+            else { "カメラを統合して書き出せるのは180,000 Fまでです。" });
+        let data = Motion { name: "カメラ・照明".into(), ..Default::default() };
+        Ok(Self::capture(d, data, None, true))
+    }
+
+    fn capture(d: &Document, data: Motion, origin: Option<u32>, output: bool) -> Self {
+        Self { data, origin, output, scene: parenting::camera_snapshot(&d.scene),
+            physics: d.physics.clone(), cache: d.cache.clone(), version: d.version }
+    }
+
     pub(crate) fn new(d:&Document,selection:bool)->Result<Option<Self>>{
         let rigged=crate::target_camera::active(&d.scene,d.scene.rig.camera);
         if d.camera_vmd_local(selection)||(!rigged&&!d.scene.camera.iter().any(parenting::hooked)){return Ok(None)}
@@ -51,10 +72,10 @@ impl CameraSnapshot {
             keys
         }else{ full_motion(&d.scene)? };
         let origin=if from_zero{transfer::first_key(&data)}else{None};
-        Ok(Some(Self{data,origin,scene:parenting::camera_snapshot(&d.scene),physics:d.physics.clone(),cache:d.cache.clone(),version:d.version}))
+        Ok(Some(Self::capture(d, data, origin, false)))
     }
     pub(crate) fn write(self,dest:&Path,stop:&AtomicBool,mut publish:impl FnMut(u32,u32))->Result<()>{
-        CameraSource{scene:&self.scene,cache:self.cache,version:self.version,physics:&self.physics}
+        CameraSource{scene:&self.scene,cache:self.cache,version:self.version,physics:&self.physics,output:self.output}
             .write(self.data,self.origin,dest,stop,|i,total,event|if matches!(event,Event::Pose){publish(i,total)})
     }
 }
@@ -64,6 +85,7 @@ struct CameraSource<'a> {
     cache: physics::Cache,
     version: u64,
     physics: &'a physics::Options,
+    output: bool,
 }
 
 impl<'a> From<&'a Document> for CameraSource<'a> {
@@ -73,6 +95,7 @@ impl<'a> From<&'a Document> for CameraSource<'a> {
             cache: d.cache.clone(),
             version: d.version,
             physics: &d.physics,
+            output: false,
         }
     }
 }
@@ -91,7 +114,7 @@ impl CameraSource<'_> {
         let selected = (!data.camera.is_empty()).then_some(data.camera.as_slice());
         let source = selected.unwrap_or(&self.scene.camera);
         let mut total = 1;
-        if crate::target_camera::active(self.scene,self.scene.rig.camera) || source.iter().any(parenting::hooked) {
+        if self.output || crate::target_camera::active(self.scene,self.scene.rig.camera) || source.iter().any(parenting::hooked) {
             let to = data.camera.last().map_or(self.scene.end, |key| key.frame);
             ensure!(
                 to <= self.scene.end && to <= 180_000,
@@ -105,7 +128,7 @@ impl CameraSource<'_> {
                 self.version,
                 self.physics,
                 0..=to,
-                selected,
+                if self.output { parenting::CameraSamples::Output } else { parenting::CameraSamples::Edited(selected) },
                 |frame| {
                     if !running() {
                         return false;
@@ -196,6 +219,89 @@ mod tests {
         fs,
         time::{SystemTime, UNIX_EPOCH},
     };
+
+    #[test]
+    fn camera_vmd_output_switches_tracks_with_mounts_targets_and_legacy_views() -> Result<()> {
+        use crate::{focus::Focus, scene, target_camera::TargetCamera};
+        use glam::Vec3;
+        let mut s = crate::test_scene::scene();
+        let wrist = s.actors[0].model.bones.iter().position(|b| b.name == "左手首").unwrap();
+        let mut mounted = s.camera[0].clone();
+        mounted.parent = Some((0, wrist));
+        mounted.mount.offset = Vec3::X;
+        mounted.fov = 26.75;
+        let mut parallel = s.camera[0].clone();
+        parallel.perspective = false;
+        parallel.mmd_ortho = false;
+        s.rig.cameras.extend([vec![mounted], s.camera.clone(), vec![parallel]]);
+        s.rig.targets.insert(2, TargetCamera {
+            enabled: true,
+            focus: Focus::Bone { actor: 0, bone: "左手首".into() },
+            offset: [0., 1., 0.],
+        });
+        s.rig.cuts.extend([(15, 1), (32, 2), (60, 3), (100, 0)]);
+        s.rig.dissolves.insert(32, 8);
+        s.activate_camera(2);
+        let mut d = Document::new(s, None);
+        d.follow.vmd_local = true;
+        assert!(dissolve_notice(&d.scene, false).is_some());
+        let path = std::env::temp_dir().join(format!("M3WE-output-{}.vmd", project::guid()?));
+        let stop = AtomicBool::new(false);
+        let job = CameraSnapshot::output(&d)?;
+        let mut progress = Vec::new();
+        job.write(&path, &stop, |f, n| progress.push((f, n)))?;
+        let result = motion::load_vmd(&path)?;
+        fs::remove_file(&path)?;
+        assert_eq!(progress.last(), Some(&(120, 121)));
+        assert_eq!(result.camera.len(), 121);
+        assert!(result.lights.is_empty() && result.shadows.is_empty());
+        for (f, k) in result.camera.iter().enumerate() {
+            let pose = scene::pose(&d.scene, f as f32);
+            let c = scene::view_with_pose(&d.scene, f as f32, &pose);
+            assert_eq!(k.frame, f as u32);
+            assert_eq!(k.perspective, c.perspective);
+            assert_eq!(k.fov, c.fov.round());
+            assert!(k.target.abs_diff_eq(c.target, 1e-4), "target at {f}");
+            assert!(scene::rotate(k.rotation).dot(scene::rotate(c.rotation)).abs() > 0.99999, "rotation at {f}");
+            let distance = if c.perspective { c.distance } else {
+                c.distance * c.aspect * 2. * (c.fov.to_radians() / 2.).tan()
+            };
+            assert!((distance - k.distance).abs() < 1e-4, "distance at {f}");
+        }
+        assert_ne!(result.camera[15].target, result.camera[31].target);
+        assert_ne!(result.camera[32].target, result.camera[59].target);
+        assert_eq!(d.scene.rig.camera, 2);
+        assert_eq!(d.scene.rig.cuts.len(), 4);
+        Ok(())
+    }
+
+    #[test]
+    fn camera_vmd_output_cancels_before_publish_and_obeys_current_ortho_width() -> Result<()> {
+        let mut d = Document::new(crate::test_scene::scene(), None);
+        d.scene.camera[0].perspective = false;
+        d.scene.camera[0].mmd_ortho = true;
+        d.scene.end = 5;
+        assert!(dissolve_notice(&d.scene, true).is_none());
+        let path = std::env::temp_dir().join(format!("M3WE-output-{}.vmd", project::guid()?));
+        let stop = AtomicBool::new(false);
+        let job = CameraSnapshot::output(&d)?;
+        let result = job.write(&path, &stop, |frame, _| {
+            if frame == 2 { stop.store(true, Ordering::Relaxed); }
+        });
+        assert!(result.is_err() && !path.try_exists()?);
+        stop.store(false, Ordering::Relaxed);
+        let job = CameraSnapshot::output(&d)?;
+        let width = d.scene.camera[0].distance;
+        d.scene.camera[0].distance = -1.;
+        job.write(&path, &stop, |_, _| {})?;
+        let result = motion::load_vmd(&path)?;
+        fs::remove_file(&path)?;
+        assert_eq!(result.camera.len(), 6);
+        assert!(result.camera.iter().all(|k| k.distance == width && !k.perspective));
+        d.scene.end = 180_001;
+        assert!(CameraSnapshot::output(&d).is_err());
+        Ok(())
+    }
 
     #[test]
     fn camera_vmd_cancellation_and_exclusive_cli_save() -> Result<()> {
