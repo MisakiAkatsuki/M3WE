@@ -50,8 +50,6 @@ MMDでは同じモデルを開き、モデルを選んでモーションやポ�
 
 MMDで使う場合は **「モーション VMD…」** でモデルの表情キーを書き出し、音声は別途読み込みます。後から音ごとに調整する場合は作品も `.m3we` で保存します。
 
-VOICEVOXの音声を使うときは、[VOICEVOXの利用規約](https://voicevox.hiroshiba.jp/term/)と[使用した音声ライブラリの規約](https://voicevox.hiroshiba.jp/)を確認してください。動画で使う場合は、動画内か説明欄に[指定のクレジット](https://voicevox.hiroshiba.jp/qa/)を記載してください。
-
 ### VOCALOIDの歌唱データで口パクを作る
 
 読み込める歌唱データは `.vsq`、VOCALOID 3・4の `.vsqx`、5・6の `.vpr`、7の `.vprx`（試験対応）です。
