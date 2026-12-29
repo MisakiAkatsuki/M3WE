@@ -1,5 +1,17 @@
 # M3WE の変更履歴
 
+## 20261229.5
+
+### 日本語
+
+- 「MMD標準」で、モデルのエッジの太さを地面影の形状に反映し、MMDの表示に近づけました。
+- 「MMD標準」で、完全に透明な材質でも、地面影の設定とエッジ色の不透明度に応じて影が表示されるようにしました。
+
+### English
+
+- In “MMD standard”, ground shadows now reflect the model’s outline width to match MMD more closely.
+- In “MMD standard”, fully transparent materials can now cast ground shadows depending on the ground shadow setting and the opacity of the outline color.
+
 ## 20261229.4
 
 ### 日本語
