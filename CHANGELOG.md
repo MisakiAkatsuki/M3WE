@@ -1,5 +1,17 @@
 # M3WE の変更履歴
 
+## 20261230.1
+
+### 日本語
+
+- 更新画面で、前日以前の分も含め、未適用の変更点をバージョンごとに確認できるようにしました。
+- 更新内容が長い場合に、文章が途中で切れる問題を修正しました。
+
+### English
+
+- The update window now lists changes by version for all updates you haven’t installed, including those released on earlier days.
+- Fixed an issue that cut off long release notes.
+
 ## 20261229.5
 
 ### 日本語
