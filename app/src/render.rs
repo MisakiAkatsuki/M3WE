@@ -455,8 +455,10 @@ impl SurfaceOptions {
             constants[7][1] = ((rgb >> 8) & 255) as f32 / 255.;
             constants[7][2] = (rgb & 255) as f32 / 255.;
         }
-        // Preserve the material and user multipliers independently of model
-        // height. A fixed pixel width bypasses the close-up limit entirely.
+        // Keep authored width independent of the model's bounding box. Local
+        // face contours retain their close-up guard. User-added strokes on
+        // unlined sheets still use the mesh scale, as do the other looks.
+        let authored = mmd && edge && !self.fixed_width && constants[3][0] == 0.;
         constants[12] = [
             if part.face_depth > 0. && mmd && !self.fixed_width {
                 width * self.width
@@ -465,7 +467,7 @@ impl SurfaceOptions {
             },
             part.face_depth,
             if self.line_color.is_some() { 1. } else { 0. },
-            0.,
+            if authored && part.face_depth == 0. { width * self.width } else { 0. },
         ];
         if !self.highlights || (!mmd && constants[0][3] < 0.99) {
             constants[2] = [0.; 4];
@@ -763,6 +765,31 @@ const VIEW_FAR: f32 = 10000.;
 pub(crate) fn camera_matrix(camera:&Camera, aspect:f32)->Mat4 {
     Mat4::from_cols_array_2d(&Frame::new(camera,aspect,1).world_to_clip)
 }
+// A fit to the silhouette of a cylindrical mesh in MMD 9.32 across camera
+// angles. This gives world units per stroke, not pixels. The camera's orbit
+// distance sets the extrusion even when the mesh moves away from its target.
+fn mmd_edge_unit(camera: &Camera) -> f32 {
+    let degrees = camera.fov.clamp(0.1, 179.);
+    let per_distance = 0.000046 + degrees * (0.0000265 + degrees * 0.000000008);
+    camera.distance.abs().max(VIEW_NEAR) * per_distance
+}
+
+#[test]
+fn mmd_outline_matches_reference_camera_widths() {
+    // Approximate one side of an 18-unit outline at the camera target.
+    for (distance, fov, height, expected) in [
+        (48., 32., 896., 25.4), (80., 32., 896., 25.4),
+        (48., 32., 720., 20.5), (48., 50., 896., 24.1),
+        (115., 14., 896., 27.5), (25., 90., 896., 20.1),
+    ] {
+        let camera = Camera { distance: -distance, fov, perspective: true, ..Default::default() };
+        let mut frame = Frame::new(&camera, 1., 1);
+        frame.set_raster([896, height as u32], [896., height], 4);
+        let pixels = frame.eye[3] * frame.output_pixels[3] * 18. / distance;
+        assert!((pixels - expected).abs() < 0.25, "{distance} {fov}: {pixels}");
+    }
+}
+
 impl Frame {
     fn new(camera: &Camera, aspect: f32, shadow_size: u32) -> Self {
         // PMM and VMD store the scene rotation about the camera target.
@@ -806,7 +833,7 @@ impl Frame {
         ) * light;
         Self {
             world_to_clip: (projection * view).to_cols_array_2d(),
-            eye: eye.extend(1.0).to_array(),
+            eye: eye.extend(mmd_edge_unit(camera)).to_array(),
             light_ray: ray.extend(camera.target.dot(forward)).to_array(),
             light_color: camera.color.extend(1.0).to_array(),
             right: (orbit * Vec3::X).extend(0.0).to_array(),
