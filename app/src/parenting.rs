@@ -390,6 +390,7 @@ pub(crate) fn camera_key(s: &Scene, f: u32) -> CameraKey {
         distance: c.distance,
         fov: c.fov,
         perspective: c.perspective,
+        mmd_ortho: c.mmd_ortho,
         curves: [scene::LINE; 6],
         ..Default::default()
     };
@@ -559,6 +560,7 @@ pub(crate) fn sample_camera(
                 distance: c.distance,
                 fov: c.fov,
                 perspective: c.perspective,
+                mmd_ortho: c.mmd_ortho,
                 curves,
                 ..Default::default()
             })

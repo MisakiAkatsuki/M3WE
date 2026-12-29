@@ -226,6 +226,8 @@ struct Orbit {
     distance: f32,
     fov: f32,
     perspective: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    mmd_ortho: bool,
 }
 
 impl Orbit {
@@ -236,6 +238,7 @@ impl Orbit {
             distance: c.distance,
             fov: c.fov,
             perspective: c.perspective,
+            mmd_ortho: c.mmd_ortho,
         }
     }
     fn valid(&self) -> bool {
@@ -249,6 +252,7 @@ impl Orbit {
         work.fov = self.fov;
         work.output_fov = self.fov;
         work.perspective = self.perspective;
+        work.mmd_ortho = self.mmd_ortho;
     }
 }
 
@@ -797,6 +801,7 @@ impl Document {
         k.distance = camera.distance;
         k.fov = camera.fov;
         k.perspective = camera.perspective;
+        k.mmd_ortho = camera.mmd_ortho;
         // Camera channel insertion normally carries the active mount forward.
         // Before the first key the sampler holds the first mount instead.
         if let Some((prior, _, _)) =

@@ -164,6 +164,11 @@ pub(crate) fn initial_work_camera(
 }
 pub(crate) fn widen(camera: &mut crate::scene::Camera, overscan: f32) {
     camera.output_fov = camera.fov;
+    if !camera.perspective && camera.mmd_ortho {
+        // The output gate and the enclosing viewport need not have the same aspect.
+        camera.preview_half_height = Some(0.5 * overscan / camera.aspect.max(f32::EPSILON));
+        return;
+    }
     let half_angle = camera.fov.clamp(0.1, 179.0).to_radians() * 0.5;
     camera.fov = 2.0 * (half_angle.tan() * overscan).atan().to_degrees();
 }
@@ -184,6 +189,36 @@ mod tests {
             Material { count: 3, ..Default::default() },
         ];
         Actor { model, motion: Default::default(), accessory: vec![] }
+    }
+
+    #[test]
+    fn orthographic_scale_stays_with_its_camera_across_edits_and_old_saves() {
+        use crate::motion::CameraKey;
+        let old = CameraKey {
+            distance: -48., fov: 32., curves: [scene::LINE; 6], ..Default::default()
+        };
+        let json = serde_json::to_string(&old).unwrap();
+        assert!(!json.contains("mmd_ortho"));
+        let mut s = scene::blank();
+        s.camera = vec![serde_json::from_str(&json).unwrap()];
+        let imported = CameraKey { mmd_ortho: true, ..old.clone() };
+        let typed = serde_json::to_string(&imported).unwrap();
+        s.rig.cameras.push(vec![
+            serde_json::from_str(&typed).unwrap(),
+            CameraKey { frame: 20, fov: 60., perspective: true, ..imported },
+        ]);
+        let ratio = |c: scene::Camera| c.half_height_ratio(1.);
+        let old_scale = (16_f32.to_radians()).tan();
+        assert_eq!(ratio(scene::view_of_track(&s, 0., 0)), old_scale);
+        assert_eq!(ratio(scene::view_of_track(&s, 10., 1)), 0.5);
+        s.activate_camera(1);
+        Target::Camera.insert_key(&mut s, 10, 0, 1., crate::track::Insertion::Linear).unwrap();
+        assert!(s.camera[1].mmd_ortho);
+        assert_eq!(ratio(scene::local_view(&s, 10.)), 0.5);
+        assert_eq!(ratio(scene::local_view(&s, 20.)), (30_f32.to_radians()).tan());
+        s.activate_camera(0);
+        assert_eq!(s.camera, [old]);
+        assert_eq!(ratio(scene::local_view(&s, 10.)), old_scale);
     }
 
     #[test]

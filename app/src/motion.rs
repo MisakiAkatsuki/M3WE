@@ -208,6 +208,10 @@ pub struct CameraKey {
     pub distance: f32,
     pub fov: f32,
     pub perspective: bool,
+    /// PMM/VMD use the camera distance as the visible width. A missing flag
+    /// in an existing project keeps its original field-of-view based scale.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub mmd_ortho: bool,
     pub curves: [[u8; 4]; 6],
 }
 
@@ -880,6 +884,7 @@ pub(crate) fn decode_pmm(
                 distance,
                 fov,
                 perspective,
+                mmd_ortho: true,
                 curves,
             });
             Ok(())
@@ -1630,6 +1635,7 @@ fn decode_vmd(bytes: &[u8]) -> Result<LoadedVmd> {
             curves,
             fov,
             perspective,
+            mmd_ortho: true,
         });
     }
     for _ in 0..section(&mut r, 28)? {
@@ -2474,6 +2480,8 @@ mod tests {
         assert_eq!(back.faces["あ"][0].value, 0.75);
         assert_eq!(back.camera[0].curves, source.camera[0].curves);
         assert!(!back.camera[0].perspective);
+        assert!(back.camera[0].mmd_ortho);
+        assert_eq!(back.camera[0].fov, 35.);
         assert_eq!(back.lights[0].direction, Vec3::NEG_Y);
         assert_eq!(back.shadows[0].mode, 2);
         assert!(!back.switches[0].visible && back.switches[0].ik["腕IK"]);

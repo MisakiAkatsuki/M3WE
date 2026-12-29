@@ -308,8 +308,8 @@ impl Bridge {
             }
             keys.previous = Some(number);
             let dir = crate::scene::rotate(-cam.rotation) * Vec3::Z;
-            let focal =
-                self.height as f32 * 0.5 / (cam.fov.clamp(0.1, 179.).to_radians() * 0.5).tan();
+            let aspect = self.width as f32 / self.height as f32;
+            let focal = self.height as f32 * 0.5 / cam.half_height_ratio(aspect);
             // A long lens keeps the scale at the target plane for a
             // parallel camera. AE has no orthographic camera layer.
             let (zoom, distance) = if cam.perspective {
@@ -631,6 +631,22 @@ const SCRIPT: &str = r#"// M3WE - Run this JSX from File > Scripts in After Effe
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn orthographic_export_matches_target_plane_at_both_aspects() {
+        let scene = crate::scene::blank();
+        for (width, height) in [(720, 1280), (1280, 720)] {
+            let job = Job { width, height, ae_scene: true, ..Default::default() };
+            let mut data = Bridge::new(&scene, &job, Path::new("."), 4);
+            let cam = Camera {
+                distance: -48., perspective: false, mmd_ortho: true, ..Default::default()
+            };
+            data.push(&scene, 0., &cam, |_, _| None).unwrap();
+            let keys = data.camera.unwrap();
+            let span = -keys.positions[0][2] / keys.zoom[0] * width as f32 / 100.;
+            assert!((span - 48.).abs() < 1e-4);
+        }
+    }
+
     #[test]
     fn ae_work_ranges_clip_to_output_without_overwriting_coincident_starts() {
         let mut job = Job {

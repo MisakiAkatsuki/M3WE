@@ -217,7 +217,7 @@ impl SurfaceInfo {
         let rot=Quat::from_euler(EulerRot::YXZ,rads.y,rads.x,rads.z);
         let forward=rot*Vec3::Z;
         let eye=camera.target+forward*camera.distance;
-        let len=(camera.fov.clamp(0.1,179.)*0.5).to_radians().tan()*
+        let len=camera.half_height_ratio(w/h)*
             if camera.perspective{1.}else{camera.distance.abs().max(0.1)};
         let job=if monitor{view.job}else{view.work_plate.unwrap_or(view.job)};
         let bg=if job.use_plate{let [a,b,c]=job.background.map(|v|v as f32/255.);[a,b,c,1.]}

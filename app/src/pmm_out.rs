@@ -1104,6 +1104,9 @@ pub(crate) fn omissions(d: &Document) -> Vec<String> {
     flag("他のシーンとシーケンス（現在のシーンのみ保存）",
         "Other scenes and the sequence (only the current scene is saved)",
         d.book.as_ref().is_some_and(|b| b.meta.names.len() > 1 || !b.meta.edit.cuts.is_empty()));
+    flag("透視オフの構図（MMDではカメラの距離が画面の横幅になります）",
+        "Orthographic framing (MMD uses the camera distance as the visible width)",
+        d.scene.camera.iter().any(|key| !key.perspective && !key.mmd_ortho));
     let defaults = crate::physics::Options::default();
     flag("物理のシード値", "Physics seed", d.physics.seed != defaults.seed);
     flag("物理の計算頻度", "Physics frequency", d.physics.hz != defaults.hz);
@@ -1686,6 +1689,7 @@ mod tests {
             [0, 14, 27]
         );
         assert_eq!(got.camera[2].distance, -35.);
+        assert!(got.camera.iter().all(|key| key.mmd_ortho));
         assert_eq!(got.shadows[1].mode, 2);
         assert_eq!(got.shadows[1].frame, 55);
         assert_eq!(got.lights[1].frame, 47);
