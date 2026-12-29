@@ -369,14 +369,19 @@ fn cli(args: &[String]) -> Result<()> {
         } else {
             ensure!(args.len() == 3, "--pmm SCENE NEW.pmm");
         }
-        let doc = edit::Document::open(file)?;
+        let mut doc = edit::Document::open(file)?;
+        doc.english_ui = desktop::prefers_english();
         pmm_out::check_scene(&doc)?;
         let omitted = pmm_out::omissions(&doc);
         if let Some(note) = pmm_out::encoding_notice(&doc) {
             eprintln!("{note}");
         }
         if !omitted.is_empty() {
-            eprintln!("PMM に含まれない項目　{}。これらは .m3we で保存してください。", omitted.join("、"));
+            if doc.english_ui {
+                eprintln!("Changes on PMM export\n{}\nSave the project as .m3we to keep all settings.", omitted.join("\n"));
+            } else {
+                eprintln!("PMM に含まれない項目　{}。これらは .m3we で保存してください。", omitted.join("、"));
+            }
         }
         return if copy {
             app::file_queue::FileOutput::copy_of(&doc, Path::new(&args[2]).to_owned())?.write(Path::new(&args[3]))

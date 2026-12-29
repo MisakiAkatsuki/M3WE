@@ -67,6 +67,10 @@ pub(crate) fn product_version() -> String {
     format!("M3WE {}", updates::version_label(env!("CARGO_PKG_VERSION")))
 }
 
+pub(crate) fn prefers_english() -> bool {
+    stage::Prefs::load(0, false).english()
+}
+
 static MAIN_WINDOW_NAME: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| {
     let name = product_version();
     if !cfg!(debug_assertions) { return name; }

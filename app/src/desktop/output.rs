@@ -119,9 +119,14 @@ impl Editor{
         }
         if ext=="pmm"{
             let mut info=crate::pmm_out::omissions(d);
+            let omissions=!info.is_empty();
             if let Some(t)=crate::pmm_out::encoding_notice(d){info.push(t)}
             if !info.is_empty(){
                 let title=if en{"Some settings cannot be saved in PMM"}else{"PMM にそのまま保存できない項目があります"};
+                if omissions{
+                    info.push(if en{"\nSave the project as .m3we to keep all settings."}
+                        else{"\n現在の設定を残すには、作品を .m3we で保存してください。"}.into());
+                }
                 info.push(if en{"\nContinue exporting to PMM?"}else{"\nこのまま PMM に書き出しますか？"}.into());
                 if rfd::MessageDialog::new().set_parent(&self.window).set_title(title).set_description(info.join("\n"))
                     .set_buttons(rfd::MessageButtons::OkCancel).show()!=rfd::MessageDialogResult::Ok{return Ok(())}

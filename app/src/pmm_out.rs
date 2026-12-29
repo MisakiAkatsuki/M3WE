@@ -1053,6 +1053,88 @@ pub(crate) fn check_scene(d: &Document) -> Result<()> {
     })
 }
 
+fn is_accessory(actor: &Actor) -> bool {
+    !actor.accessory.is_empty()
+        || actor.model.path.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("x"))
+}
+
+fn outline_changes(s: SurfaceOptions, pmx: bool, en: bool) -> String {
+    let mut changes = Vec::new();
+    if !s.edges {
+        changes.push(if en { "none → per material" } else { "輪郭なし → 材質ごと" }.to_owned());
+    } else if s.all_edges {
+        changes.push(if en { "all → per material" } else { "全材質 → 材質ごと" }.to_owned());
+    }
+    if s.fixed_width {
+        // The PMM writer stores the model multiplier even in fixed-pixel mode.
+        changes.push(if en {
+            format!("fixed {} px → {}×", s.width_px, s.width)
+        } else {
+            format!("{}px固定 → {}倍", s.width_px, s.width)
+        });
+    }
+    if pmx && s.line_color.is_some() {
+        changes.push(if en { "custom color → material color" } else { "指定色 → 材質色" }.to_owned());
+    }
+    changes.join(if en { ", " } else { "、" })
+}
+
+fn surface_omissions(d: &Document, items: &mut Vec<String>) {
+    let en = d.english_ui;
+    let mut groups: Vec<(String, Vec<usize>)> = Vec::new();
+    let mut other = 0;
+    for &(index, mut surface) in &d.output.surfaces {
+        let Some(actor) = d.scene.actors.get(index) else {
+            other += 1;
+            continue;
+        };
+        let prop = is_accessory(actor);
+        let defaults = SurfaceOptions::for_actor(prop);
+        if !prop {
+            let change = outline_changes(surface, actor.model.pmx, en);
+            if !change.is_empty() {
+                if let Some((_, ids)) = groups.iter_mut().find(|(key, _)| *key == change) {
+                    ids.push(index + 1);
+                } else {
+                    groups.push((change, vec![index + 1]));
+                }
+            }
+            // Only count unrelated overrides below. An inactive pixel width is not a change.
+            surface = SurfaceOptions {
+                edges: defaults.edges, all_edges: defaults.all_edges, width: defaults.width,
+                fixed_width: defaults.fixed_width, width_px: defaults.width_px,
+                line_color: defaults.line_color, ..surface
+            };
+        }
+        surface.additive = defaults.additive;
+        other += usize::from(surface != defaults);
+    }
+    // Keep the native confirmation usable even with many distinct widths.
+    for (_, ids) in &mut groups { ids.sort_unstable(); }
+    groups.sort_by_key(|(_, ids)| ids[0]);
+    for (change, ids) in groups.iter().take(5) {
+        let mut numbers = ids.iter().take(5).map(usize::to_string).collect::<Vec<_>>()
+            .join(if en { ", " } else { "、" });
+        if ids.len() > 5 {
+            let n = ids.len() - 5;
+            numbers += &if en { format!(" and {n} more") } else { format!("ほか{n}体") };
+        }
+        items.push(if en {
+            let label = if ids.len() == 1 { "Model" } else { "Models" };
+            format!("{label} {numbers} outlines ({change})")
+        } else {
+            format!("モデル{numbers}のエッジ（{change}）")
+        });
+    }
+    let rest = groups.iter().skip(5).map(|(_, ids)| ids.len()).sum::<usize>();
+    if rest > 0 {
+        items.push(if en { format!("Other model outlines ({rest})") } else { format!("ほか{rest}体のエッジ設定") });
+    }
+    if other > 0 {
+        items.push(if en { format!("Unsupported surface overrides ({other})") } else { format!("PMM非対応の材質設定 {other} 件") });
+    }
+}
+
 /// Summarize omissions on the UI thread before making a lightweight export
 /// snapshot. Keep credits, notes, filenames and marker text out of the dialog.
 pub(crate) fn omissions(d: &Document) -> Vec<String> {
@@ -1086,18 +1168,7 @@ pub(crate) fn omissions(d: &Document) -> Vec<String> {
     count("口パクの編集範囲", "Lip sync ranges", d.lyrics.regions.len());
     count("クリップの編集情報", "Editable clips", d.clips.len());
     count("未登録の変更", "Unregistered edits", d.draft_count());
-    let unsupported = d.output.surfaces.iter().filter(|(index, surface)| {
-        let Some(actor) = d.scene.actors.get(*index) else { return true };
-        let prop = !actor.accessory.is_empty();
-        let mut allowed = crate::render::SurfaceOptions::for_actor(prop);
-        allowed.additive = surface.additive;
-        if !prop {
-            allowed.width = surface.width;
-            if !actor.model.pmx { allowed.line_color = surface.line_color; }
-        }
-        *surface != allowed
-    }).count();
-    count("PMM非対応の材質設定", "Unsupported surface overrides", unsupported);
+    surface_omissions(d, &mut items);
     let mut flag = |ja: &str, english: &str, set: bool| {
         if set { items.push(if en { english } else { ja }.to_owned()); }
     };
@@ -1306,11 +1377,7 @@ fn encode_with_layout(
     let mut accessory_surfaces = Vec::new();
     let mut pmd_color = None;
     for (index, a) in s.actors.iter().enumerate() {
-        let is_x = !a.accessory.is_empty()
-            || a.model
-                .path
-                .extension()
-                .is_some_and(|ext| ext.eq_ignore_ascii_case("x"));
+        let is_x = is_accessory(a);
         let surface = d
             .output
             .surfaces
@@ -1508,6 +1575,59 @@ mod tests {
         d.english_ui = true;
         assert_eq!(omissions(&d), ["Text layers (1)", "Adjustment layers (compositing) (1)"]);
         Ok(())
+    }
+
+    #[test]
+    fn pmm_outline_notice_tracks_the_exported_scale_and_model_format() {
+        let mut d = Document::new(crate::test_scene::scene(), None);
+        d.scene.actors[0].model.pmx = false;
+        d.output.surfaces = vec![(0, SurfaceOptions {
+            width: 0.65, width_px: 2., line_color: Some(0x28c5d3), ..Default::default()
+        })];
+        let mut items = Vec::new();
+        surface_omissions(&d, &mut items);
+        assert!(items.is_empty());
+        d.output.surfaces[0].1.fixed_width = true;
+        surface_omissions(&d, &mut items);
+        assert_eq!(items, ["モデル1のエッジ（2px固定 → 0.65倍）"]);
+        d.scene.actors[0].model.pmx = true;
+        items.clear();
+        surface_omissions(&d, &mut items);
+        assert_eq!(items, ["モデル1のエッジ（2px固定 → 0.65倍、指定色 → 材質色）"]);
+        d.english_ui = true;
+        d.output.surfaces[0].1.fixed_width = false;
+        items.clear();
+        surface_omissions(&d, &mut items);
+        assert_eq!(items, ["Model 1 outlines (custom color → material color)"]);
+        d.output.surfaces[0].1.line_color = None;
+        items.clear();
+        surface_omissions(&d, &mut items);
+        assert!(items.is_empty());
+    }
+
+    #[test]
+    fn pmm_outline_notice_groups_model_numbers_and_separates_other_overrides() {
+        let mut d = Document::new(crate::test_scene::scene(), None);
+        d.scene.actors.resize(3, d.scene.actors[0].clone());
+        let off = SurfaceOptions { edges: false, ..Default::default() };
+        d.output.surfaces = vec![
+            (2, SurfaceOptions { textures: false, ..off }),
+            (1, SurfaceOptions { all_edges: true, ..Default::default() }),
+            (0, off),
+        ];
+        let mut items = Vec::new();
+        surface_omissions(&d, &mut items);
+        assert_eq!(items, [
+            "モデル1、3のエッジ（輪郭なし → 材質ごと）", "モデル2のエッジ（全材質 → 材質ごと）",
+            "PMM非対応の材質設定 1 件",
+        ]);
+        d.english_ui = true;
+        items.clear();
+        surface_omissions(&d, &mut items);
+        assert_eq!(items, [
+            "Models 1, 3 outlines (none → per material)", "Model 2 outlines (all → per material)",
+            "Unsupported surface overrides (1)",
+        ]);
     }
 
     #[test]
