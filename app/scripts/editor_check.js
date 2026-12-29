@@ -153,7 +153,8 @@ void (async()=>{
     expect(details.children[0].textContent.includes(String(row.models))&&
       details.children[2].textContent===(start.english?(row.audio?'Audio':'No audio'):(row.audio?'音声あり':'音声なし')),'Scene summary mismatch')
     const cutSearch=await findCommands()
-    await query(cutSearch,start.english?'Split scene cut':'区間を分割',/区間を分割|Split scene cut/)
+    if(!start.english)await query(cutSearch,'区間を分割',/カットを分割/)
+    await query(cutSearch,start.english?'Split scene cut':'カットを分割',/カットを分割|Split scene cut/)
     expect(!get('#commands [aria-selected=true]').disabled,'Cannot split an interior frame')
     key(cutSearch,'Escape')
     await wait('dismiss cut search',()=>!get('.palette'))

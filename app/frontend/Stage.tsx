@@ -37,14 +37,14 @@ export function Playback({s,jump}:{s:Workspace,jump?:(forward:boolean)=>void}){
   const rate=(hz:number,speed:number)=>send('rate',{hz,speed})
   const step=(n:number)=>send('seek',{frame:clamp(Math.floor(tick.at)+n,0,s.end)})
   return <div className="transport strip">
-    <div className="frame-readouts"><Time/>{divider}{s.project.active===0?<span className="sequence-end" title={t('シーケンスの長さは、並べたシーンの順序と各区間の長さから自動で決まります。','The order and duration of the cuts determine the sequence length.')}><span>{t('最終フレーム','Last frame')}　</span>{s.end} F</span>:<SceneEnd key={s.tab} s={s}/>}</div>
+    <div className="frame-readouts"><Time/>{divider}{s.project.active===0?<span className="sequence-end" title={t('シーケンスの長さは、カットの順序と長さから自動で決まります。','The order and duration of the cuts determine the sequence length.')}><span>{t('最終フレーム','Last frame')}　</span>{s.end} F</span>:<SceneEnd key={s.tab} s={s}/>}</div>
     <div className="buttons">
       <Btn tip={t('再生範囲の先頭  Home','Range start  Home')} icon="first" solid onClick={()=>send('seek',{frame:s.range[0]})}/>
-      <Btn tip={s.project.active===0&&!jump?t('前の区間  J','Previous cut  J'):t('前のキー  J','Previous key  J')} icon="prev" onClick={()=>jump?jump(false):send('jump',{forward:false})}/>
+      <Btn tip={s.project.active===0&&!jump?t('前のカット  J','Previous cut  J'):t('前のキー  J','Previous key  J')} icon="prev" onClick={()=>jump?jump(false):send('jump',{forward:false})}/>
       <Btn tip={t('1フレーム戻る  ←','Previous frame  ←')} icon="left" onClick={()=>step(-1)}/>
       <Btn className="run" tip={tick.playing?t('停止  Space','Stop  Space'):t('再生  Space','Play  Space')} active={tick.playing} icon={tick.playing?'stop':'play'} solid onClick={()=>send('play')}/>
       <Btn tip={t('1フレーム進む  →','Next frame  →')} icon="right" onClick={()=>step(1)}/>
-      <Btn tip={s.project.active===0&&!jump?t('次の区間  K','Next cut  K'):t('次のキー  K','Next key  K')} icon="next" onClick={()=>jump?jump(true):send('jump',{forward:true})}/>
+      <Btn tip={s.project.active===0&&!jump?t('次のカット  K','Next cut  K'):t('次のキー  K','Next key  K')} icon="next" onClick={()=>jump?jump(true):send('jump',{forward:true})}/>
       <Btn tip={t('再生範囲の末尾  End','Range end  End')} icon="last" solid onClick={()=>send('seek',{frame:s.range[1]})}/>
       <Btn tip={t('ループ再生','Loop')} icon="loop" active={s.looped} onClick={()=>send('loop')}/>
     </div>

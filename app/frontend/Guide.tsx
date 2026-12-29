@@ -65,7 +65,7 @@ function Shortcuts({s,binds}:{s:Workspace,binds:Map<string,Entry>}){
         t('Spaceで再生と停止を切り替えます。Gで移動、Rで回転に切り替え、Sでキーを登録できます。','Press Space to play or stop, G to move, R to rotate, or S to set a key.')}
       <div className="faint">{s.prefs.mmdKeys?
         t('Rでボーンの一括補正を開き、Hで全表情を登録できます。JとKでフレーム列の削除を開きます。0 Fのキーは上書きできますが、削除はできません。','Press R for bone adjustments, H to key all morphs, or J or K to open Remove frames. You can overwrite keys at frame 0 but cannot delete them.'):
-        t('J・K で前後のキーや区間に移動できます。','Use J and K to jump to the previous or next key or cut.')}</div>
+        t('J・K で前後のキーやカットに移動できます。','Use J and K to jump to the previous or next key or cut.')}</div>
     </div>
     <SearchBox label={t('操作名・キーで絞り込み','Filter by command or key')} value={q} change={set} onEmptyEscape={()=>pane.set(null)}/>
     <div className="guide-keys" tabIndex={0}>
@@ -124,10 +124,10 @@ function Basics(){
     [t('シーンとシーケンス','Scenes and sequences'),[
       [t('編集するシーンを選ぶ','Choose a scene'),t('プレビューの「シーン」でシーン名をクリックすると、シーンの切り替え、追加、複製、名前の変更ができます。カメラとライトはシーンごとに設定できます。','Choose Scene above the preview. Click the name to switch, add, duplicate or rename scenes. Each scene has its own cameras and lights.'),'cuts'],
       [t('モーションをトレースする','Trace motion'),t('「表示」→「操作ビューの背景」で「画像・動画」を選び、位置や不透明度を調整できます。動画の「現在位置」を押すと、そのフレームから動画が始まります。トレース素材は書き出しに含まれません。「出力と同じ」で出力用の背景に戻せます。','Choose View → Work view background → Image or video. Adjust the position and opacity. For videos, choose Here to start at the current frame. Tracing media is excluded from exports. Choose Match output to see the scene background again.'),'reference'],
-      [t('シーンをつなぐ','Arrange scenes'),t('「シーケンス」で「プロジェクト」からシーンをトラックへドラッグします。区間の両端で長さを、中央で位置を変えられます。ダブルクリックで元のシーンを開けます。','Choose Sequence and drag a scene from Project to a track. Drag the ends to trim it or the middle to move it. Double-click to edit the source scene.'),'sequence'],
+      [t('シーンをつなぐ','Arrange scenes'),t('「シーケンス」で「プロジェクト」からシーンをトラックへドラッグします。カットの両端で長さを、中央で位置を変えられます。ダブルクリックで元のシーンを開けます。','Choose Sequence and drag a scene from Project to a track. Drag the ends to trim it or the middle to move it. Double-click to edit the source scene.'),'sequence'],
       [t('文字を入れる','Add text'),t('「トラック」で開始位置を選び、「テキスト」を押します。プロパティで文字と書体を設定し、プレビュー上で位置を調整できます。','In Tracks, move to the first frame of the title and choose Text. Enter the text and choose a font in Properties, then drag the title in the preview.'),'text'],
       [t('ディゾルブを調整','Adjust a dissolve'),t('カメラの切り替え位置やレイヤーの分割位置で「ディゾルブ」を選び、交差する線の端をドラッグします。長さを0 Fにすると、一瞬で切り替わります。','Choose Dissolve at a camera cut or a layer split and drag the ends of the crossing lines. Use 0 F for an instant cut.'),'cameras'],
-      [t('色や光を調整','Adjust color and light'),t('「コンポジット」で調整レイヤーを加えて適用先を選びます。シーケンスの一部分だけにかける場合は、区間を選び「区間エフェクト」で調整します。','Add an adjustment layer in Compositing and choose its target. To affect just one cut, select it in the sequence and use Cut effects.'),'color'],
+      [t('色や光を調整','Adjust color and light'),t('「コンポジット」で調整レイヤーを加えて適用先を選びます。シーケンスの一部だけにかける場合は、カットを選び「カットエフェクト」で調整します。','Add an adjustment layer in Compositing and choose its target. To affect just one cut, select it in the sequence and use Cut effects.'),'color'],
       [t('フレームを比較','Compare frames'),t('Shift＋F5 で比較元を記憶し、別のフレームで F5 を押し続けると比較元が表示されます。「表示」→「画像比較」→「左右比較」で並べて確認できます。','Press Shift+F5 to remember a frame. Move to another frame and hold F5 to see the reference, or use View → Frame comparison → Split comparison.'),'color']
     ]],
     [t('書き出し','Export'),[

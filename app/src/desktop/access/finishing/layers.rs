@@ -58,12 +58,12 @@ fn scope<'a>(d: &'a Document, a: &Value) -> Result<Scope<'a>> {
     if a.get("cutId").is_none() {
         return Ok(Scope { stack: &d.output.compositing, first: 0, last: d.scene.end, now: d.frame, cut: None });
     }
-    ensure!(d.is_sequence(), "区間の編集にはシーケンスを開いてください");
+    ensure!(d.is_sequence(), "カットの編集にはシーケンスを開いてください");
     let id = number(a, "cutId", 0);
     let cuts = &d.book.as_ref().context("シーケンスがありません")?.meta.edit.cuts;
-    let i = cuts.iter().position(|c| c.id == id).context("区間がありません")?;
+    let i = cuts.iter().position(|c| c.id == id).context("カットがありません")?;
     let spans = d.spans(cuts)?;
-    let s = spans.get(i).context("区間がありません")?;
+    let s = spans.get(i).context("カットがありません")?;
     Ok(Scope {
         stack: &cuts[i].effects,
         first: s.offset,
@@ -403,7 +403,7 @@ fn prepare(d: &Document, name: &str, a: &Value) -> Result<(Arc<Stack>, Value)> {
     if s.cut.is_some() {
         ensure!(
             stack.layers.iter().all(|l| l.target == SCENE && l.text.is_none() && l.join.is_none()),
-            "区間には全体用の調整レイヤーを指定してください"
+            "カットには全体用の調整レイヤーを指定してください"
         );
         stack.validate(0)?;
     } else {

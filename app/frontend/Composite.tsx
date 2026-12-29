@@ -18,7 +18,7 @@ export function toggleComposite(s:Workspace,open:boolean){
 export function CompositeToggle({s}:{s:Workspace}){
   return <Switch className="comp-toggle" label={t('作業画面','Workspace')} value={s.compositeOpen?'composite':'edit'}
     change={key=>toggleComposite(s,key==='composite')} options={[
-      ['edit',t('編集','Edit'),{tip:s.project.active===0?t('シーンの配置と区間を編集','Arrange and trim scenes'):t('モデルとアニメーションの編集','Edit models and animation')}],
+      ['edit',t('編集','Edit'),{tip:s.project.active===0?t('カットの並びと長さを編集','Arrange and trim scenes'):t('モデルとアニメーションの編集','Edit models and animation')}],
       ['composite',t('コンポジット','Compositing'),{tip:t('調整レイヤーとエフェクトを編集','Edit adjustment layers and effects')}],
     ]}/>
 }

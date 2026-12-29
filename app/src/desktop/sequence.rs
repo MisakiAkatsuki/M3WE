@@ -78,12 +78,12 @@ impl Document{
         let book=self.book.as_ref().context("シーケンスがありません")?;
         let spans=self.spans(&book.meta.edit.cuts)?;
         let index=spans.iter().position(|c|c.cut.id==key&&c.cut.scene==book.meta.active)
-            .context("このシーンを使う区間を選んでください")?;
+            .context("このシーンを使うカットを選んでください")?;
         Ok((spans,index))
     }
     fn detach_cut(&mut self,mut edit:assembly::EditList,i:usize)->Result<()>{
         let original=edit.cuts[i].scene;
-        ensure!(edit.cuts.iter().filter(|c|c.scene==original).count()>1,"このシーンはほかの区間で使用されていません");
+        ensure!(edit.cuts.iter().filter(|c|c.scene==original).count()>1,"このシーンはほかのカットで使用されていません");
         let name=self.scene_name_for(original)?;
         let copy=self.scene_slot(original).context("元シーンがありません")?.duplicate_scene()?;
         let b=self.book.as_ref().unwrap();
@@ -106,8 +106,8 @@ impl Document{
         use Command::*;
         ensure!(self.is_sequence(),"シーケンスを開いてください");
         let mut edit=self.book.as_ref().unwrap().meta.edit.clone();
-        let index=|list:&[Cut],id:u32|list.iter().position(|c|c.id==id).context("区間を選び直してください");
-        let next_id=edit.cuts.iter().map(|c|c.id).max().unwrap_or_default().checked_add(1).context("区間が多すぎます")?;
+        let index=|list:&[Cut],id:u32|list.iter().position(|c|c.id==id).context("カットを選び直してください");
+        let next_id=edit.cuts.iter().map(|c|c.id).max().unwrap_or_default().checked_add(1).context("カットが多すぎます")?;
         let v=&mut edit.cuts;
         let mut jump=false;
         match command {
@@ -150,7 +150,7 @@ impl Document{
                 if v[i].scene==scene{return Ok(())}
                 let source=self.scene_slot(scene).filter(|_|scene!=0).context("差し替えるシーンがありません")?;
                 ensure!(source.output.compositing.layers.len()+v[i].effects.layers.len()<=crate::compositing::MAX_LAYERS,
-                    "元シーンと区間の調整レイヤーが上限を超えています");
+                    "元シーンとカットの調整レイヤーが上限を超えています");
                 let current=&self.spans(v)?[i];
                 let available=source.scene.end+1;
                 v[i].scene=scene;
@@ -165,7 +165,7 @@ impl Document{
                 let span=&spans[i];
                 let tail=spans.get(i+1).map_or(0,|s|s.blend);
                 ensure!(at>span.start+span.blend && at<=span.end()-tail,
-                    "ディゾルブを除いた区間の途中に再生位置を移してください");
+                    "ディゾルブを除いたカットの途中に再生位置を移してください");
                 let n=at-span.start;
                 let mut item=v[i].clone();
                 item.id=next_id;
@@ -190,16 +190,16 @@ impl Document{
             Dissolve{id,frames}=>{
                 let i=index(v,id)?;
                 v[i].dissolve=frames;
-                ensure!(self.spans(v)?[i].blend==frames,"隣の区間に収まる長さを指定してください");
+                ensure!(self.spans(v)?[i].blend==frames,"隣のカットに収まる長さを指定してください");
                 if i!=1 || edit.selected!=Some(v[0].id) { edit.selected=Some(id); }
             }
             Effects{id,stack}=>{
                 let i=index(v,id)?;
                 ensure!(stack.layers.iter().all(|l|l.target==crate::compositing::SCENE&&l.text.is_none()&&l.join.is_none()),
-                    "シーン区間には全体用のエフェクトを選んでください");
+                    "カットには全体用のエフェクトを選んでください");
                 stack.validate(0)?;
                 ensure!(self.scene_slot(v[i].scene).is_some_and(|d|d.output.compositing.layers.len()+stack.layers.len()<=crate::compositing::MAX_LAYERS),
-                    "元シーンと区間の調整レイヤーが上限を超えています");
+                    "元シーンとカットの調整レイヤーが上限を超えています");
                 v[i].effects=stack;
                 edit.selected=Some(id);
             }
@@ -208,7 +208,7 @@ impl Document{
                 v.remove(i);
                 edit.selected=v.get(i).or(v.last()).map(|c|c.id);
             }
-            _=>anyhow::bail!("区間の操作を選び直してください"),
+            _=>anyhow::bail!("カットの操作を選び直してください"),
         }
         if let Some(first)=v.first_mut(){first.dissolve=0;}
         let spans=self.spans(v)?;
@@ -269,7 +269,7 @@ impl Editor{
                 if let Some(key)=cut{
                     let meta=&d.book.as_ref().unwrap().meta;
                     let spans=d.spans(&meta.edit.cuts)?;
-                    let span=spans.iter().find(|s|s.cut.id==key).context("区間を選び直してください")?;
+                    let span=spans.iter().find(|s|s.cut.id==key).context("カットを選び直してください")?;
                     ensure!(id==0||id==span.cut.scene,"元シーンが変わりました");
                     let frame_in_sequence=if meta.active==span.cut.scene {
                         span.sequence_frame(d.frame).unwrap_or(span.start)
