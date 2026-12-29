@@ -214,6 +214,42 @@ impl Default for LiveQuality {
 #[cfg(test)]
 #[test]
 #[ignore = "requires a GPU adapter"]
+fn mmd_ground_preserves_the_shadow_of_a_translucent_material() -> Result<()> {
+    let scene = crate::test_scene::scene();
+    let model = &scene.actors[0].model;
+    let mut poses = crate::scene::pose(&scene, 0.);
+    let camera = Camera { target: Vec3::Y * 6., rotation: Vec3::X * -0.28, ..Default::default() };
+    let mut gpu = Renderer::for_preview(LiveQuality::default())?;
+    gpu.style.transparent = true;
+    gpu.upload(&[model])?;
+    let measure = |gpu: &mut Renderer, poses: &[Pose]| -> Result<Vec<u8>> {
+        gpu.style.ground = true;
+        let on = gpu.draw(poses, &camera, 384, 288)?;
+        gpu.style.ground = false;
+        let off = gpu.draw(poses, &camera, 384, 288)?;
+        // Only measure shadow on empty ground; blending over the body varies.
+        Ok(on.chunks_exact(4).zip(off.chunks_exact(4))
+            .map(|(a, b)| if b[3] == 0 { a[3] } else { 0 }).collect())
+    };
+    let reference = measure(&mut gpu, &poses)?;
+    assert!(reference.iter().any(|&a| a > 0));
+    poses[0].materials = model.materials.clone();
+    for opacity in [0.98, 0.5, 0.01] {
+        for part in &mut poses[0].materials { part.diffuse.w = opacity; }
+        let actual = measure(&mut gpu, &poses)?;
+        assert!(reference.iter().zip(actual).all(|(&a, b)| a == 0 || a == b), "{opacity}");
+    }
+    poses[0].cast = false;
+    assert!(measure(&mut gpu, &poses)?.iter().all(|&a| a == 0));
+    poses[0].cast = true;
+    for part in &mut poses[0].materials { part.diffuse.w = 0.; }
+    assert!(measure(&mut gpu, &poses)?.iter().all(|&a| a == 0));
+    Ok(())
+}
+
+#[cfg(test)]
+#[test]
+#[ignore = "requires a GPU adapter"]
 fn soft_ground_tracks_material_and_texture_alpha() -> Result<()> {
     let s = crate::test_scene::scene();
     let model = &s.actors[0].model;
@@ -5086,7 +5122,8 @@ impl Renderer {
                             part.indices.start
                         } else { 0 };
                         let pipeline = match layer {
-                            Layer::Shadow if part.translucent || part.screen.is_some() => continue,
+                            Layer::Shadow if part.screen.is_some()
+                                || (part.translucent && (mesh.accessory || !mesh.mmd_lighting)) => continue,
                             Layer::Shadow => &self.pipelines.shadow,
                             Layer::Outline if part.active[3][2] != 0. && part.active[7][3] > 0. => {
                                 &self.pipelines.ink
