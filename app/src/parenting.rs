@@ -448,7 +448,7 @@ fn bake_camera(d: &Document, from: u32, to: u32) -> Result<Vec<CameraKey>> {
         d.version,
         &d.physics,
         from..=to,
-        None,
+        CameraSamples::Edited(None),
         |_| true,
     )
 }
@@ -456,6 +456,26 @@ fn bake_camera(d: &Document, from: u32, to: u32) -> Result<Vec<CameraKey>> {
 // run from zero even if the camera first attaches near the end of the shot.
 fn camera_actors(s: &Scene, to: u32) -> Vec<usize> {
     sampling_actors(s, to, &[], [s.rig.camera])
+}
+
+// Simulate all parents from frame zero, including ones that affect only a later shot.
+fn output_actors(s: &Scene, to: u32) -> Vec<usize> {
+    let mut cameras = BTreeSet::from([s.rig.output_at(0)]);
+    cameras.extend(s.rig.cuts.range(..=to).map(|(_, &id)| id));
+    let mut actors = sampling_actors(s, to, &[], cameras);
+    // Gaze targets are sampled before applying any gaze rotations.
+    if !s.rig.gaze.is_empty() {
+        let mut extra = Vec::new();
+        for &id in &actors {
+            if crate::gaze::vmd::active(s, id) {
+                extra.extend(crate::gaze::vmd::dependencies(s, id));
+            }
+        }
+        actors.extend(extra);
+        actors.sort_unstable();
+        actors.dedup();
+    }
+    actors
 }
 
 /// The output camera can change during gaze tracking. Include all of its
@@ -498,6 +518,11 @@ pub(crate) fn sampling_actors(
     needed.iter().enumerate().filter_map(|(i, &keep)| keep.then_some(i)).collect()
 }
 
+pub(crate) enum CameraSamples<'a> {
+    Edited(Option<&'a [CameraKey]>),
+    Output,
+}
+
 /// Advance from frame zero for physics and rotation continuity. A sparse
 /// export retains only authored keys so the memory cost of a short
 /// selection does not grow with the duration between its endpoints.
@@ -507,7 +532,7 @@ pub(crate) fn sample_camera(
     version: u64,
     physics: &crate::physics::Options,
     range: std::ops::RangeInclusive<u32>,
-    selected: Option<&[CameraKey]>,
+    samples: CameraSamples<'_>,
     mut step: impl FnMut(u32) -> bool,
 ) -> Result<Vec<CameraKey>> {
     let (from, to) = range.into_inner();
@@ -516,26 +541,44 @@ pub(crate) fn sample_camera(
         "カメラの追従を変換できるのは180,000 Fまでです"
     );
     validate(s)?;
+    let output = matches!(samples, CameraSamples::Output);
+    let (selected, actors) = match samples {
+        CameraSamples::Edited(selected) => (selected, camera_actors(s, to)),
+        CameraSamples::Output => {
+            s.rig.validate()?;
+            (None, output_actors(s, to))
+        }
+    };
     let count = selected.map_or((to - from + 1) as usize, |keys| keys.len());
     let mut keys = Vec::with_capacity(count);
-    let actors = camera_actors(s, to);
-    let tracking = crate::target_camera::active(s,s.rig.camera);
     let mut sample = cache.camera_frames(s, version, physics, &actors);
     let mut prior = Vec3::ZERO;
+    let mut previous = None;
     for f in 0..=to {
         ensure!(step(f), "カメラの追従変換を中止しました");
         let at = f as f32;
         let mut rig = if actors.is_empty() { Vec::new() } else { sample(at) };
         if !rig.is_empty() { crate::gaze::apply(s, at, &mut rig); }
-        let basis = mount(s, at, |i, b| rig.get(i)?.get(b).copied());
-        let local = scene::local_view(s, at);
-        let c = crate::target_camera::evaluate(s, s.rig.camera, at, transform(local,basis),
+        let index = if output { s.rig.output_at(f) } else { s.rig.camera };
+        if previous != Some(index) {
+            prior = Vec3::ZERO;
+            previous = Some(index);
+        }
+        let track = s.camera_track(index);
+        let basis = track_mount(track, at, |i, b| rig.get(i)?.get(b).copied());
+        let local = scene::sample_view(s, at, index);
+        let mut c = crate::target_camera::evaluate(s, index, at, transform(local,basis),
             |i,b| rig.get(i)?.get(b).copied());
+        if output && !c.perspective && !c.mmd_ortho {
+            // VMD uses the visible width as distance. Older scenes used vertical FOV.
+            c.distance *= 2. * c.half_height_ratio(c.aspect) * c.aspect;
+            c.mmd_ortho = true;
+        }
         let mut rotation = c.rotation;
-        if tracking || basis.q != Quat::IDENTITY || prior != Vec3::ZERO {
-            if let Ok(i) = s.camera.binary_search_by_key(&f, |k| k.frame)
+        if crate::target_camera::active(s, index) || basis.q != Quat::IDENTITY || prior != Vec3::ZERO {
+            if let Ok(i) = track.binary_search_by_key(&f, |k| k.frame)
                 && i > 0
-                && s.camera[i - 1].frame + 1 == f
+                && track[i - 1].frame + 1 == f
             {
                 prior = Vec3::ZERO
             }
@@ -622,7 +665,7 @@ impl CameraBake {
                 || hooked(&camera_key(s, a)),
             "再生範囲に追従設定がありません"
         );
-        let baked = sample_camera(s, self.cache, self.version, &self.physics, a..=b, None, step)?;
+        let baked = sample_camera(s, self.cache, self.version, &self.physics, a..=b, CameraSamples::Edited(None), step)?;
         // Sample both neighbors from the original local camera before editing.
         let left = (a > 0).then(|| camera_key(s, a - 1));
         let right = (b < s.end).then(|| camera_key(s, b + 1));
@@ -1117,7 +1160,7 @@ mod tests {
             if frozen {
                 cache.freeze(s, 5, 11, 0, &d.physics)?;
             }
-            let exported = sample_camera(s, cache.clone(), 0, &d.physics, 0..=16, None, |_| true)?;
+            let exported = sample_camera(s, cache.clone(), 0, &d.physics, 0..=16, CameraSamples::Edited(None), |_| true)?;
             let mut reduced = cache.clone().camera_frames(s, 0, &d.physics, &ids);
             for f in 0..=16 {
                 let at = f as f32;
@@ -1160,7 +1203,7 @@ mod tests {
         assert!(snapshot.actors[0].model.vertices.is_empty());
         assert!(snapshot.actors[1].motion.hidden_all);
         let keys = sample_camera(
-            &snapshot, d.cache.clone(), d.version, &d.physics, 0..=3, None, |_| true,
+            &snapshot, d.cache.clone(), d.version, &d.physics, 0..=3, CameraSamples::Edited(None), |_| true,
         )?;
         assert_ne!(keys[0].target, keys[3].target);
         assert_eq!(keys, bake_camera(&d, 0, 3)?);

@@ -471,7 +471,7 @@ impl Document {
             self.version,
             &self.physics,
             first.frame..=last.frame,
-            Some(keys),
+            crate::parenting::CameraSamples::Edited(Some(keys)),
             |_| true,
         )?;
         keys.clone_from_slice(&samples);
