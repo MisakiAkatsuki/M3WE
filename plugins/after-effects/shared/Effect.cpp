@@ -315,15 +315,16 @@ PF_Err smartRender(PF_InData *in,PF_SmartRenderExtra *extra,bool gpu) {
     const auto x=dest->origin_x,y=dest->origin_y;
     const bool hasInput=src && src->width && src->height;
     const auto adapter=device?device->adapter():0;
+    const auto target=job->operation==6?PixelTransfer::Adjustment:PixelTransfer::Image;
     if(adapter && (job->operation!=6 || hasInput)){
         try {
             auto reply=frame->draw(true,{},adapter,[&](const SharedFrame& shared){
                 device->transfer(in,args->device_index,src,job->width,src->origin_x,src->origin_y,
-                                 nullptr,bytes,false,depth,&shared);
+                                 nullptr,bytes,PixelTransfer::Input,depth,&shared);
             });
             if(auto e=PF_ABORT(in))return e;
             check(bool(reply.shared),"共有画像がありません");
-            device->transfer(in,args->device_index,dest,job->width,x,y,nullptr,bytes,true,depth,reply.shared.get());
+            device->transfer(in,args->device_index,dest,job->width,x,y,nullptr,bytes,target,depth,reply.shared.get());
             trace(gpuLabel,-1,job->time,depth);
             return inputLayer.finish();
         }catch(const std::runtime_error&){
@@ -338,7 +339,7 @@ PF_Err smartRender(PF_InData *in,PF_SmartRenderExtra *extra,bool gpu) {
         if(!hasInput)input.resize(bytes);
         else if(device) {
             input.resize(bytes);
-            device->transfer(in,args->device_index,src,job->width,src->origin_x,src->origin_y,input.data(),bytes,false,depth);
+            device->transfer(in,args->device_index,src,job->width,src->origin_x,src->origin_y,input.data(),bytes,PixelTransfer::Input,depth);
         } else {
             input=inputPixels(src,depth,job->width,job->height);
         }
@@ -347,7 +348,7 @@ PF_Err smartRender(PF_InData *in,PF_SmartRenderExtra *extra,bool gpu) {
     auto reply=frame->draw(gpu,input);
     if(auto e=PF_ABORT(in))return e;
     if(device){
-        device->transfer(in,args->device_index,dest,job->width,x,y,reply.data.data(),reply.data.size(),true,depth);
+        device->transfer(in,args->device_index,dest,job->width,x,y,reply.data.data(),reply.data.size(),target,depth);
         trace("staged",-1,job->time,depth);
     } else {
         pixels(reply,dest,depth,x,y);

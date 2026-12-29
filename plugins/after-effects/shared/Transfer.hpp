@@ -9,6 +9,7 @@
 #endif
 
 namespace link3 {
+enum class PixelTransfer { Input, Image, Adjustment };
 template<class S> class RenderSuite {
     SPBasicSuite *basic;
     const char *key;
@@ -185,7 +186,9 @@ public:
     // The shared address is a worker-owned GPU allocation. AE's world, queue
     // and temporary device allocations never escape the callback.
     void transfer(PF_InData *in,A_u_long index,PF_EffectWorld *world,int stride,
-                  int left,int top,void *packed,size_t bytes,bool toAE,int depth,const SharedFrame *shared=nullptr) const {
+                  int left,int top,void *packed,size_t bytes,PixelTransfer flow,int depth,const SharedFrame *shared=nullptr) const {
+        const bool toAE=flow!=PixelTransfer::Input;
+        int straight=flow==PixelTransfer::Image;
         const auto ref=in->effect_ref;
         Suite suite(in,kPFGPUDeviceSuite,kPFGPUDeviceSuiteVersion1);
         PF_GPUDeviceInfo info{};
@@ -215,7 +218,7 @@ public:
         auto surface=reinterpret_cast<CUdeviceptr>(memory);
         auto a=toAE?staging:surface,b=toAE?surface:staging;
         int srcStride=toAE?stride:pitch,dstStride=toAE?pitch:stride;
-        void *args[]={&a,&b,&srcStride,&dstStride,&width,&height,&left,&top,&depth};
+        void *args[]={&a,&b,&srcStride,&dstStride,&width,&height,&left,&top,&depth,&straight};
         CUresult result=CUDA_SUCCESS;
         if(shared){
             if(!toAE && (width!=shared->width || height!=shared->height))
@@ -251,9 +254,11 @@ public:
             for(int y=0;y<height;++y) {
                 const auto *row=src+4*(size_t(y+top)*stride+left);
                 const auto *dst=result.data()+4*size_t(y)*pitch;
-                for(int i=0;i<width*4;++i)
-                    mismatches+=dst[i]!=(depth==16 ? float((uint32_t(row[i])*PF_MAX_CHAN16+127)/255)/PF_MAX_CHAN16 :
-                                                      float(row[i])*(1.f/255.f));
+                for(int i=0;i<width*4;++i) {
+                    const auto value=straight && i%4!=3?straightChannel(row[i],row[i|3]):row[i];
+                    mismatches+=dst[i]!=(depth==16 ? float((uint32_t(value)*PF_MAX_CHAN16+127)/255)/PF_MAX_CHAN16 :
+                                                      float(value)*(1.f/255.f));
+                }
             }
             trace("verified",-1,in->time_scale?double(in->current_time)/in->time_scale:0,mismatches);
         }

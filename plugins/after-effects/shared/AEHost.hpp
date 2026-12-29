@@ -1,5 +1,8 @@
 #pragma once
 #include "Link.hpp"
+#ifndef __APPLE__
+#include "LinkColor.hpp"
+#endif
 #include "AEConfig.h"
 #include "entry.h"
 #include "AE_IO.h"
@@ -43,6 +46,13 @@ inline void pixels(const Reply &reply,PF_EffectWorld *world,int depth=0,A_long l
           int64_t(left)+world->width<=reply.head.w && int64_t(top)+world->height<=reply.head.h,
           "描画先が画像の範囲外です");
     if(!depth)depth=PF_WORLD_IS_DEEP(world)?16:8;
+    // Adjustment layers return AE's own samples, not a new linked image.
+    auto channel=[&](const unsigned char* p,int i) {
+#ifndef __APPLE__
+        if(reply.head.kind==1)return straightChannel(p[i],p[3]);
+#endif
+        return p[i];
+    };
     for(A_long y=0;y<world->height;y++) {
         auto source=reply.data.data()+(size_t(y+top)*reply.head.w+left)*4;
         auto row=reinterpret_cast<BYTE*>(world->data)+intptr_t(world->rowbytes)*y;
@@ -50,16 +60,16 @@ inline void pixels(const Reply &reply,PF_EffectWorld *world,int depth=0,A_long l
             auto out=reinterpret_cast<PF_PixelFloat*>(row);
             constexpr float f=1.f/255.f;
             for(A_long x=0;x<world->width;x++,source+=4)
-                out[x]={source[3]*f,source[2]*f,source[1]*f,source[0]*f};
+                out[x]={source[3]*f,channel(source,2)*f,channel(source,1)*f,channel(source,0)*f};
         }else if(depth==16) {
             auto out=reinterpret_cast<PF_Pixel16*>(row);
             auto deep=[](BYTE v){return static_cast<A_u_short>((uint32_t(v)*32768+127)/255);};
             for(A_long x=0;x<world->width;x++,source+=4)
-                out[x]={deep(source[3]),deep(source[2]),deep(source[1]),deep(source[0])};
+                out[x]={deep(source[3]),deep(channel(source,2)),deep(channel(source,1)),deep(channel(source,0))};
         }else{
             auto out=reinterpret_cast<PF_Pixel8*>(row);
             for(A_long x=0;x<world->width;x++,source+=4)
-                out[x]={source[3],source[2],source[1],source[0]};
+                out[x]={source[3],channel(source,2),channel(source,1),channel(source,0)};
         }
     }
 }
