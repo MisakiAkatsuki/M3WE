@@ -15,7 +15,8 @@ struct Camera {
     // w: output pixels per world unit at unit view depth.
     output_pixels: vec4f,
     ray_window: vec4f,
-    sampling: vec4u,
+    sampling: vec2u,
+    ground_projection: vec2f,
 };
 
 struct Material {
@@ -33,6 +34,8 @@ struct Material {
     toon_add:vec4f,
     // Close-up width multiplier, facial depth, explicit ink colour, MMD width.
     outline:vec4f,
+    // Projected model shadow: edge width multiplier and edge colour alpha.
+    ground:vec4f,
 };
 
 @group(0) @binding(0) var<uniform> camera: Camera;
@@ -788,17 +791,35 @@ fn outline_vertex(v:Vertex,layer:u32)->OutlineVertex {
     return vec4f(mix(material.edge_color.rgb,base,ink_tint), a);
 }
 
+fn mmd_ground() -> bool {
+    return camera.shadow_params.z < 0.5 && camera.shadow_params.w < 0.5 && material.accessory.x <= 0.;
+}
+
+// Expand the posed silhouette before projecting along the light.
 // Use stencil to shade overlapping projections only once per pixel.
-@vertex fn project_ground(v: Vertex) -> Silhouette {
+@vertex fn project_ground(v: Vertex, @location(8) origin: vec4f) -> Silhouette {
     let ray = camera.light_ray.xyz;
-    let projected = v.position + ray * (v.position.y / max(0.05, -ray.y));
-    let p = vec4f(projected.x, 0.003, projected.z, 1);
-    return Silhouette(camera.world_to_clip * p, v.uv, v.opacity);
+    var pos = v.position;
+    var height = 0.003;
+    if mmd_ground() {
+        let unit = select(camera.eye.w, distance(camera.eye.xyz, origin.xyz) * camera.ground_projection.x, origin.w > 0.);
+        pos += v.normal * (unit * material.ground.x * clamp(v.edge_scale, 0., 100.));
+        height = camera.ground_projection.y;
+    }
+    let projected = pos + ray * (pos.y / max(0.05, -ray.y));
+    var clip = camera.world_to_clip * vec4f(projected.x, height, projected.z, 1);
+    if mmd_ground() {
+        // MMD's pixel centres lie half an output pixel to the right and down.
+        clip += vec4f(vec2f(1., -1.) * clip.w / camera.output_pixels.xy, 0., 0.);
+    }
+    return Silhouette(clip, v.uv, v.opacity);
 }
 
 @fragment fn shade_ground(v: Silhouette) -> @location(0) vec4f {
-    // MMD's projected model shadow has its own opacity. Keep cutouts
-    // and whole-model fades; invisible materials are skipped by the pass.
+    // In MMD even transparent paint casts the model's edge silhouette.
+    if mmd_ground() {
+        return vec4f(floor_color(), camera.up.w * material.ground.y * v.opacity);
+    }
     let model = camera.shadow_params.z < 0.5 && material.accessory.x <= 0.;
     let a = read_texel(v.uv).a * select(material.diffuse.a, 1., model) * v.opacity;
     if a < 0.1 { discard; }

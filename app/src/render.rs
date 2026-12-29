@@ -234,7 +234,7 @@ fn mmd_ground_preserves_the_shadow_of_a_translucent_material() -> Result<()> {
     let reference = measure(&mut gpu, &poses)?;
     assert!(reference.iter().any(|&a| a > 0));
     poses[0].materials = model.materials.clone();
-    for opacity in [0.98, 0.5, 0.01] {
+    for opacity in [0.98, 0.5, 0.01, 0.] {
         for part in &mut poses[0].materials { part.diffuse.w = opacity; }
         let actual = measure(&mut gpu, &poses)?;
         assert!(reference.iter().zip(actual).all(|(&a, b)| a == 0 || a == b), "{opacity}");
@@ -242,8 +242,58 @@ fn mmd_ground_preserves_the_shadow_of_a_translucent_material() -> Result<()> {
     poses[0].cast = false;
     assert!(measure(&mut gpu, &poses)?.iter().all(|&a| a == 0));
     poses[0].cast = true;
-    for part in &mut poses[0].materials { part.diffuse.w = 0.; }
+    for part in &mut poses[0].materials {
+        part.diffuse.w = 1.;
+        part.edge_color.w = 0.;
+    }
     assert!(measure(&mut gpu, &poses)?.iter().all(|&a| a == 0));
+    Ok(())
+}
+
+#[cfg(test)]
+#[test]
+#[ignore = "requires a GPU adapter"]
+fn mmd_ground_uses_the_authored_edge_when_paint_and_outlines_are_hidden() -> Result<()> {
+    let scene = crate::test_scene::scene();
+    let model = &scene.actors[0].model;
+    let mut poses = crate::scene::pose(&scene, 0.);
+    poses[0].materials = model.materials.clone();
+    for part in &mut poses[0].materials {
+        part.diffuse.w = 0.;
+        part.edge_size = 6.;
+    }
+    let mut gpu = Renderer::for_preview(LiveQuality::default())?;
+    gpu.style.transparent = true;
+    gpu.style.ground = true;
+    gpu.style.edges = false;
+    gpu.upload(&[model])?;
+    let uploader = gpu.uploader();
+    let clear = uploader.paint(image::RgbaImage::new(1, 1));
+    for part in &mut gpu.meshes[0].parts {
+        part.material = uploader.bind_material(&part.constants, &clear, &clear, &clear, None).0;
+    }
+    let camera = Camera { target: Vec3::Y * 6., rotation: Vec3::X * -0.28, ..Default::default() };
+    let shadow = |gpu: &mut Renderer, poses: &[Pose], width| -> Result<Vec<u8>> {
+        gpu.surfaces = vec![(0, SurfaceOptions {
+            width, edges: false, ..SurfaceOptions::for_actor(false)
+        })];
+        Ok(gpu.draw(poses, &camera, 384, 288)?.chunks_exact(4).map(|p| p[3]).collect())
+    };
+    let plain = shadow(&mut gpu, &poses, 0.)?;
+    let expanded = shadow(&mut gpu, &poses, 3.)?;
+    // The test sheet's normals point along -Z, so its shadow moves.
+    assert!(plain != expanded);
+    let origin = poses[0].joints[1];
+    poses[0].joints[1] += Vec3::Z * 30.;
+    assert!(shadow(&mut gpu, &poses, 3.)? != expanded);
+    poses[0].joints[1] = origin;
+    let peak = expanded.into_iter().max().unwrap();
+    assert!(peak > 0);
+    for part in &mut poses[0].materials { part.edge_color.w = 0.5; }
+    let half = shadow(&mut gpu, &poses, 3.)?.into_iter().max().unwrap();
+    assert!(u16::from(peak).abs_diff(u16::from(half) * 2) <= 1);
+    poses[0].opacity = 0.;
+    assert!(shadow(&mut gpu, &poses, 3.)?.iter().all(|&a| a == 0));
     Ok(())
 }
 
@@ -471,6 +521,10 @@ impl SurfaceOptions {
     }
     fn adjust(self, constants: &mut MaterialData, part: &Part, edge_unit: f32, mmd: bool) {
         let edge = part.edge;
+        // The projected shadow uses the morphed edge settings even when
+        // visible outlines are disabled or drawn with a fixed pixel width.
+        constants[13][0] = constants[3][2].clamp(0., 100.) * self.width;
+        constants[13][1] = constants[7][3].clamp(0., 1.);
         let width = if self.all_edges && (!edge || constants[3][2] <= 0.) {
             1.
         } else {
@@ -791,7 +845,9 @@ struct Frame {
     // xy scale and zw offset from this camera gate to the DXR viewport.
     ray_window: [f32; 4],
     // x: restrict the live paint sampler to mip level zero.
-    sampling: [u32; 4],
+    sampling: [u32; 2],
+    // Ground extrusion per unit of viewing distance and receiving plane Y.
+    ground_projection: [f32; 2],
 }
 
 const VIEW_NEAR: f32 = 0.1;
@@ -882,7 +938,9 @@ impl Frame {
             light_count: [camera.extra.count, 0, 0, 0],
             output_pixels: [0.; 4],
             ray_window: [1., 1., 0., 0.],
-            sampling: [0; 4],
+            sampling: [0; 2],
+            // Measured independently of the visible strokes in MMD 9.32.
+            ground_projection: [0.000046 + 0.0000269 * camera.fov.clamp(0.1, 179.), 0.1],
         }
     }
 
@@ -950,7 +1008,7 @@ fn screen_gate_tracks_the_same_world_points_as_the_main_dxr_view() {
     }
 }
 
-type MaterialData = [[f32; 4]; 13];
+type MaterialData = [[f32; 4]; 14];
 
 fn material_data(
     mat: &crate::model::Material,
@@ -977,6 +1035,7 @@ fn material_data(
         mat.tint_add.to_array(),
         mat.sphere_tint_add.to_array(),
         mat.toon_tint_add.to_array(),
+        [0.; 4],
         [0.; 4],
     ]
 }
@@ -1126,6 +1185,8 @@ struct Mesh {
     wire: Option<gpu::Buffer>,
     parts: Vec<Part>,
     ground_shadow: bool,
+    ground_origin: gpu::Buffer,
+    last_ground_origin: [f32; 4],
     ground_patch: Option<GroundPatch>,
 }
 
@@ -2226,6 +2287,12 @@ struct PipelineSource {
 impl PipelineSource {
     fn build(&self, samples: u32) -> StagePipelines {
         let Self { device, layout, cast_layout, shader, .. } = self;
+        let [positions, surfaces, occlusion] = Vertex::LAYOUT;
+        let ground_layout = [positions, surfaces, occlusion, gpu::VertexBufferLayout {
+            array_stride: size_of::<[f32; 4]>() as u64,
+            step_mode: gpu::VertexStepMode::Instance,
+            attributes: &gpu::vertex_attr_array![8 => Float32x4],
+        }];
         let pipeline = |vs: &str, fs: &str, cull_mode, marked: bool, additive: bool| {
             let ground = marked && !additive;
             let depth_only = matches!(vs, "cast_shadow" | "cast_distant");
@@ -2273,7 +2340,11 @@ impl PipelineSource {
                 vertex: gpu::VertexState {
                     module: shader,
                     entry_point: Some(vs),
-                    buffers: if fs=="ray_floor" {&[]} else {&Vertex::LAYOUT},
+                    buffers: match vs {
+                        "atlas_vertex" => &[],
+                        "project_ground" => &ground_layout,
+                        _ => &Vertex::LAYOUT,
+                    },
                     compilation_options: Default::default(),
                 },
                 fragment: Some(gpu::FragmentState {
@@ -4153,6 +4224,13 @@ impl Uploader {
                 indices,
                 parts,
                 ground_shadow,
+                ground_origin: self.device.create_buffer(&gpu::BufferDescriptor {
+                    label: Some("Ground shadow origin"),
+                    size: size_of::<[f32; 4]>() as u64,
+                    usage: gpu::BufferUsages::VERTEX | gpu::BufferUsages::COPY_DST,
+                    mapped_at_creation: false,
+                }),
+                last_ground_origin: [0.; 4],
                 ground_patch: None,
             });
         }
@@ -4680,6 +4758,16 @@ impl Renderer {
             // Static materials need no CPU remapping per frame. Retain one
             // reset after a material morph returns to its neutral state.
             let mmd_lighting = self.style.look == Look::Mmd;
+            if mmd_lighting && !mesh.accessory && mesh.ground_shadow {
+                // MMD 9.32 uses the second joint by index, independent of its
+                // name. Keep it per actor so camera moves never rewrite materials.
+                let origin = pose.joints.get(1).filter(|p| p.is_finite())
+                    .map_or([0.; 4], |p| p.extend(1.).to_array());
+                if origin != mesh.last_ground_origin {
+                    self.queue.write_buffer(&mesh.ground_origin, 0, bytemuck::bytes_of(&origin));
+                    mesh.last_ground_origin = origin;
+                }
+            }
             if mesh.surface != surface || mesh.mmd_lighting != mmd_lighting
                 || mesh.material_override || !pose.materials.is_empty()
             {
@@ -5121,11 +5209,17 @@ impl Renderer {
                     }
                     mesh.bind_vertices(&mut pass);
                     pass.set_index_buffer(mesh.indices.slice(..), gpu::IndexFormat::Uint32);
+                    if matches!(layer, Layer::Shadow) {
+                        pass.set_vertex_buffer(3, mesh.ground_origin.slice(..));
+                    }
+                    let mmd_ground = matches!(layer, Layer::Shadow) && mesh.mmd_lighting
+                        && !mesh.accessory && self.style.shadows != Shadows::Soft;
                     for part in &mesh.parts {
                         if matches!(layer, Layer::Shadow) && !part.cast_ground {
                             continue;
                         }
-                        if part.active[0][3] <= 0. {
+                        let opacity = if mmd_ground { part.active[13][1] } else { part.active[0][3] };
+                        if opacity <= 0. {
                             continue;
                         }
                         // Mask passes do not update monitor textures.
