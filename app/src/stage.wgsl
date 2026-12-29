@@ -31,6 +31,8 @@ struct Material {
     tint_add:vec4f,
     sphere_add:vec4f,
     toon_add:vec4f,
+    // Close-up width multiplier, facial depth, explicit ink colour, reserved.
+    outline:vec4f,
 };
 
 @group(0) @binding(0) var<uniform> camera: Camera;
@@ -666,6 +668,7 @@ fn outline_vertex(v:Vertex,layer:u32)->OutlineVertex {
     let style=camera.shadow_params.z;
     let style_scale=select(1.,select(0.77,0.42,style>1.5),style>0.5);
     let fixed_width=material.accessory.z<0.;
+    let face=material.outline.y>0.;
     let base_width=0.026;
     let model_width=base_width*style_scale*material.accessory.z*min(edge_scale,100.);
     // The two sides of a closed mouth can be closer than a pixel. Preserve
@@ -674,12 +677,19 @@ fn outline_vertex(v:Vertex,layer:u32)->OutlineVertex {
     if !fixed_width && contour && !added_contour && v.mouth_detail<=0. {
         return OutlineVertex(center,0.);
     }
-    if !fixed_width && layer==0u && v.mouth_detail>0. {
+    if !fixed_width && layer==0u && v.mouth_detail>0. && !face {
         var lip=camera.world_to_clip*vec4f(v.position+v.normal*model_width,1.);
         lip.z+=5e-6*lip.w;
         return OutlineVertex(lip,1.);
     }
-    let model_px=model_width*output_per_world;
+    var model_px=model_width*output_per_world;
+    if material.outline.x>0. {
+        // A height-based shell can grow past the nose and lips in close-ups.
+        // Limit a unit face stroke to 1/1000 of the output height before
+        // applying the material, vertex and user scales, independent of MSAA.
+        let pen=camera.output_pixels.y*0.001*material.outline.x;
+        model_px=min(model_px,pen*min(edge_scale,100.));
+    }
     let pixels=select(model_px,-material.accessory.z,fixed_width);
     if layer==1u {
         // A subpixel width changes the coverage of the strip outside the
@@ -743,6 +753,11 @@ fn outline_vertex(v:Vertex,layer:u32)->OutlineVertex {
         // pull a rear-facing triangle out through the visible surface.
         setback+=1.7*width*saturate(-dot(v.normal,forward));
     }
+    if face {
+        // Keep both hulls behind the skin, even when a thin line in output
+        // pixels is much smaller than the depth of a fold in model space.
+        setback=max(setback,max(material.outline.y*output_per_world,4.*extent));
+    }
     // Convert locally to clip depth, including orthographic views. A
     // constant depth bias can bury the entire line at a distance.
     let slope=abs(dz.z-dz.w*(center.z/center.w));
@@ -763,6 +778,7 @@ fn outline_vertex(v:Vertex,layer:u32)->OutlineVertex {
     if camera.matte_ids.x > 0.0 {
         return matte_color(a);
     }
+    if material.outline.z>0.5 { return vec4f(material.edge_color.rgb,a); }
     let ink_tint = select(0.0,select(0.29,0.39,camera.shadow_params.z>1.5),camera.shadow_params.z>0.5);
     let base = saturate(color.rgb * material.diffuse.rgb);
     return vec4f(mix(material.edge_color.rgb,base,ink_tint), a);

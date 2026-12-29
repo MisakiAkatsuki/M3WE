@@ -455,6 +455,18 @@ impl SurfaceOptions {
             constants[7][1] = ((rgb >> 8) & 255) as f32 / 255.;
             constants[7][2] = (rgb & 255) as f32 / 255.;
         }
+        // Preserve the material and user multipliers independently of model
+        // height. A fixed pixel width bypasses the close-up limit entirely.
+        constants[12] = [
+            if part.face_depth > 0. && mmd && !self.fixed_width {
+                width * self.width
+            } else {
+                0.
+            },
+            part.face_depth,
+            if self.line_color.is_some() { 1. } else { 0. },
+            0.,
+        ];
         if !self.highlights || (!mmd && constants[0][3] < 0.99) {
             constants[2] = [0.; 4];
         } else if mmd {
@@ -543,6 +555,111 @@ fn mark_mouth_detail(vertices: &mut [SurfaceVertex], model: &Model) -> bool {
         }
     }
     true
+}
+
+// Limit the close-up treatment to PMX surfaces shared by eye and mouth
+// morphs. Teeth, lashes and accessories may move with only one of them.
+fn eye_vertices(model: &Model) -> Vec<bool> {
+    if !model.pmx { return Vec::new(); }
+    let mut eyes = vec![false; model.vertices.len()];
+    for morph in model.morphs.iter().filter(|m| m.panel == 2) {
+        for &(index, delta) in &morph.offsets {
+            if delta.length_squared() > 0. && let Some(v) = eyes.get_mut(index) {
+                *v = true;
+            }
+        }
+    }
+    eyes
+}
+
+// Use the shallowest span of the animated features as a depth allowance.
+// Rest geometry keeps it stable through blinks, speech and head rotation.
+fn face_depth(model: &Model, indices: &[u32], eyes: &[bool], surface: &[SurfaceVertex]) -> f32 {
+    if eyes.is_empty() { return 0.; }
+    let mut lo = Vec3::splat(f32::INFINITY);
+    let mut hi = Vec3::splat(f32::NEG_INFINITY);
+    let (mut part_lo, mut part_hi) = (lo, hi);
+    let (mut eye, mut lip) = (false, false);
+    for &i in indices {
+        let i = i as usize;
+        let p = model.vertices[i].pos;
+        part_lo = part_lo.min(p);
+        part_hi = part_hi.max(p);
+        if eyes[i] || surface[i].mouth_detail > 0. {
+            eye |= eyes[i];
+            lip |= surface[i].mouth_detail > 0.;
+            lo = lo.min(p);
+            hi = hi.max(p);
+        }
+    }
+    // A single material can cover both the head and the entire body.
+    // Don't apply the facial stroke to a sheet that extends far beyond it.
+    let span = hi - lo;
+    if !eye || !lip || (part_hi - part_lo).max_element() > 2. * span.max_element() {
+        return 0.;
+    }
+    span.min_element()
+}
+
+#[test]
+fn outline_depth_only_applies_to_a_local_pmx_face() {
+    use crate::model::{Morph, Vertex as SourceVertex};
+    let mut model = Model {
+        pmx: true,
+        vertices: [Vec3::ZERO, Vec3::X, Vec3::new(0., 1., 0.5), -Vec3::Y * 8.]
+            .map(|pos| SourceVertex { pos, ..Default::default() }).to_vec(),
+        indices: vec![0, 1, 2, 1, 3, 2],
+        morphs: vec![
+            Morph { panel: 2, offsets: vec![(2, Vec3::Y), (3, Vec3::ZERO)], ..Default::default() },
+            Morph { panel: 3, offsets: vec![(0, Vec3::X), (1, Vec3::X)], ..Default::default() },
+        ],
+        ..Default::default()
+    };
+    let mut surface = [SurfaceVertex::zeroed(); 4];
+    assert!(mark_mouth_detail(&mut surface, &model));
+    let eyes = eye_vertices(&model);
+    assert_eq!(eyes, [false, false, true, false]);
+    assert_eq!(face_depth(&model, &[0, 1, 2], &eyes, &surface), 0.5);
+    assert_eq!(face_depth(&model, &model.indices, &eyes, &surface), 0.);
+    assert_eq!(face_depth(&model, &[0, 1, 2], &[false; 4], &surface), 0.);
+    assert_eq!(face_depth(&model, &[0, 1, 2], &eyes, &[SurfaceVertex::zeroed(); 4]), 0.);
+    model.pmx = false;
+    assert_eq!(face_depth(&model, &[0, 1, 2], &eye_vertices(&model), &surface), 0.);
+}
+
+#[test]
+#[ignore = "requires a GPU adapter"]
+fn outline_width_and_explicit_color_follow_the_selected_surface() -> Result<()> {
+    let mut scene = crate::test_scene::scene();
+    for mat in &mut scene.actors[0].model.materials {
+        mat.double_sided = false;
+        mat.edge = false;
+    }
+    let mut poses = crate::scene::pose(&scene, 0.);
+    let pose = &mut poses[0];
+    for (p, n) in pose.positions.iter().zip(&mut pose.normals) {
+        *n = Vec3::new(p.x.signum(), 0., -0.25).normalize();
+    }
+    let mut r = Renderer::new()?;
+    r.upload(&[&scene.actors[0].model])?;
+    let camera = Camera { target: Vec3::Y * 7., distance: -20., ..Default::default() };
+    for look in [Look::Mmd, Look::Soft, Look::Realistic] {
+        r.style.look = look;
+        let mut count = |width_px, line_color| -> Result<usize> {
+            r.surfaces = vec![(0, SurfaceOptions {
+                all_edges: true, fixed_width: true, width_px, line_color, ..Default::default()
+            })];
+            let image = r.draw(&poses, &camera, 128, 128)?;
+            // Renderer::draw returns BGRA, before PNG conversion.
+            Ok(image.chunks_exact(4).filter(|p| p[..3] == [211, 197, 40]).count())
+        };
+        let thin = count(3., Some(0x28c5d3))?;
+        let thick = count(6., Some(0x28c5d3))?;
+        assert!(thin > 0 && thick > thin, "{look:?}: {thin} vs {thick}");
+        assert_eq!(count(6., None)?, 0);
+        assert_eq!(count(0., Some(0x28c5d3))?, 0);
+    }
+    Ok(())
 }
 
 #[test]
@@ -748,7 +865,7 @@ fn screen_gate_tracks_the_same_world_points_as_the_main_dxr_view() {
     }
 }
 
-type MaterialData = [[f32; 4]; 12];
+type MaterialData = [[f32; 4]; 13];
 
 fn material_data(
     mat: &crate::model::Material,
@@ -775,6 +892,7 @@ fn material_data(
         mat.tint_add.to_array(),
         mat.sphere_tint_add.to_array(),
         mat.toon_tint_add.to_array(),
+        [0.; 4],
     ]
 }
 struct Part {
@@ -791,6 +909,7 @@ struct Part {
     cast_ground: bool,
     ground_vertices: Box<[u32]>,
     has_lip_morph: bool,
+    face_depth: f32,
     cast_shadow: bool,
     edge: bool,
     source_double_sided: bool,
@@ -3715,6 +3834,7 @@ impl Uploader {
                 })
                 .collect();
             let has_lips = mark_mouth_detail(&mut original_uv, model);
+            let eyes = if has_lips { eye_vertices(model) } else { Vec::new() };
             let compute = self.skin.as_ref().filter(|_|skin::Resident::fits(&self.device, model, accessory));
             let mut vertex_usage = gpu::BufferUsages::VERTEX | gpu::BufferUsages::COPY_DST | gpu::BufferUsages::COPY_SRC;
             if cfg!(target_os = "macos") || compute.is_some() {
@@ -3864,6 +3984,9 @@ impl Uploader {
                         on_floor[i as usize] = false;
                     }
                 }
+                let indices = &model.indices[range.start as usize..range.end as usize];
+                let has_lip_morph = has_lips && indices.iter()
+                    .any(|&i| original_uv[i as usize].mouth_detail > 0.);
                 parts.push(Part {
                     // The same shell must face the camera in the viewport and
                     // the export, or a lamp will brighten the wrong side of the set.
@@ -3881,8 +4004,8 @@ impl Uploader {
                     ground_vertices: ground_vertices.into_boxed_slice(),
                     // Determine this once on upload. Model-relative ink needs
                     // the extra silhouette only on animated facial materials.
-                    has_lip_morph: has_lips && model.indices[range.start as usize..range.end as usize]
-                        .iter().any(|&i| original_uv.get(i as usize).is_some_and(|v| v.mouth_detail > 0.)),
+                    has_lip_morph,
+                    face_depth: if has_lip_morph { face_depth(model, indices, &eyes, &original_uv) } else { 0. },
                     cast_shadow: mat.cast_shadow,
                     indices: range,
                     material,
@@ -3904,8 +4027,7 @@ impl Uploader {
             // Accessory keys can switch shadows at any frame. Keep the
             // material mask in the mesh and check the animated flag at draw time.
             let ground_shadow = model.materials.iter().any(|m| m.cast_ground);
-            // FrameWeave normalizes edge extrusion by the undeformed model's
-            // height. Camera moves must never change the material's width.
+            // Use the undeformed height as the reference for model-relative widths.
             let edge_unit = if model.vertices.is_empty() {
                 1.
             } else {

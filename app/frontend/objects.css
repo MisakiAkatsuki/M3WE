@@ -13,7 +13,12 @@
 .asset-grid .switch{display:flex}
 .asset-grid .switch button{flex:1;white-space:nowrap}
 .asset-grid input.color-swatch{height:var(--row);width:35px;cursor:pointer;padding:0 2px}
-.asset-grid .material-line>input:not(.color-swatch){width:72px;flex:1}
+.edge-controls{display:grid;grid-template-columns:minmax(0,1fr);gap:7px}
+.edge-controls .material-line>input{min-width:56px;width:72px;flex:1}
+.edge-source .switch{flex:1}
+.edge-code{display:flex;align-items:center;gap:6px}
+.edge-code input[type=text]{min-width:0;flex:1;font-family:"Cascadia Mono",Consolas,monospace}
+.edge-code input[aria-invalid=true]{border-color:var(--hot)}
 .asset-grid .ik-list{border:1px solid var(--line);border-radius:var(--radius)}
 .asset-grid .ik-list .asset-line{padding:2px 8px}
 .asset-grid .ik-list .asset-line:first-of-type{padding-block:6px}
