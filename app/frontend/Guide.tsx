@@ -1,7 +1,7 @@
 import {useState,useEffect} from 'react'
 import {getVersion} from '@tauri-apps/api/app'
 import {invoke} from '@tauri-apps/api/core'
-import {versionLabel} from './Updates'
+import {versionLabel} from './version'
 import {Dialog} from './Panel'
 import {Icon,SearchBox,Switch} from './widgets'
 import type {Entry} from './widgets'

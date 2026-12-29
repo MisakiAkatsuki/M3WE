@@ -65,7 +65,13 @@ impl Installed {
             // let macOS rename the editor's File menu or swallow its actions.
             let app = Submenu::new(window, "M3WE", true)?;
             let japanese = groups[0].title.contains("ファイル");
-            app.append(&PredefinedMenuItem::about(window, None, None)?)?;
+            let about = tauri::menu::AboutMetadata {
+                version: Some(super::updates::version_label(env!("CARGO_PKG_VERSION"))),
+                // An omitted build number makes AppKit append CFBundleVersion.
+                short_version: Some(String::new()),
+                ..Default::default()
+            };
+            app.append(&PredefinedMenuItem::about(window, None, Some(about))?)?;
             app.append(&PredefinedMenuItem::separator(window)?)?;
             app.append(&PredefinedMenuItem::services(window, None)?)?;
             app.append(&PredefinedMenuItem::separator(window)?)?;

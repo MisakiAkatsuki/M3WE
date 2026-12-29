@@ -5,17 +5,12 @@ import {listen} from '@tauri-apps/api/event'
 import {Dialog} from './Panel'
 import {isMac} from './platform'
 import {UpdateTransfer} from './update-transfer'
+import {versionLabel} from './version'
 import {atom,pane,t} from './store'
 import './updates.css'
 
 export const updatesSupported=isMac||navigator.userAgent.includes('Windows')
 
-export function versionLabel(v:string,compact=false){
-  const found=/^(\d\d)\.(\d{3,4})\.(\d+)$/.exec(v)
-  if(!found)return v
-  const day='20'+found[1]+found[2].padStart(4,'0')
-  return compact?day+'.'+found[3]:t(day+'（ビルド'+found[3]+'）',day+' (build '+found[3]+')')
-}
 type Candidate={version:string,notes:string}
 function updateNotes(notes:string){
   const sections=notes.trim().match(/^### 日本語\r?\n([\s\S]+?)\r?\n### English\r?\n([\s\S]+)$/)
@@ -123,7 +118,7 @@ export function UpdateStatus(){
   },[])
   if(!state.release)return null
   return <button className="update-hint" onClick={openUpdates}>
-    {state.step==='cancelling'?t('中止中…','Cancelling…'):state.step==='ready'?t('再起動して更新','Restart and update'):state.step==='download'?t('更新を取得中…','Downloading…'):t('更新あり','Update available')}　{versionLabel(state.release.version,true)}
+    {state.step==='cancelling'?t('中止中…','Cancelling…'):state.step==='ready'?t('再起動して更新','Restart and update'):state.step==='download'?t('更新を取得中…','Downloading…'):t('更新あり','Update available')}　{versionLabel(state.release.version)}
   </button>
 }
 export function UpdatePanel(){

@@ -1,5 +1,13 @@
 import assert from 'node:assert/strict'
 import {UpdateTransfer} from '../app/frontend/update-transfer.ts'
+import {versionLabel} from '../app/frontend/version.ts'
+
+assert.equal(versionLabel('27.105.1'),'2027.01.05.1')
+assert.equal(versionLabel('26.1229.2'),'2026.12.29.2')
+assert.equal(versionLabel('28.229.12'),'2028.02.29.12')
+assert.equal(versionLabel('27.229.1'),'27.229.1')
+assert.equal(versionLabel('1.2.3'),'1.2.3')
+
 const tick=()=>new Promise(resolve=>setImmediate(resolve))
 const registration=Promise.withResolvers()
 let began=0,released=0,cancelled=0

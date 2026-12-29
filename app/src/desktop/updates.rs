@@ -43,7 +43,7 @@ const TARGET: &str = if cfg!(windows) { WINDOWS } else { MAC };
 const MANIFEST_LIMIT: usize = 256 * 1024;
 const PACKAGE_LIMIT: usize = 512 * 1024 * 1024;
 
-pub(super) fn dated_build(version:&str)->Option<String>{
+fn build_parts(version:&str)->Option<(u16,u16,u16)>{
     let mut parts=version.split('.');
     let yy=parts.next()?.parse::<u16>().ok()?;
     let md=parts.next()?.parse::<u16>().ok()?;
@@ -54,8 +54,19 @@ pub(super) fn dated_build(version:&str)->Option<String>{
         2 if yy%4==0=>29,2=>28,4|6|9|11=>30,1|3|5|7|8|10|12=>31,_=>return None
     };
     if !(1..=max).contains(&(md%100)){return None}
+    Some((yy,md,build))
+}
+
+fn dated_build(version: &str) -> Option<String> {
+    let (yy, md, build) = build_parts(version)?;
     Some(format!("20{yy:02}{md:04}.{build}"))
 }
+
+pub(super) fn version_label(version: &str) -> String {
+    let Some((yy, md, build)) = build_parts(version) else { return version.to_owned() };
+    format!("20{yy:02}.{:02}.{:02}.{build}", md / 100, md % 100)
+}
+
 fn allowed(version: &str, target: &str, url: &str) -> bool {
     let suffix = match target {
         WINDOWS => "x64-setup.exe",
@@ -303,6 +314,16 @@ impl Editor {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn version_label_separates_month_and_day_without_changing_release_tags() {
+        assert_eq!(version_label("27.105.1"), "2027.01.05.1");
+        assert_eq!(dated_build("27.105.1").as_deref(), Some("20270105.1"));
+        assert_eq!(version_label("26.1229.2"), "2026.12.29.2");
+        assert_eq!(version_label("28.229.12"), "2028.02.29.12");
+        assert_eq!(version_label("27.229.1"), "27.229.1");
+        assert_eq!(version_label("1.2.3"), "1.2.3");
+    }
 
     #[test]
     fn updates_require_the_exact_tag_product_and_tls() {

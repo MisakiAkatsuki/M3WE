@@ -64,8 +64,7 @@ use commands::Action;
 mod editor_check;
 
 pub(crate) fn product_version() -> String {
-    let version = env!("CARGO_PKG_VERSION");
-    format!("M3WE {}", updates::dated_build(version).as_deref().unwrap_or(version))
+    format!("M3WE {}", updates::version_label(env!("CARGO_PKG_VERSION")))
 }
 
 static MAIN_WINDOW_NAME: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| {

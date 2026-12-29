@@ -1,7 +1,7 @@
 import {useEffect,useState} from 'react'
 import {invoke} from '@tauri-apps/api/core'
 import {Dialog} from './Panel'
-import {versionLabel} from './Updates'
+import {versionLabel} from './version'
 import {pane,t} from './store'
 import './link-diagnostics.css'
 
@@ -11,12 +11,12 @@ type Location={path:string,installations:Installation[],unreadable:boolean}
 type Host={program:Component,plugins:Location}
 type Report={running:Component,editors:Component[],hosts:Host[],shared:Location[]}
 const present=(c:Component)=>c.state==='present'
-const version=(c:Component)=>c.version?versionLabel(c.version,true):''
+const version=(c:Component)=>c.version??''
 function stateText(c:Component){
   if(c.state==='missing')return t('見つかりません','Missing')
   if(c.state==='invalid')return t('構成を確認してください','Check installation')
   if(c.state==='unreadable')return t('読み取れません','Unreadable')
-  return version(c)||t('ファイルあり','Found')
+  return versionLabel(version(c))||t('ファイルあり','Found')
 }
 function FileInfo({item,label}:{item:Component,label:string}){
   return <div className="link-file">
@@ -47,7 +47,7 @@ function Plugin({mmd,locations,running}:{mmd:boolean,locations:Location[],runnin
     t('必要なファイルあり','Files present')
   return <section className="link-product">
     <div className="link-summary"><strong>{mmd?'MMD Link':'M3WE Link'}</strong>
-      {versions.size===1&&<span>{[...versions][0]}</span>}
+      {versions.size===1&&<span>{versionLabel([...versions][0])}</span>}
       <span className={copies.length&&(missing||duplicate||noEngine)?'accent':''}>{status}</span>
     </div>
     <p>{mmd?t('PMMの読み込みとVMDの読み書きに使います。M3WE本体は不要です。','Imports PMM and reads and writes VMD. Runs without the editor.'):
@@ -99,7 +99,7 @@ export function LinkDiagnostics(){
       </label>:<p>{t('標準の場所にAfter Effects 2025以降が見つかりません。共通のプラグインフォルダーだけを確認しました。','After Effects 2025 or later was not found in the standard locations. Only shared plug-in locations were checked.')}</p>}
       {host&&!present(host.program)&&<p>{t('このバージョンのAfter Effects本体を確認できません。','The application for this version of After Effects could not be verified.')}</p>}
       <details className="link-paths">
-        <summary tabIndex={0}>{t('起動中のM3WEと確認先','Running editor and locations checked')}　{version(report.running)}</summary>
+        <summary tabIndex={0}>{t('起動中のM3WEと確認先','Running editor and locations checked')}　{versionLabel(version(report.running))}</summary>
         <FileInfo item={report.running} label={t('起動中のM3WE','Running editor')}/>
         {report.editors.map((app,i)=><FileInfo item={app} key={app.path} label={i===report.editors.findIndex(present)?
           t('インストール済みのM3WE','Installed editor'):t('ほかのインストール先','Other installation')}/>)}
