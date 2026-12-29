@@ -795,7 +795,10 @@ fn outline_vertex(v:Vertex,layer:u32)->OutlineVertex {
 }
 
 @fragment fn shade_ground(v: Silhouette) -> @location(0) vec4f {
-    let a = read_texel(v.uv).a * material.diffuse.a * v.opacity;
+    // MMD's projected model shadow has its own opacity. Keep cutouts
+    // and whole-model fades; invisible materials are skipped by the pass.
+    let model = camera.shadow_params.z < 0.5 && material.accessory.x <= 0.;
+    let a = read_texel(v.uv).a * select(material.diffuse.a, 1., model) * v.opacity;
     if a < 0.1 { discard; }
     return vec4f(floor_color(), camera.up.w * a);
 }
