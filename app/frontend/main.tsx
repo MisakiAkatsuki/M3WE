@@ -225,8 +225,8 @@ function statusMenus(s:Workspace,change:(m:Mode)=>void,timelineLarge:boolean,mod
       {label:t('未登録の変更を確認…','Review pending changes…'),keywords:'キー 未登録 ボーン モーフ アクセサリ 一括登録 取り消し key selected discard',disabled:!s.flags.pending||!!s.dialogue||s.compositeOpen,run:()=>pane.set('pending-keys')},
       {label:t('未登録の変更をすべて登録','Record all pending edits'),shortcut:'Ctrl+Enter',disabled:!s.flags.pending||!!s.dialogue,run:()=>send('recordAll')},
       '']),
-      {label:s.project.active===0?t('前の区間へ','Previous cut'):t('前のキーへ','Previous key'),icon:'prev',shortcut:s.prefs.mmdKeys?'Ctrl+ArrowLeft':'J',run:()=>send('jump',{forward:false})},
-      {label:s.project.active===0?t('次の区間へ','Next cut'):t('次のキーへ','Next key'),icon:'next',shortcut:s.prefs.mmdKeys?'Ctrl+ArrowRight':'K',run:()=>send('jump',{forward:true})},
+      {label:s.project.active===0?t('前のカットへ','Previous cut'):t('前のキーへ','Previous key'),icon:'prev',shortcut:s.prefs.mmdKeys?'Ctrl+ArrowLeft':'J',run:()=>send('jump',{forward:false})},
+      {label:s.project.active===0?t('次のカットへ','Next cut'):t('次のキーへ','Next key'),icon:'next',shortcut:s.prefs.mmdKeys?'Ctrl+ArrowRight':'K',run:()=>send('jump',{forward:true})},
       ...sceneOnly([key.select,key.duplicate,key.columns,t('キーの移動と伸縮','Move and stretch keys'),
         key.timing,key.earlier,key.later,key.reverse,key.fit]),
       '',t('表示範囲','Time view'),
@@ -592,7 +592,7 @@ function Editor({s}:{s:Workspace}){
         tip={t('未登録の変更を確認','Review pending changes')+' ('+s.flags.pending+')'} onClick={()=>pane.set('pending-keys')}>
         <strong role="status">{t('未登録','Pending')} {s.flags.pending}</strong></Btn>}
       <span className="text">{s.compositeOpen?t('コンポジット　レイヤー ','Compositing · Layers ')+s.compositing.layers.length:
-        assembling?<>{s.project.name}　{t('シーン数 ','Scenes ')}{s.project.scenes.length}　{t('区間数 ','Cuts ')}{s.project.cuts.length}</>:
+        assembling?<>{s.project.name}　{t('シーン数 ','Scenes ')}{s.project.scenes.length}　{t('カット数 ','Cuts ')}{s.project.cuts.length}</>:
         <>{s.actors[s.actor]?.name}　{s.dialogue?t('セリフ ','Phrases ')+s.dialogue.tracks.length:(s.events.rows.find(r=>JSON.stringify(r.target)===JSON.stringify(s.events.active))?.name??s.title)+'　'+t('選択','Selected')+' '+s.events.count}</>}</span>
       <span className="spring"/><button className="preview-info text" title={s.quality.profile!=='srgb'?t('色の確認','Preview color space'):t('描画方式とGPUの設定','Renderer and GPU settings')}
         onClick={()=>pane.set(s.quality.profile!=='srgb'?'quality':'quality-gpu')}>{s.quality.profile!=='srgb'&&displayColors[s.quality.profile]+' · '}{s.info?.gpu||gpu||t('画質','Quality')}</button></footer>

@@ -11,12 +11,12 @@ M3WE の「AI連携（MCP）」で「参照のみ」または「参照と編集�
 ## シーンとシーケンス
 
 1. `list_projects` で `activeProjectId` を確認し、以降の `projectId` に指定します。
-2. `get_sequence` でシーン、区間、選択状態と `revision` を取得します。区間が多い場合は `nextOffset` の数値を次の `offset` に渡します。
+2. `get_sequence` でシーン、カット、選択状態と `revision` を取得します。カットが多い場合は `nextOffset` の数値を次の `offset` に渡します。
 3. 編集には直近の応答の `projectId` と `revision` を添えます。手作業が入った場合は対象を確認し直してください。シーンの切り替えで `projectId` が変わります。
 4. `edit_scene` の `op` は `open`、`add`、`duplicate`、`rename`、`remove` です。新規作成と複製はそのシーンを開きます。シーケンスは `sceneId: 0` です。使用中のシーンは削除できません。
-5. シーケンスを開いて `edit_cut` を使います。`insert`、`move` は `before` の区間の前に挿入します。省略すると末尾です。`duplicate` は元のシーンを共有し、`detach` で切り離せます。`select`、`replace`、`split`、`trim`、`dissolve`、`delete` も使えます。
+5. シーケンスを開いて `edit_cut` を使います。`insert`、`move` は `before` のカットの前に挿入します。省略すると末尾です。`duplicate` は元のシーンを共有し、`detach` で切り離せます。`select`、`replace`、`split`、`trim`、`dissolve`、`delete` も使えます。
 
-例として、`{"op":"split","cutId":1,"at":60}` はシーケンスの 60 F で区間を分割します。`{"op":"dissolve","cutId":2,"frames":8}` は区間 2 の先頭を前の区間と 8 F 重ねます。実際の呼び出しでは各例に上記の ID と版を追加してください。保存は編集画面から行います。
+例として、`{"op":"split","cutId":1,"at":60}` はシーケンスの 60 F でカットを分割します。`{"op":"dissolve","cutId":2,"frames":8}` はカット 2 の先頭を前のカットと 8 F 重ねます。実際の呼び出しでは各例に上記の ID と版を追加してください。保存は編集画面から行います。
 
 ## キーと履歴
 

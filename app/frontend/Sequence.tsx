@@ -109,7 +109,7 @@ export function ProjectNav({s}:{s:Workspace}){
   ]
   const sequence:MenuItem[]=[
     {label:t('シーケンス名を変更…','Rename sequence…'),icon:'rename',run:()=>setRename({tab:s.tab,id:0})},
-    ...(!scene&&p.cuts.length?['',t('区間へ移動','Go to cut'),...p.cuts.map(c=>({
+    ...(!scene&&p.cuts.length?['',t('カットへ移動','Go to cut'),...p.cuts.map(c=>({
       label:timeSpan(c)+'　'+byId(s,c.scene).name,checked:c.id===p.selected,icon:'sequence' as const,
       run:()=>selectCut(s,c,true),
     }))]:[]),
@@ -117,7 +117,7 @@ export function ProjectNav({s}:{s:Workspace}){
   const name=scene?source.name:p.name
   const sceneLabel=t('シーン','Scene'),sequenceLabel=t('シーケンス','Sequence')
   const tip=scene?t('シーン一覧・使用箇所・名前の変更','Scenes, uses and rename'):
-    t('シーケンス名の変更・区間やシーンへ移動','Rename sequence or go to a cut or scene')
+    t('シーケンス名の変更・カットやシーンへ移動','Rename sequence or go to a cut or scene')
   const items=scene?(uses.length?[...scenes,'',...positions]:scenes):[...sequence,'',...scenes]
   return <nav className="project-nav" aria-label={t('編集対象の切り替え','Editing scope')}>
     <Switch className="scope-switch" label={t('編集対象','Edit')} value={scene?'scene':'sequence'}
@@ -199,7 +199,7 @@ export function ProjectPanel({s}:{s:Workspace}){
             {label:renameLabel(),icon:'rename',run:()=>rename(id)},
             {label:t('シーンを複製','Duplicate scene'),icon:'copy',run:()=>editProject(s,'add',{copy:id})},
             {label:t('シーンを削除','Delete scene'),icon:'delete',disabled:!!uses.length||p.scenes.length<2,
-             hint:uses.length?t('このシーンを使っている区間を先に削除してください。','Remove the cuts that use this scene first.'):undefined,
+             hint:uses.length?t('このシーンを使っているカットを先に削除してください。','Remove the cuts that use this scene first.'):undefined,
              run:()=>editProject(s,'remove',{id})}
           ]}/>
         </div>
@@ -216,7 +216,7 @@ export function ProjectPanel({s}:{s:Workspace}){
       </div>
       <h3>{t('使用箇所','Used in sequence')}<span>{uses.length}</span></h3>
       {uses.map(c=><button key={c.id} aria-current={p.selected===c.id&&!media.layer} className="project-occurrence"
-        onClick={()=>{media.close();selectCut(s,c,true)}} title={t('この区間へ移動','Go to cut')}>
+        onClick={()=>{media.close();selectCut(s,c,true)}} title={t('このカットへ移動','Go to cut')}>
         <Icon name="sequence" size={14}/><span className="text">{timeSpan(c)}</span><Icon name="right" size={14}/>
       </button>)}
       {!uses.length&&<p className="project-note">{t('まだ使われていません','Not used yet')}</p>}
@@ -238,7 +238,7 @@ function transition(p:Project,c?:Piece){
   const join=outgoing?p.cuts[1]:c
   const max=join?dissolveLimit(p,join):0
   const tip=!join?t('シーケンスにシーンを2つ以上並べてください。','Add at least two scenes to the sequence.'):
-    outgoing?t('次の区間とのディゾルブ','Dissolve into next cut'):t('前の区間とのディゾルブ','Dissolve from previous cut')
+    outgoing?t('次のカットとのディゾルブ','Dissolve into next cut'):t('前のカットとのディゾルブ','Dissolve from previous cut')
   return {join,max,outgoing,tip}
 }
 function canSplit(p:Project,c:Piece,f:number){
@@ -267,7 +267,7 @@ function SequenceClock({s,c}:{s:Workspace,c:Piece}){
   const delta=Math.floor(playhead.use())-c.offset
   const inside=delta>=0&&delta<c.sourceLength
   const f=c.start+(inside?delta:0)
-  const label=inside?t('シーケンスの同じ位置を開く','Open this frame in the sequence'):t('シーケンスで区間の先頭を開く','Open the cut start in the sequence')
+  const label=inside?t('シーケンスの同じ位置を開く','Open this frame in the sequence'):t('シーケンスでカットの先頭を開く','Open the cut start in the sequence')
   return <Btn className="source-clock" tip={label+'　'+f+' F'} onClick={()=>editProject(s,'open',{id:0,cut:c.id})}>
     <span className="text">{inside?f+' F':t('範囲外','Outside')}</span>
   </Btn>
@@ -286,7 +286,7 @@ export function SourceContext({s,usage,x,w,wheel,reveal}:SourceScale & {s:Worksp
       <Menu icon="sequence" tip={t('シーケンスでの使用箇所','Uses in sequence')+'　'+hint(current)}
         items={[t('シーケンスでの使用箇所','Uses in sequence'),...items.map(u=>({
           label:name(u),hint:hint(u),checked:current===u,run:()=>focus(u.piece)}))]}>
-        <span className="text">{t('区間 ','Cut ')+current.index}</span>
+        <span className="text">{t('カット ','Cut ')+current.index}</span>
       </Menu>
       <SequenceClock s={s} c={current.piece}/>
       <Btn icon="play" tip={t('前後のカットを含めて再生し、このシーンに戻る','Play with adjacent cuts, then return to this scene')}
@@ -311,17 +311,17 @@ export function SourceShade({usage,x,w,top}:{top:number}&SourceScale){
   </div>
 }
 const reused=(s:Workspace,c:Piece)=>s.project.cuts.some(p=>p.id!==c.id&&p.scene===c.scene)
-const uniqueTip=()=>t('この区間のシーンを複製し、ほかの区間に影響を与えずに編集できるようにします。','Create a separate copy of the scene for this cut. Other cuts keep using the original.')
+const uniqueTip=()=>t('このカットのシーンを複製し、ほかのカットに影響を与えずに編集できるようにします。','Create a separate copy of the scene for this cut. Other cuts keep using the original.')
 
 export function cutActions(s:Workspace):MenuItem[]{
   const c=activeCut(s),disabled=!c||s.compositeOpen
   return [
     '',{label:t('シーンを編集','Edit scene'),icon:'scene',disabled,run:()=>c&&openSource(s,c)},
-    {label:t('区間を分割','Split scene cut'),icon:'split',disabled:disabled||!c||!canSplit(s.project,c,Math.floor(s.tick.at)),
+    {label:t('カットを分割','Split scene cut'),keywords:'区間を分割',icon:'split',disabled:disabled||!c||!canSplit(s.project,c,Math.floor(s.tick.at)),
       run:()=>{const at=Math.floor(playhead.get());if(c&&canSplit(s.project,c,at))return editProject(s,'split',{id:c.id,at})}},
-    {label:t('区間を複製（シーンを共有）','Duplicate cut with shared scene'),icon:'copy',disabled,run:()=>c&&editProject(s,'duplicate',{id:c.id})},
-    {label:t('この区間を独立','Make cut unique'),hint:uniqueTip(),disabled:disabled||!c||!reused(s,c),run:()=>c&&editProject(s,'detach',{id:c.id})},
-    {label:t('区間を削除','Remove scene cut'),icon:'delete',disabled,run:()=>c&&editProject(s,'delete',{id:c.id})}
+    {label:t('カットを複製（シーンを共有）','Duplicate cut with shared scene'),keywords:'区間を複製',icon:'copy',disabled,run:()=>c&&editProject(s,'duplicate',{id:c.id})},
+    {label:t('このカットを独立','Make cut unique'),hint:uniqueTip(),disabled:disabled||!c||!reused(s,c),run:()=>c&&editProject(s,'detach',{id:c.id})},
+    {label:t('カットを削除','Remove scene cut'),keywords:'区間を削除',icon:'delete',disabled,run:()=>c&&editProject(s,'delete',{id:c.id})}
   ]
 }
 export function SequenceInsert({s,scroll}:{s:Workspace,scroll:()=>void}){
@@ -335,13 +335,13 @@ export function SequenceTools({s}:{s:Workspace}){
   const frame=Math.floor(playhead.use())
   const {join,max,tip}=transition(s.project,c)
   return <div className="tl-group">
-      <Btn icon="split" tip={t('現在位置でシーンの区間を分割','Split scene at playhead')} disabled={!c||!canSplit(s.project,c,frame)}
+      <Btn icon="split" tip={t('現在位置でカットを分割','Split scene at playhead')} disabled={!c||!canSplit(s.project,c,frame)}
         onClick={()=>c&&editProject(s,'split',{id:c.id,at:frame})}>{t('分割','Split')}</Btn>
       <Btn icon="dissolve" disabled={!join||max<1} active={!!join?.blend} tip={tip}
         onClick={()=>join&&editProject(s,'dissolve',{id:join.id,frames:join.blend?0:Math.min(12,max)})}>
         {t('ディゾルブ','Dissolve')}{!!join?.blend&&' '+join.blend+' F'}</Btn>
-      {divider}<Btn icon="copy" disabled={!c} tip={t('元のシーンを共有して区間を複製　Ctrl＋D','Duplicate cut with shared scene  Ctrl+D')} onClick={()=>c&&editProject(s,'duplicate',{id:c.id})}/>
-      <Btn icon="delete" disabled={!c} tip={t('区間だけを削除して元のシーンを残す　Delete','Delete the cut and keep its source scene  Delete')} onClick={()=>c&&editProject(s,'delete',{id:c.id})}/>
+      {divider}<Btn icon="copy" disabled={!c} tip={t('元のシーンを共有してカットを複製　Ctrl＋D','Duplicate cut with shared scene  Ctrl+D')} onClick={()=>c&&editProject(s,'duplicate',{id:c.id})}/>
+      <Btn icon="delete" disabled={!c} tip={t('カットだけを削除して元のシーンを残す　Delete','Delete the cut and keep its source scene  Delete')} onClick={()=>c&&editProject(s,'delete',{id:c.id})}/>
     </div>
 }
 export function SequenceHeading({s}:{s:Workspace}){
@@ -356,8 +356,8 @@ export function SequenceHeading({s}:{s:Workspace}){
 export function SequenceTrackName({s}:{s:Workspace}){
   const m=useMedia()
   return <div className="track-row media-name" aria-current={!m.layer}><i/>
-    <button title={t('現在位置のシーン区間を選択','Select the scene cut at the playhead')} onClick={()=>{m.close();const c=at(s,playhead.get());if(c)selectCut(s,c)}}>
-      <Icon name="sequence" size={15}/><span className="text">{t('シーン','Scenes')}</span><span className="usage">{s.project.cuts.length}{t(' 区間',s.project.cuts.length===1?' cut':' cuts')}</span>
+    <button title={t('現在位置のカットを選択','Select the scene cut at the playhead')} onClick={()=>{m.close();const c=at(s,playhead.get());if(c)selectCut(s,c)}}>
+      <Icon name="sequence" size={15}/><span className="text">{t('シーン','Scenes')}</span><span className="usage">{s.project.cuts.length}{t(' カット',s.project.cuts.length===1?' cut':' cuts')}</span>
     </button>
   </div>
 }
@@ -413,7 +413,7 @@ export function SequenceLane({x,dx,w}:{x:(f:number)=>number,dx:number,w:number})
       const label=item.name+'　'+timeSpan(c)
       return <div className="assembly-cut" key={c.id} data-cut={c.id} data-selected={!m.layer&&c.id===s.project.selected}
           style={{left,width:Math.max(2,width)}}>
-        <button className="assembly-main" title={label+t('　ドラッグして区間を並べ替えます。ダブルクリックすると元のシーンを編集できます。','Drag to reorder cuts. Double-click a cut to edit its source scene.')}
+        <button className="assembly-main" title={label+t('　ドラッグしてカットを並べ替えます。ダブルクリックすると元のシーンを編集できます。','Drag to reorder cuts. Double-click a cut to edit its source scene.')}
           onPointerDown={e=>begin(e,c,'body')} onClick={e=>{if(!e.detail)choose(c,true)}} onDoubleClick={()=>openSource(s,c)}>
           <span style={{marginLeft:Math.max(mix,-left,0),maxWidth:Math.max(0,Math.min(width-nextMix,w-left)-Math.max(mix,-left,0)-14)}}>
             <strong className="text">{item.name}</strong>
@@ -455,13 +455,13 @@ function InstanceEffects({s,c}:{s:Workspace,c:Piece}){
     label:t(...names[k]),checked:stack.preset===k||k==='plain'&&!stack.layers.length,run:()=>choose(k)
   }))
   return <div className="instance-effects">
-    <h3>{t('区間エフェクト','Cut effects')}<span className="spring"/>
-      <Menu tip={t('この区間だけにエフェクトを追加','Add an effect to this cut only')} icon="plus" arrow={false} disabled={stack.layers.length>=16}
+    <h3>{t('カットエフェクト','Cut effects')}<span className="spring"/>
+      <Menu tip={t('このカットだけにエフェクトを追加','Add an effect to this cut only')} icon="plus" arrow={false} disabled={stack.layers.length>=16}
         items={(Object.keys(tools) as Kind[]).filter(k=>k!=='focus').map(kind=>({label:t(...tools[kind].name),run:()=>add(kind)}))}/>
     </h3>
     <div className="instance-look">
       <span>{t('プリセット','Preset')}</span>
-      <Menu tip={t('この区間のエフェクトを置き換え','Replace effects on this cut')} items={presetItems}>
+      <Menu tip={t('このカットのエフェクトを置き換え','Replace effects on this cut')} items={presetItems}>
         <span className="text">{stack.preset?t(...names[stack.preset]):stack.layers.length?t('カスタム','Custom'):t('未適用','None')}</span>
       </Menu>
     </div>
@@ -494,13 +494,13 @@ function InstanceEffects({s,c}:{s:Workspace,c:Piece}){
         </label>)}
       </details>)}
     </div>)}
-    <p className="project-note">{t('この区間だけに反映します。シーケンス全体の調整は「コンポジット」で行えます。','Only this cut is affected. Use Compositing to adjust the full sequence.')}</p>
+    <p className="project-note">{t('このカットだけに反映します。シーケンス全体の調整は「コンポジット」で行えます。','Only this cut is affected. Use Compositing to adjust the full sequence.')}</p>
   </div>
 }
 export function SequenceInspector({s}:{s:Workspace}){
   const c=activeCut(s)
   return <section className="project-panel">
-    <header className="heading"><Grip panel="properties"/>{t('シーン区間','Scene cut')}</header>
+    <header className="heading"><Grip panel="properties"/>{t('カット','Scene cut')}</header>
     {c?<CutProperties key={c.id} s={s} c={c}/>:<p className="project-note">{t('トラック上のシーンを選んでください。','Select a scene on the track.')}</p>}
   </section>
 }
@@ -517,7 +517,7 @@ function CutProperties({s,c}:{s:Workspace,c:Piece}){
       <strong className="text" title={item.name}>{item.name}</strong>
       <div className="project-pair">
         <span>{t('シーケンス上','In sequence')}　{timeSpan(c)}</span>
-        <Btn tip={t('区間の先頭に移動','Go to cut start')} icon="first" onClick={()=>editProject(s,'select',{id,jump:true})}>{t('先頭へ','Go to start')}</Btn>
+        <Btn tip={t('カットの先頭に移動','Go to cut start')} icon="first" onClick={()=>editProject(s,'select',{id,jump:true})}>{t('先頭へ','Go to start')}</Btn>
       </div>
     </div>
     <div className="project-pair cut-source">
@@ -527,8 +527,8 @@ function CutProperties({s,c}:{s:Workspace,c:Piece}){
           const label=scene.name+(freeze&&scene.id!==c.scene?t('　末尾を '+freeze+' F 保持','　Hold last frame for '+freeze+' F'):'')
           return {label,hint:label,checked:scene.id===c.scene,disabled:scene.id===c.scene,run:()=>editProject(s,'replace',{id,scene:scene.id})}
         })}>{t('差し替え','Replace')}</Menu>
-      <Btn tip={reused(s,c)?uniqueTip():t('このシーンはほかの区間では使われていません。','No other cut uses this scene.')}
-        icon="copy" disabled={!reused(s,c)} onClick={()=>editProject(s,'detach',{id})}>{t('区間を独立','Make unique')}</Btn>
+      <Btn tip={reused(s,c)?uniqueTip():t('このシーンはほかのカットでは使われていません。','No other cut uses this scene.')}
+        icon="copy" disabled={!reused(s,c)} onClick={()=>editProject(s,'detach',{id})}>{t('カットを独立','Make unique')}</Btn>
     </div>
     {held>0&&<p className="project-note cut-hold">{t('最後のフレームを '+held+' F 保持','Last frame held for '+held+' F')}</p>}
     <h3>{t('シーン内の範囲','Source range')}<span className="spring"/>
@@ -544,8 +544,8 @@ function CutProperties({s,c}:{s:Workspace,c:Piece}){
           onSet={frames=>editProject(s,'dissolve',{id:join.id,frames})}/> F</label>}
     </div>
     <div className="project-pair">
-      <Btn icon="left" tip={t('この区間をひとつ前に移動','Move cut earlier')} disabled={pos===0} onClick={()=>move(s.project.cuts[pos-1].id)}>{t('前に移動','Earlier')}</Btn>
-      <Btn tip={t('この区間をひとつ後に移動','Move cut later')} disabled={pos===s.project.cuts.length-1} onClick={()=>move(s.project.cuts[pos+2]?.id)}>{t('後に移動','Later')}<Icon name="right" size={14}/></Btn>
+      <Btn icon="left" tip={t('このカットをひとつ前に移動','Move cut earlier')} disabled={pos===0} onClick={()=>move(s.project.cuts[pos-1].id)}>{t('前に移動','Earlier')}</Btn>
+      <Btn tip={t('このカットをひとつ後に移動','Move cut later')} disabled={pos===s.project.cuts.length-1} onClick={()=>move(s.project.cuts[pos+2]?.id)}>{t('後に移動','Later')}<Icon name="right" size={14}/></Btn>
     </div>
     <InstanceEffects s={s} c={c}/>
   </div>

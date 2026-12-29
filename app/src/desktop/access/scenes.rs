@@ -5,12 +5,12 @@ use crate::desktop::sequence::Command;
 pub(super) fn register(add:&mut mcp::Register<'_>){
     let id=int(1, u32::MAX as i64);
     let frame=int(0,1_000_000);
-    add("get_sequence","全シーンと区間のID、使用範囲、ディゾルブを取得します。シーケンスは sceneId 0 です。",true,
+    add("get_sequence","全シーンとカットのID、使用範囲、ディゾルブを取得します。シーケンスは sceneId 0 です。",true,
         json!({"offset":int(0,4096),"limit":int(1,200)}),&[]);
-    add("edit_scene","シーンを開く・作成・複製・改名・削除します。open で sceneId 0 を開くと区間を編集できます。切り替え後は返された projectId を使います。",false,
+    add("edit_scene","シーンを開く・作成・複製・改名・削除します。open で sceneId 0 を開くとカットを編集できます。切り替え後は返された projectId を使います。",false,
         json!({"op":choices(&["open","add","duplicate","rename","remove"]),
         "sceneId":frame,"cutId":id,"name":string(80)}),&["op"]);
-    add("edit_cut","シーケンスの区間を編集します。before は挿入先の区間ID（省略で末尾）。split の at はシーケンス上、trim の offset は元シーン内。dissolve は指定した区間への入りです。",false,
+    add("edit_cut","シーケンスのカットを編集します。before は挿入先のカットID（省略で末尾）。split の at はシーケンス上、trim の offset は元シーン内。dissolve は指定したカットへの入りです。",false,
         json!({"op":choices(&["insert","move","select","duplicate","detach","replace","split","trim","dissolve","delete"]),
         "cutId":id,"sceneId":int(1,1_000_000),"before":id,"jump":{"type":"boolean"},
         "at":frame,"offset":frame,"length":int(1,1_000_001),"frames":frame}),&["op"]);
@@ -18,7 +18,7 @@ pub(super) fn register(add:&mut mcp::Register<'_>){
 
 pub(super) fn view(d:&Document,args:&Value)->Result<Value>{
     let mut project=d.project_view();
-    let rows=project["cuts"].as_array_mut().context("区間を取得できません")?;
+    let rows=project["cuts"].as_array_mut().context("カットを取得できません")?;
     let total=rows.len();
     let offset=mcp::number(args,"offset",0) as usize;
     let limit=mcp::number(args,"limit",100) as usize;
@@ -61,7 +61,7 @@ fn command(scene:bool,args:&Value)->Result<Command>{
         (false,"trim")=>(Trim{id:cut()?,offset:number("offset")?,length:optional("length")?},&["cutId","offset","length"]),
         (false,"dissolve")=>(Dissolve{id:cut()?,frames:number("frames")?},&["cutId","frames"]),
         (false,"delete")=>(Delete{id:cut()?},&["cutId"]),
-        _=>bail!("シーンまたは区間の操作を確認してください"),
+        _=>bail!("シーンまたはカットの操作を確認してください"),
     };
     ensure!(args.as_object().unwrap().keys().all(|k|matches!(k.as_str(),"op"|"projectId"|"revision")||fields.contains(&k.as_str())),
         "この操作で使わない項目が指定されています");
@@ -76,7 +76,7 @@ pub(super) fn edit(e:&mut Editor,name:&str,args:&Value)->Result<Value>{
         let d=e.d();
         let cuts=&d.book.as_ref().unwrap().meta.edit.cuts;
         let spans=d.spans(cuts)?;
-        let i=spans.iter().position(|s|s.cut.id==id).context("区間がありません")?;
+        let i=spans.iter().position(|s|s.cut.id==id).context("カットがありません")?;
         ensure!(i>0 && frames + spans.get(i+1).map_or(0,|s|s.blend) < spans[i].len,
             "前後のディゾルブが重ならない長さを指定してください");
     }

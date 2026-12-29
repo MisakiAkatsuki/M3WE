@@ -910,7 +910,7 @@ impl Document {
         anyhow::ensure!(self.is_sequence() && id!=0,"シーケンスから元シーンを選択してください");
         let book=self.book.as_mut().unwrap();
         anyhow::ensure!(book.meta.names.len()>1,"シーンを1つ以上残してください");
-        anyhow::ensure!(!book.meta.edit.cuts.iter().any(|c|c.scene==id),"シーケンスで使用中です。先に区間を取り除いてください");
+        anyhow::ensure!(!book.meta.edit.cuts.iter().any(|c|c.scene==id),"シーケンスで使用中です。先にカットを取り除いてください");
         let name=book.meta.names.remove(&id).ok_or_else(||anyhow::anyhow!("シーンが見つかりません"))?;
         let source=book.parked.remove(&id).unwrap();
         let last=book.meta.last_scene;

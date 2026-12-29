@@ -42,7 +42,7 @@ export function navigationEntries(s:Workspace,mode:Mode,search:()=>void,change:(
     const prevNext=(a:string,b:string,c:string,d:string)=>prev?t(a,c):t(b,d)
     add(time,h,prevNext('1フレーム戻る','1フレーム進む','Previous frame','Next frame'),()=>go(clock.get().at+dir))
     add(time,'Shift+'+h,prevNext('10フレーム戻る','10フレーム進む','Back 10 frames','Forward 10 frames'),()=>go(clock.get().at+dir*10))
-    add(time,'Ctrl+'+h,s.project.active===0?prevNext('前の区間へ','次の区間へ','Previous cut','Next cut'):prevNext('前のキーへ','次のキーへ','Previous key','Next key'),()=>send('jump',{forward:!prev}))
+    add(time,'Ctrl+'+h,s.project.active===0?prevNext('前のカットへ','次のカットへ','Previous cut','Next cut'):prevNext('前のキーへ','次のキーへ','Previous key','Next key'),()=>send('jump',{forward:!prev}))
     add(time,'Ctrl+'+v,prevNext('前のマーカーへ','次のマーカーへ','Previous marker','Next marker'),()=>step(dir),!markers.length)
     add(keys,v,prevNext('前のボーン','次のボーン','Previous bone','Next bone'),()=>chooseBone(dir),!editing||!bones.length)
     add(keys,prev?',':'.',prevNext('前のチャンネル','次のチャンネル','Previous channel','Next channel'),
