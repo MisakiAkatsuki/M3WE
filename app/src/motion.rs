@@ -985,7 +985,7 @@ pub(crate) fn decode_pmm(
     settings.frame = r.uint()?.min(1_000_000);
     r.take(4)?;
     settings.pmm_view.display_end=r.uint()?.min(1_000_000);
-    settings.pmm_view.display_offset=r.uint()?.min(1_000_000);
+    settings.pmm_view.editing_mode = crate::pmm_out::editing_mode(r.uint()?);
     let follow_target = r.byte()?;
     settings.looped = Some(r.byte()? != 0);
     settings.pmm_view.move_cursor=r.byte()?!=0;

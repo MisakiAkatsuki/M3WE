@@ -428,7 +428,8 @@ impl Output {
         self.word(0);
         let display_end = view.display_end.max(self.end).min(1_000_000);
         self.word(display_end);
-        self.word(view.display_offset.min(display_end));
+        // Editing mode belongs to the document, even if the actor slots changed.
+        self.word(d.pmm_view.export_editing_mode());
         self.byte(focus);
         self.flag(d.looped);
         self.flag(view.move_cursor);
@@ -1224,6 +1225,17 @@ fn validate_model(a: &Actor, current: &crate::model::Model) -> Result<()> {
     );
     Ok(())
 }
+// In selection mode MMD suppresses ground shadows and outlines. NONE lets
+// a newly exported project open with its full shading.
+const NO_EDIT: u32 = 2;
+
+pub(crate) fn editing_mode(value: u32) -> u32 {
+    match value {
+        0..=4 => value,
+        _ => NO_EDIT,
+    }
+}
+
 /// Per-scene playback, viewport and PMM editor settings.
 /// Object references stay in PMM slot order and are checked at output time.
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -1232,7 +1244,9 @@ pub struct View {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) origin: Option<origin::Reference>,
     pub display_end: u32,
-    pub display_offset: u32,
+    // Keep the existing .m3we key so saved selections survive round trips.
+    #[serde(rename = "display_offset")]
+    pub editing_mode: u32,
     pub info: bool,
     pub axes: bool,
     pub selected_model: u8,
@@ -1254,12 +1268,24 @@ pub struct ModelUi {
     pub scroll: u32,
     pub duration: u32,
 }
+impl View {
+    fn export_editing_mode(&self) -> u32 {
+        // PMM imports always carry the camera/model selector. Native projects
+        // saved by earlier versions have a zero placeholder, not a selection.
+        if self.camera.is_some() || self.origin.is_some() {
+            editing_mode(self.editing_mode)
+        } else {
+            NO_EDIT
+        }
+    }
+}
+
 impl Default for View {
     fn default() -> Self {
         Self {
             origin: None,
             display_end: 0,
-            display_offset: 0,
+            editing_mode: NO_EDIT,
             info: true,
             axes: true,
             selected_model: 0,
@@ -1716,6 +1742,28 @@ mod tests {
         assert!(ranks(&slots, &[0, 1, 2, 3], &[]).is_err());
         Ok(())
     }
+    #[test]
+    fn pmm_editing_mode_does_not_depend_on_timeline_length() -> Result<()> {
+        let mut scene = crate::scene::blank();
+        scene.end = 1;
+        let mut d = Document::new(scene, None);
+        assert_eq!(d.pmm_view.editing_mode, 2);
+        let legacy: View = serde_json::from_value(serde_json::json!({"display_offset": 0}))?;
+        assert_eq!(legacy.export_editing_mode(), 2);
+        let path = std::env::temp_dir().join("mode.pmm");
+        for mode in [2, 0, 1, 3, 4, u32::MAX] {
+            d.pmm_view = serde_json::from_value(serde_json::json!({
+                "camera": false, "display_offset": mode
+            }))?;
+            assert_eq!(serde_json::to_value(&d.pmm_view)?["display_offset"], mode);
+            let bytes = encode_project(&d)?;
+            let (_, settings) = crate::motion::decode_pmm(&path, &bytes, &Default::default(), None)?;
+            assert_eq!(settings.pmm_view.editing_mode, if mode <= 4 { mode } else { 2 });
+            assert_eq!(settings.pmm_view.display_end, 1);
+        }
+        Ok(())
+    }
+
     #[test]
     fn camera_light_shadow_new_file_roundtrip() -> Result<()> {
         let mut s = crate::scene::blank();
