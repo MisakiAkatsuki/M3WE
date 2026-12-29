@@ -139,13 +139,14 @@ async fn fetch(url: &str, limit: usize, timeout: u64, mut progress: impl FnMut(u
     Ok(bytes)
 }
 
-async fn check(window: &WebviewWindow) -> UpdateResult<Option<Update>> {
+async fn check(window: &WebviewWindow) -> UpdateResult<(Option<Update>, Value)> {
     #[cfg(target_os = "macos")]
     mac::installed()?;
     let updater = window.app_handle().updater_builder().target(TARGET)
         .build().map_err(|_| "config")?;
     let bytes = fetch(&feed(), MANIFEST_LIMIT, 12, |_, _| {}).await?;
     let raw: Value = serde_json::from_slice(&bytes).map_err(|_| "source")?;
+    let recent = history::recent(&raw, &window.app_handle().package_info().version.to_string());
     // Tauri compares numeric versions, rejects old/equal builds and requires
     // a signed version when restoring metadata. No client-supplied manifest.
     let release = updater.restore_update(raw).map_err(|error| match error {
@@ -153,7 +154,7 @@ async fn check(window: &WebviewWindow) -> UpdateResult<Option<Update>> {
         tauri_plugin_updater::Error::TargetsNotFound(_) => "unpublished",
         _ => "source",
     })?;
-    if let Some(u) = &release {
+    let details = if let Some(u) = &release {
         // Check the original spelling too, before URL normalization could
         // obscure a different path, credentials, port or manifest format.
         let entry = &u.raw_json["platforms"][TARGET];
@@ -162,8 +163,11 @@ async fn check(window: &WebviewWindow) -> UpdateResult<Option<Update>> {
             || !allowed(&u.version, TARGET, u.download_url.as_str()) {
             return Err("source")
         }
-    }
-    Ok(release)
+        json!({"release":history::describe(u).await})
+    } else {
+        json!({"recent":recent})
+    };
+    Ok((release, details))
 }
 
 async fn download(window: &WebviewWindow, update: &Update, id: u64, stop: oneshot::Receiver<()>)
@@ -224,14 +228,10 @@ pub(super) async fn update_control(
     let result=match (op.as_str(),candidate,ticket) {
         ("check",_,_)=>{
             let result=check(&window).await;
-            let details=match &result {
-                Ok(Some(update))=>history::describe(update).await,
-                _=>Value::Null,
-            };
             let mut s=slot.lock().map_err(|_|"busy")?;
             s.verified=None;
             s.current=None;
-            result.map(|release|{
+            result.map(|(release,details)|{
                 s.current=release;
                 details
             }).map_err(String::from)

@@ -3,6 +3,7 @@ import {getVersion} from '@tauri-apps/api/app'
 import {invoke} from '@tauri-apps/api/core'
 import {listen} from '@tauri-apps/api/event'
 import {Dialog} from './Panel'
+import {Icon} from './widgets'
 import {isMac} from './platform'
 import {UpdateTransfer} from './update-transfer'
 import {versionLabel} from './version'
@@ -12,18 +13,21 @@ import './updates.css'
 export const updatesSupported=isMac||navigator.userAgent.includes('Windows')
 
 type Changes={version:string,ja:string,en:string}
-type Candidate={version:string,notes?:string,history?:Changes[],incomplete?:boolean}
+type Notes={version:string,notes?:string,history?:Changes[]}
+type Candidate=Notes&{incomplete?:boolean}
+type CheckResult={release:Candidate,recent?:never}|{release?:never,recent:Notes|null}
 function legacyNotes(notes:string){
   const sections=notes.trim().match(/^### 日本語\r?\n([\s\S]+?)\r?\n### English\r?\n([\s\S]+)$/)
   return sections?t(sections[1].trim(),sections[2].trim()):notes
 }
-function UpdateNotes({release}:{release:Candidate}){
-  const title=t('新しいバージョン','New version')+'　'+versionLabel(release.version)
+function UpdateNotes({release,recent=false}:{release:Candidate,recent?:boolean}){
+  const title=(recent?'':t('新しいバージョン','New version')+'　')+versionLabel(release.version)
+  const label=recent?t('最近の更新','Recent updates'):t('更新内容','Release notes')
   if(!release.history?.length)return <>
     <strong>{title}</strong>
-    {release.notes&&<div className="update-notes" tabIndex={0}>{legacyNotes(release.notes)}</div>}
+    {release.notes&&<div className="update-notes" role="region" aria-label={label} tabIndex={0}>{legacyNotes(release.notes)}</div>}
   </>
-  return <div className="update-notes" role="region" aria-label={t('更新内容','Release notes')} tabIndex={0}>
+  return <div className="update-notes" role="region" aria-label={label} tabIndex={0}>
     {release.history.map((change,index)=><div className="update-version" key={change.version}>
       <h3>{index===0?title:versionLabel(change.version)}</h3>
       {t(change.ja,change.en)}
@@ -32,7 +36,7 @@ function UpdateNotes({release}:{release:Candidate}){
   </div>
 }
 type Step='idle'|'checking'|'current'|'available'|'download'|'cancelling'|'ready'|'install'|'error'
-type View={step:Step,release?:Candidate,error?:string,bytes?:number,total?:number}
+type View={step:Step,release?:Candidate,recent?:Notes|null,error?:string,bytes?:number,total?:number}
 type Settings={automatic:boolean,last:number,skip:string}
 const key='m3we.updates.v1'
 function read():Settings{
@@ -58,10 +62,10 @@ async function check(automatic=false){
   remember({last:Date.now()})
   view.set({step:'checking'})
   try {
-    const release=await command<Candidate|null>('check')
+    const {release,recent}=await command<CheckResult>('check')
     if(automatic&&(!preferences.get().automatic||preferences.get().skip===release?.version)&&pane.get()!=='updates'){
       view.set({step:'idle'})
-    }else view.set(release?{step:'available',release}:{step:'current'})
+    }else view.set(release?{step:'available',release}:{step:'current',recent})
   }catch(error){
     view.set(automatic&&pane.get()!=='updates'?{step:'idle'}:{step:'error',error:String(error)})
   }
@@ -137,7 +141,7 @@ export function UpdateStatus(){
   </button>
 }
 export function UpdatePanel(){
-  const {step,release,error,bytes=0,total}=view.use()
+  const {step,release,recent,error,bytes=0,total}=view.use()
   const prefs=preferences.use()
   const [version,setVersion]=useState('')
   useEffect(()=>{void getVersion().then(setVersion).catch(()=>{})},[])
@@ -148,7 +152,7 @@ export function UpdatePanel(){
     view.set({step:'idle'})
     close()
   }
-  return <Dialog title={t('M3WEの更新','M3WE updates')} width={release?.history?.length?560:446} close={close}>
+  return <Dialog title={t('M3WEの更新','M3WE updates')} width={560} close={close}>
     <div className="update-info">
       <strong>M3WE　{versionLabel(version)}</strong>
       <label><input type="checkbox" checked={prefs.automatic} onChange={e=>remember({automatic:e.target.checked})}/>{t('起動時に更新を確認','Check on startup')}</label>
@@ -156,10 +160,10 @@ export function UpdatePanel(){
     <p className="update-help">{prefs.automatic
       ?t('前回の確認から24時間以上たっていれば、起動時に新しいバージョンがあるか確認します。','M3WE checks for updates at startup if at least 24 hours have passed since the last check.')
       :t('「ヘルプ」→「更新を確認」で、いつでも新しいバージョンを確認できます。','Startup checks are off. You can still choose Help → Check for updates at any time.')}</p>
-    <p className="update-help">{t('「再起動して更新」を選ぶと、M3WE本体を更新します。After Effects用プラグインは個別に更新してください。','Select Restart and update to install the update. Update After Effects plug-ins separately.')}</p>
+    {release&&<p className="update-help">{t('「再起動して更新」を選ぶと、M3WE本体を更新します。After Effects用プラグインは個別に更新してください。','Select Restart and update to install the update. Update After Effects plug-ins separately.')}</p>}
     <section className="update-detail" aria-live="polite">
       {step==='checking'&&<strong>{t('更新を確認中…','Checking for updates…')}</strong>}
-      {step==='current'&&<strong>{t('最新のバージョンです。','You’re up to date.')}</strong>}
+      {step==='current'&&<strong className="update-current"><Icon name="check" size={17}/>{t('最新のバージョンです。','You’re up to date.')}</strong>}
       {release&&<>
         <UpdateNotes release={release}/>
         {step==='download'&&<><progress aria-label={t('ダウンロード','Download')} max={total||1} value={total?bytes:undefined}/>
@@ -170,6 +174,10 @@ export function UpdatePanel(){
       </>}
       {error&&<p role="status">{describe(error)}</p>}
     </section>
+    {step==='current'&&recent&&<section className="update-recent">
+      <strong>{t('最近の更新','Recent updates')}</strong>
+      <UpdateNotes release={recent} recent/>
+    </section>}
     <div className="strip update-actions">
       {step==='available'&&release&&<><button onClick={skip}>{t('このバージョンをスキップ','Skip this version')}</button>
         <button onClick={close}>{t('後で','Later')}</button>
