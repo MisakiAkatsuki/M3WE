@@ -32,8 +32,8 @@
 
 - 「MMD標準」で、半透明の材質に地面影が表示されない問題を修正しました。
 - 「MMD標準」で、モデルの高さによって輪郭線の太さがMMDと異なる問題を修正しました。カメラの距離と画角に合わせて、MMDに近い太さで描画するようにしました。
-- 透視をオフにしたときの構図をMMDに合わせ、カメラの距離で画面に収まる横幅を調整できるようにしました。既存の .m3we ファイルに保存された構図は維持されます。
-- M3WEで作成した作品をPMMに書き出したときに、MMDで輪郭線や地面影が見える状態で開くようにしました。読み込んだPMMの編集モードは維持されます。
+- 透視をオフにしたときの構図をMMDに合わせ、カメラの距離で画面に収まる横幅を調整できるようにしました。
+- M3WEで作成した作品をPMMに書き出したときに、MMDで輪郭線や地面影が見える状態で開くようにしました。
 - PMMへの書き出しでエッジの太さや色が変わる場合に、どのモデルの設定がどう変わるかを保存前に表示するようにしました。
 - Windows版のM3WE LinkとMMD Linkで、半透明の部分が暗くなる問題を修正しました。After Effectsを終了し、最新版のインストーラーでお使いのプラグインを更新してください。
 
@@ -41,8 +41,8 @@
 
 - Fixed missing ground shadows for translucent materials in “MMD standard”.
 - Fixed a difference in outline width that depended on model height in “MMD standard”. Outlines now scale with camera distance and field of view to match MMD more closely.
-- With perspective off, camera distance now sets the width of the view, as in MMD. Existing .m3we projects retain their saved framing.
-- PMMs exported from projects created in M3WE now open in MMD with outlines and ground shadows visible. Imported PMM files retain their original editing mode.
+- With perspective off, camera distance now sets the width of the view, as in MMD.
+- PMMs exported from projects created in M3WE now open in MMD with outlines and ground shadows visible.
 - Before exporting a PMM, M3WE now shows which models will have different outline widths or colors and how those settings will change.
 - Fixed darkened translucent areas in M3WE Link and MMD Link on Windows. Quit After Effects and use the latest installer to update your plug-ins.
 
@@ -52,7 +52,7 @@
 
 - 「シーン」メニューとプレビュー上部の描画スタイルに「エッジの太さと色」を追加しました。
 - モデルごとにエッジの太さを設定しやすくしました。「モデル基準」では元の太さに対する倍率を、「太さ固定」では出力時のピクセル数を指定できます。
-- エッジの色を色見本やカラーコードで指定できるようにしました。「指定色」を選ぶと、描画スタイルを変えても指定した色が維持されます。
+- エッジの色を色見本やカラーコードで指定できるようにしました。
 - 特定のPMXモデルを近くから見たときに、鼻や口元に余分な輪郭線が表示される問題を修正しました。
 - エッジの太さを固定したときに、あごと首の境目で輪郭線が途切れる問題を修正しました。
 
@@ -60,7 +60,7 @@
 
 - Added “Outline width and color” to the Scene menu and the rendering style menu above the preview.
 - Made it easier to set the outline width for each model. Use “Model scale” to scale the original width or “Fixed pixels” to set the width in output pixels.
-- You can now choose an outline color with the color picker or enter a hex code. With “Custom” selected, the color stays the same when you change rendering styles.
+- You can now choose an outline color with the color picker or enter a hex code.
 - Fixed extra outlines around the nose and mouth in close-ups of certain PMX models.
 - Fixed gaps in the outline where the chin overlaps the neck when using a fixed outline width.
 
@@ -93,12 +93,12 @@
 ### 日本語
 
 - PMD・PMXモデルで共通トゥーンの画像が見つからないときに、顔や衣装に不自然な灰色の影が出る問題を修正しました。
-- PMD・PMXモデルを単独で開いたときや空のシーンに追加したときに、カメラの初期位置を自動調整し、頭や装備まで画面に収まるようにしました。設定済みの構図は維持されます。
+- PMD・PMXモデルを単独で開いたときや空のシーンに追加したときに、カメラの初期位置を自動調整し、頭や装備まで画面に収まるようにしました。
 
 ### English
 
 - Fixed unnatural gray shadows on faces and clothing when M3WE could not find the shared toon textures for a PMD or PMX model.
-- When you open a PMD or PMX model on its own or add the first model to an empty scene, the camera now adjusts to fit the entire model, including headwear and equipment. Existing camera settings are preserved.
+- When you open a PMD or PMX model on its own or add the first model to an empty scene, the camera now adjusts to fit the entire model, including headwear and equipment.
 
 ## 20261228.3
 
@@ -151,22 +151,22 @@
 ### 日本語
 
 - 作品やモデルを開いたときに、MMDの共通トゥーンを自動検出するようにしました。モデル固有の画像を優先します。「プレビューの画質」→「スタイルと影」で検出先を確認したり、別のフォルダーを指定したりできます。
-- 「MMD互換」モードの物理演算で、関節のばねと回転の計算を改善しました。固定済みの動きはそのまま再生できます。
+- 「MMD互換」モードの物理演算で、関節のばねと回転の計算を改善しました。
 
 ### English
 
 - M3WE now automatically detects shared MMD toon textures when you open a project or model. Model-specific textures take priority. You can check the detected folder or choose another under Preview quality → Style and shadows.
-- Improved how MMD-compatible physics calculates joint spring forces and rotation. Previously baked motion plays back unchanged.
+- Improved how MMD-compatible physics calculates joint spring forces and rotation.
 
 ## 20261227.1
 
 ### 日本語
 
-- 表情エディターの正面ライトを調整し、顔の陰影を見やすくしました。シーンの照明や通常のレンダリング結果は変わりません。
+- 表情エディターの正面ライトを調整し、顔の陰影を見やすくしました。
 
 ### English
 
-- Adjusted the front light in the expression editor to make facial shading easier to see. Scene lighting and rendered output are unchanged.
+- Adjusted the front light in the expression editor to make facial shading easier to see.
 
 ## 20261226.4
 
