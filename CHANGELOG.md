@@ -1,5 +1,23 @@
 # M3WE の変更履歴
 
+## 20261229.3
+
+### 日本語
+
+- 「シーン」メニューとプレビュー上部の描画スタイルに「エッジの太さと色」を追加しました。
+- モデルごとにエッジの太さを設定しやすくしました。「モデル基準」では元の太さに対する倍率を、「太さ固定」では出力時のピクセル数を指定できます。
+- エッジの色を色見本やカラーコードで指定できるようにしました。「指定色」を選ぶと、描画スタイルを変えても指定した色が維持されます。
+- 特定のPMXモデルを近くから見たときに、鼻や口元に余分な輪郭線が表示される問題を修正しました。
+- エッジの太さを固定したときに、あごと首の境目で輪郭線が途切れる問題を修正しました。
+
+### English
+
+- Added “Outline width and color” to the Scene menu and the rendering style menu above the preview.
+- Made it easier to set the outline width for each model. Use “Model scale” to scale the original width or “Fixed pixels” to set the width in output pixels.
+- You can now choose an outline color with the color picker or enter a hex code. With “Custom” selected, the color stays the same when you change rendering styles.
+- Fixed extra outlines around the nose and mouth in close-ups of certain PMX models.
+- Fixed gaps in the outline where the chin overlaps the neck when using a fixed outline width.
+
 ## 20261229.2
 
 ### 日本語
