@@ -63,8 +63,9 @@ public:
         delete static_cast<TransferDevice*>(extra->input->gpu_data);
     }
     void transfer(PF_InData *in,A_u_long index,PF_EffectWorld *world,int stride,
-                  int left,int top,void *packed,size_t bytes,bool toAE,int depth,
+                  int left,int top,void *packed,size_t bytes,PixelTransfer flow,int depth,
                   const SharedFrame *shared=nullptr) const {
+        const bool toAE=flow!=PixelTransfer::Input;
         @autoreleasepool {
             const auto ref=in->effect_ref;
             Suite suite(in,kPFGPUDeviceSuite,kPFGPUDeviceSuiteVersion1);
