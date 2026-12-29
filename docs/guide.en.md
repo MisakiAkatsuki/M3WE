@@ -193,9 +193,11 @@ Open **Camera rig** and turn on **Enable rig** to follow a moving subject, orbit
 
 Choose **Scene → Add light**. A **Directional** light shines from a fixed direction. A **Point** light shines from a position you specify. **Ambient** light brightens the scene as a whole. Select a light in the Scene panel and use its properties to adjust the direction or position and the color.
 
-Select the model and open **Model → Materials & outlines** on the right. Choose **Material** to follow the model’s outline settings, **All** to outline every material, or **None** to hide outlines.
+Select a model and choose **Scene → Outline width and color**. You can also open these controls from the rendering style menu above the preview.
 
-Use **Model scale** to multiply the model’s original line widths. For the same width at different camera distances, choose **Fixed pixels** and enter the width in output pixels.
+- Choose **Material** to follow the model’s outline settings, **All** to outline every material, or **None** to hide outlines.
+- For **Outline width**, use **Model scale** to multiply the original line widths. For the same width at different camera distances, choose **Fixed pixels** and enter the width in output pixels.
+- For **Outline color**, choose **Custom** and click the swatch or enter a hex color such as `#28C5D3`. Choose **Material** to restore the original colors.
 
 ### Adjust and bake hair and clothing motion
 

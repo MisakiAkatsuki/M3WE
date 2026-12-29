@@ -4,6 +4,8 @@ import type {Workspace,Args} from './store'
 import {Btn,NumberBox,Switch,Icon} from './widgets'
 import type {Entry,MenuItem} from './widgets'
 import {easeOpen} from './Curves'
+import {enlarged} from './Dock'
+import {composing} from './typing'
 import './objects.css'
 import {openPmd} from './Pmd'
 
@@ -11,9 +13,22 @@ type Surface={edges:boolean,all_edges:boolean,width:number,fixed_width:boolean,w
   toon:boolean,sphere_maps:boolean,additive:boolean}
 export type Info={actor:number,version:string,opacity:number,soloSelection:boolean,visible:boolean,all:boolean,cast?:boolean,linkColor:boolean,surface:Surface,line:number,
   drawing:number[],computing:number[],frames:number[],ik:[number,string,boolean][]}
-export const objectPanel=shared('objects',false)
+export const objectPanel=shared<boolean|'outline'>('objects',false)
 export const item=(s:Workspace,cmd:string,data:Args={})=>send('object',{actor:s.actor,command:{cmd,...data}},s.tab)
 export const showObject=()=>{easeOpen.set(false);objectPanel.set(true)}
+
+export function outlineItem(s:Workspace):Entry{
+  return {label:t('エッジの太さと色','Outline width and color'),
+    keywords:'輪郭線 エッジ色 指定色 倍率 太さ固定 edge color outline width hex',
+    disabled:!s.object||s.project.active===0||s.compositeOpen||!!s.dialogue||!!s.library,
+    run:async()=>{
+      if(s.shelf&&!await scratch(s,'close'))return
+      if(enlarged.get()!=='properties')enlarged.set(null)
+      easeOpen.set(false)
+      objectPanel.set('outline')
+      if(s.prefs.layout.detached.includes('properties'))await send('layout',{change:{kind:'focus',panel:'properties'}},null)
+    }}
+}
 
 export function addAssetItems():MenuItem[]{
   return [
@@ -39,6 +54,7 @@ export function modelMenu(s:Workspace):MenuItem[]{
     {label:t('PMD編集・複製保存…','Edit PMD and save a copy…'),disabled:disabled||!s.actors[s.actor]?.pmd,run:openPmd},
     '',
     {label:t('モデルとアクセサリの設定','Model and accessory settings'),icon:'model',disabled,run:async()=>{if(!s.shelf||await scratch(s,'close'))showObject()}},
+    outlineItem(s),
     t('モデルの表示','Model visibility'),
     {label:t('選択に合わせて単独表示','Solo follows selection'),checked:s.object?.soloSelection??false,disabled,run:()=>item(s,'soloSelection')},
     {label:t('このモデルだけを表示','Only this model in work view'),disabled,run:()=>item(s,'hide',{index:s.actor,solo:true})},
@@ -62,26 +78,67 @@ export function Models({s}:{s:Workspace}){
       onClick={()=>item(s,'hide',{index:a.index,solo:false})}/>
   </div>)}</div>
 }
+function EdgeColor({color,onSet}:{color:number,onSet:(value:number)=>void}){
+  const [draft,setDraft]=useState<string|null>(null)
+  const cancel=useRef(false)
+  const hex='#'+color.toString(16).padStart(6,'0').toUpperCase()
+  const label=t('エッジ色のカラーコード','Outline color code')
+  const digits=draft?.trim().replace(/^#/,'')
+  const valid=digits!=null&&/^[0-9a-f]{6}$/i.test(digits)
+  return <div className="edge-code">
+    <input className="color-swatch" type="color" aria-label={t('エッジ色を選択','Choose outline color')}
+      title={t('エッジ色を選択','Choose outline color')} value={hex}
+      onChange={e=>onSet(Number.parseInt(e.target.value.slice(1),16))}/>
+    <input type="text" spellCheck={false} aria-label={label} title={label+'  #RRGGBB'} value={draft??hex}
+      aria-invalid={draft!==null&&!valid} onChange={e=>setDraft(e.target.value)}
+      onFocus={e=>{cancel.current=false;e.currentTarget.select()}}
+      onBlur={()=>{
+        if(!cancel.current&&valid)onSet(Number.parseInt(digits,16))
+        setDraft(null)
+      }}
+      onKeyDown={e=>{
+        if(composing(e))return
+        if(e.key==='Escape'){cancel.current=true;e.currentTarget.blur()}
+        if(e.key==='Enter'&&(draft===null||valid))e.currentTarget.blur()
+      }}/>
+  </div>
+}
 function Materials({s,o}:{s:Workspace,o:Info}){
   const f=o.surface
   const update=(patch:Partial<Surface>)=>item(s,'surface',{data:{...f,...patch}})
-  return <details open>
-    <summary>{t('材質と輪郭','Materials & outlines')}</summary>
+  const request=objectPanel.use()==='outline'
+  const section=useRef<HTMLDetailsElement>(null)
+  useLayoutEffect(()=>{
+    if(!request||!section.current)return
+    section.current.open=true
+    section.current.scrollIntoView({block:'start'})
+    section.current.querySelector('summary')?.focus({preventScroll:true})
+    objectPanel.set(true)
+  },[request])
+  return <details open ref={section} className="material-settings">
+    <summary>{t('材質とエッジ','Materials & outlines')}</summary>
     <div className="asset-grid">
+      {!s.drawing.edges&&<button onClick={()=>send('edges')}>{t('シーンの輪郭線を表示','Show scene outlines')}</button>}
       <Switch value={f.edges?f.all_edges?'all':'parts':'none'} change={v=>update({edges:v!=='none',all_edges:v==='all'})}
         options={[[ 'none',t('輪郭なし','None')],['parts',t('材質ごと','Material')],['all',t('全材質','All')]]}/>
-      <Switch value={f.fixed_width?'fixed':'model'} change={v=>update({fixed_width:v==='fixed'})}
-        options={[[ 'model',t('モデル基準','Model scale')],['fixed',t('太さ固定','Fixed pixels')]]}/>
-      <div className="material-line">
-        {f.fixed_width?t('出力時','Output'):t('倍率','Scale')}
-        {f.fixed_width
-          ?<NumberBox key="fixed" label={t('出力時の輪郭の太さ（px）','Outline width in output pixels')} v={f.width_px} min={0} max={32} precision={1} step={.1} disabled={!f.edges} onSet={width_px=>update({width_px})}/>
-          :<NumberBox key="model" label={t('輪郭の太さの倍率','Outline scale')} v={f.width} min={0} max={100} precision={2} step={.1} disabled={!f.edges} onSet={width=>update({width})}/>}
-        <span>{f.fixed_width?'px':t('倍','×')}</span>
-        <input className="color-swatch" type="color" aria-label={t('輪郭の色','Line color')} title={t('輪郭の色','Line color')} value={'#'+o.line.toString(16).padStart(6,'0')}
-          disabled={!f.edges} onChange={e=>update({line_color:Number.parseInt(e.target.value.slice(1),16)})}/>
-        <Btn tip={t('色の指定を解除','Restore material color')} disabled={f.line_color==null} onClick={()=>update({line_color:null})}>{t('元の色','Default')}</Btn>
-      </div>
+      <fieldset className="edge-controls" disabled={!f.edges}>
+        <Switch value={f.fixed_width?'fixed':'model'} change={v=>update({fixed_width:v==='fixed'})}
+          options={[['model',t('モデル基準','Model scale')],['fixed',t('太さ固定','Fixed pixels')]]}/>
+        <div className="material-line">
+          <span>{t('エッジの太さ','Outline width')}</span>
+          {f.fixed_width
+            ?<NumberBox key="fixed" label={t('出力時のエッジの太さ（px）','Outline width in output pixels')} v={f.width_px} min={0} max={32} precision={1} step={.1} disabled={!f.edges} onSet={width_px=>update({width_px})}/>
+            :<NumberBox key="model" label={t('エッジの太さの倍率','Outline scale')} v={f.width} min={0} max={100} precision={2} step={.1} disabled={!f.edges} onSet={width=>update({width})}/>}
+          <span>{f.fixed_width?'px':t('倍','×')}</span>
+        </div>
+        <div className="material-line edge-source">
+          <span>{t('エッジ色','Outline color')}</span>
+          <Switch label={t('エッジ色','Outline color')} value={f.line_color==null?'material':'custom'}
+            change={v=>update({line_color:v==='custom'?o.line:null})}
+            options={[['material',t('材質色','Material')],['custom',t('指定色','Custom')]]}/>
+        </div>
+        {f.line_color!=null&&<EdgeColor color={f.line_color} onSet={line_color=>update({line_color})}/>}
+      </fieldset>
       <div className="asset-options">
         {([['textures',t('テクスチャ','Textures')],['toon',t('トゥーン','Toon')],['sphere_maps',t('スフィアマップ','Sphere maps')],
           ['highlights',t('ハイライト','Highlights')],['additive',t('加算合成','Additive')]] as const).map(([k,label])=>

@@ -4,6 +4,7 @@ import {commandKey} from './platform'
 import {monitorItems,Overlay} from './Projector'
 import {useEffect,useLayoutEffect,useMemo,useRef,useState} from 'react'
 import {Grip} from './Dock'
+import {outlineItem} from './Objects'
 import {SceneEnd} from './SceneEnd'
 import {ProjectNav,SequenceHeading} from './Sequence'
 import {pane,clock,playhead,navigate,panelLabel,panelSides,send,t,burst,isLight,timecode,clamp,previewLabel,previewRates} from './store'
@@ -183,7 +184,8 @@ s.dialogue?<><Icon name="morph"/><strong className="text">{s.actors[s.actor]?.na
       <Menu className="viewer-look" tip={t('描画スタイル・輪郭線・影','Rendering style, outlines and shadows')+(look?' · '+look:'')} items={[
         t('描画スタイル','Rendering style'),
         ...styles.map(({look,label,hint})=>({label,hint,checked:s.drawing.look===look,run:()=>send('look',{look})})),
-        {label:t('輪郭線を描画','Draw outlines'),checked:s.drawing.edges,run:()=>send('edges')}, '',
+        {label:t('輪郭線を描画','Draw outlines'),checked:s.drawing.edges,run:()=>send('edges')},
+        outlineItem(s), '',
         t('影の方式','Shadow mode'),
         ...shades.map(([style,label])=>({label,checked:style===s.shadows,disabled:style==='dxr'&&dxrUnavailable,run:()=>send('shadows',{style})})), '',
         {label:t('スタイルと影の設定…','Style and shadow settings…'),run:()=>pane.set('quality-style')},

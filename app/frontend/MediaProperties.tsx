@@ -1,4 +1,5 @@
-import type {ReactNode} from 'react'
+import {useLayoutEffect,type ReactNode} from 'react'
+import {objectPanel} from './Objects'
 import {Grip} from './Dock'
 import {Btn,Icon,NumberBox} from './widgets'
 import {send,t} from './store'
@@ -61,6 +62,8 @@ function CameraProperties({shot:q}:{shot:Shot}){
 }
 export function MediaProperties({children}:{children:ReactNode}){
   const {desk,layer,shot,close}=useMedia()
+  const outline=objectPanel.use()==='outline'
+  useLayoutEffect(()=>{if(outline&&(layer||shot))close()},[outline,layer,shot,close])
   if(!layer&&!shot)return <>{children}</>
   return <section className="media-panel">
     <div className="strip media-head">

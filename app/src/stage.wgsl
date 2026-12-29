@@ -31,6 +31,8 @@ struct Material {
     tint_add:vec4f,
     sphere_add:vec4f,
     toon_add:vec4f,
+    // Close-up width multiplier, facial depth, explicit ink colour, reserved.
+    outline:vec4f,
 };
 
 @group(0) @binding(0) var<uniform> camera: Camera;
@@ -88,7 +90,7 @@ struct Vertex {
     @location(3) opacity: f32,
     @location(4) extra_uv:vec2f,
     @location(5) edge_scale:f32,
-    @location(6) mouth_detail:f32,
+    @location(6) lip_radius:f32,
     @location(7) occlusion:f32,
 };
 
@@ -115,7 +117,7 @@ struct Surface {
         highlight = pow(saturate(dot(unit_normal(v.normal), unit_normal(h))), material.specular.w);
     }
     return Surface(camera.world_to_clip * vec4f(v.position, 1), v.position, v.normal, v.uv, v.opacity, v.extra_uv, cosine,
-        select(0.,1.,v.mouth_detail>0.), v.occlusion, first, highlight);
+        select(0.,1.,v.lip_radius!=0.), v.occlusion, first, highlight);
 }
 
 // Four rotated pairs cover both axes without a screen-space noise pattern.
@@ -584,7 +586,7 @@ struct MapVertex {
     // The stencil already tests the expanded ink. Sample the actual wall,
     // without displacing its position or filling across a lip morph.
     let clip=camera.world_to_clip*vec4f(v.position,1.);
-    let covered=v.edge_scale>0. && v.mouth_detail<=0.;
+    let covered=v.edge_scale>0. && v.lip_radius==0.;
     let opacity=select(0.,v.opacity*material.edge_color.a,covered);
     return MapVertex(clip,v.position,-v.normal,v.uv,opacity,id>>24u,id&0xffffffu);
 }
@@ -660,32 +662,41 @@ fn outline_vertex(v:Vertex,layer:u32)->OutlineVertex {
     let output_per_world=camera.output_pixels.w/center.w;
     // The supplemental contour at a moving jaw crosses a steep depth
     // discontinuity. Spread its coverage over at least one raster pixel.
-    let inset=contour && v.mouth_detail>0.;
+    let moving=v.lip_radius!=0.;
+    let inset=contour && moving;
     let floor_width=1.25*camera.output_pixels.y/max(1.,f32(camera.light_count.w));
     let min_width=select(camera.output_pixels.z,floor_width,inset);
     let style=camera.shadow_params.z;
     let style_scale=select(1.,select(0.77,0.42,style>1.5),style>0.5);
     let fixed_width=material.accessory.z<0.;
+    let face=material.outline.y>0.;
     let base_width=0.026;
     let model_width=base_width*style_scale*material.accessory.z*min(edge_scale,100.);
     // The two sides of a closed mouth can be closer than a pixel. Preserve
     // the authored extrusion on lip morphs so the inner wall cannot poke
     // through the painted line when the camera pulls back.
-    if !fixed_width && contour && !added_contour && v.mouth_detail<=0. {
+    if !fixed_width && contour && !added_contour && !moving {
         return OutlineVertex(center,0.);
     }
-    if !fixed_width && layer==0u && v.mouth_detail>0. {
+    if !fixed_width && layer==0u && moving && !face {
         var lip=camera.world_to_clip*vec4f(v.position+v.normal*model_width,1.);
         lip.z+=5e-6*lip.w;
         return OutlineVertex(lip,1.);
     }
-    let model_px=model_width*output_per_world;
+    var model_px=model_width*output_per_world;
+    if material.outline.x>0. {
+        // A height-based shell can grow past the nose and lips in close-ups.
+        // Limit a unit face stroke to 1/1000 of the output height before
+        // applying the material, vertex and user scales, independent of MSAA.
+        let pen=camera.output_pixels.y*0.001*material.outline.x;
+        model_px=min(model_px,pen*min(edge_scale,100.));
+    }
     let pixels=select(model_px,-material.accessory.z,fixed_width);
     if layer==1u {
         // A subpixel width changes the coverage of the strip outside the
         // silhouette, not of the unexpanded back face inside an open mesh.
         // Do not turn the closed lips or a disabled stroke into a solid cap.
-        if pixels<=0. || v.mouth_detail>0. || (!fixed_width && pixels>=min_width) {
+        if pixels<=0. || moving || (!fixed_width && pixels>=min_width) {
             return OutlineVertex(center,0.);
         }
         if fixed_width && pixels>=min_width {
@@ -698,10 +709,10 @@ fn outline_vertex(v:Vertex,layer:u32)->OutlineVertex {
     let extent=max(pixels,min_width);
     var width=select(extent,max(min_width,0.85*extent),contour);
     var coverage=pixels/extent;
-    if v.mouth_detail>0. {
+    if moving {
         // Fade the supplementary hull only at tight bends, in output
         // pixels. Export supersampling must not change this decision.
-        let radius=v.mouth_detail*output_per_world;
+        let radius=abs(v.lip_radius)*output_per_world;
         let room=smoothstep(3.85,6.1,radius);
         width=min(width,0.30*radius)*room;
         coverage*=room;
@@ -743,10 +754,16 @@ fn outline_vertex(v:Vertex,layer:u32)->OutlineVertex {
         // pull a rear-facing triangle out through the visible surface.
         setback+=1.7*width*saturate(-dot(v.normal,forward));
     }
+    if face {
+        // At a fixed output width a moving jaw must still clear the neck.
+        // Creases in front of it still need the full depth allowance.
+        let depth=select(material.outline.y*output_per_world,0.,fixed_width && v.lip_radius<0.);
+        setback=max(setback,max(depth,4.*extent));
+    }
     // Convert locally to clip depth, including orthographic views. A
     // constant depth bias can bury the entire line at a distance.
     let slope=abs(dz.z-dz.w*(center.z/center.w));
-    let guard=select(2.e-7,5.e-6,v.mouth_detail>0.);
+    let guard=select(2.e-7,5.e-6,moving);
     clip.z+=max(guard*center.w,slope*(setback/output_per_world));
     return OutlineVertex(clip,coverage);
 }
@@ -763,6 +780,7 @@ fn outline_vertex(v:Vertex,layer:u32)->OutlineVertex {
     if camera.matte_ids.x > 0.0 {
         return matte_color(a);
     }
+    if material.outline.z>0.5 { return vec4f(material.edge_color.rgb,a); }
     let ink_tint = select(0.0,select(0.29,0.39,camera.shadow_params.z>1.5),camera.shadow_params.z>0.5);
     let base = saturate(color.rgb * material.diffuse.rgb);
     return vec4f(mix(material.edge_color.rgb,base,ink_tint), a);
