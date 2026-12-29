@@ -6,11 +6,13 @@
 
 - 更新画面で、前日以前の分も含め、未適用の変更点をバージョンごとに確認できるようにしました。
 - 更新内容が長い場合に、文章が途中で切れる問題を修正しました。
+- 最新版でも「ヘルプ」→「更新を確認…」から直近5版分の更新内容を確認できるようにしました。
 
 ### English
 
 - The update window now lists changes by version for all updates you haven’t installed, including those released on earlier days.
 - Fixed an issue that cut off long release notes.
+- You can now review the last five releases under Help → Check for updates… even when M3WE is up to date.
 
 ## 20261229.5
 
