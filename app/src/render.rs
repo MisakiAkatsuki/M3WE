@@ -512,7 +512,8 @@ struct SurfaceVertex {
     uv: [f32; 2],
     extra_uv: [f32; 2],
     edge_scale: f32,
-    // Local curvature radius in model units, or zero outside moving lips.
+    // Magnitude is the local bend radius, zero outside mouth morphs.
+    // Negative marks the lower jaw. Keep the same stride for skinning and ray tracing.
     mouth_detail: f32,
 }
 
@@ -574,20 +575,26 @@ fn eye_vertices(model: &Model) -> Vec<bool> {
 
 // Use the shallowest span of the animated features as a depth allowance.
 // Rest geometry keeps it stable through blinks, speech and head rotation.
-fn face_depth(model: &Model, indices: &[u32], eyes: &[bool], surface: &[SurfaceVertex]) -> f32 {
+fn mark_face(model: &Model, indices: &[u32], eyes: &[bool], surface: &mut [SurfaceVertex]) -> f32 {
     if eyes.is_empty() { return 0.; }
     let mut lo = Vec3::splat(f32::INFINITY);
     let mut hi = Vec3::splat(f32::NEG_INFINITY);
     let (mut part_lo, mut part_hi) = (lo, hi);
-    let (mut eye, mut lip) = (false, false);
+    let mut eye = false;
+    let mut lip_sum = Vec3::ZERO;
+    let mut lip_count = 0u32;
     for &i in indices {
         let i = i as usize;
         let p = model.vertices[i].pos;
         part_lo = part_lo.min(p);
         part_hi = part_hi.max(p);
-        if eyes[i] || surface[i].mouth_detail > 0. {
-            eye |= eyes[i];
-            lip |= surface[i].mouth_detail > 0.;
+        eye |= eyes[i];
+        let moving = surface[i].mouth_detail != 0.;
+        if moving {
+            lip_sum += p;
+            lip_count += 1;
+        }
+        if eyes[i] || moving {
             lo = lo.min(p);
             hi = hi.max(p);
         }
@@ -595,8 +602,19 @@ fn face_depth(model: &Model, indices: &[u32], eyes: &[bool], surface: &[SurfaceV
     // A single material can cover both the head and the entire body.
     // Don't apply the facial stroke to a sheet that extends far beyond it.
     let span = hi - lo;
-    if !eye || !lip || (part_hi - part_lo).max_element() > 2. * span.max_element() {
+    if !eye || lip_count == 0 || span.min_element() <= 0.
+        || (part_hi - part_lo).max_element() > 2. * span.max_element() {
         return 0.;
+    }
+    // PMX faces forward along -Z. The part of the moving surface below and
+    // behind the mouth follows the jaw, which can sit just in front of a neck.
+    let center = lip_sum / lip_count as f32;
+    for &i in indices {
+        let p = model.vertices[i as usize].pos;
+        let radius = &mut surface[i as usize].mouth_detail;
+        if *radius > 0. && p.y < center.y && p.z > center.z {
+            *radius = -*radius;
+        }
     }
     span.min_element()
 }
@@ -606,7 +624,7 @@ fn outline_depth_only_applies_to_a_local_pmx_face() {
     use crate::model::{Morph, Vertex as SourceVertex};
     let mut model = Model {
         pmx: true,
-        vertices: [Vec3::ZERO, Vec3::X, Vec3::new(0., 1., 0.5), -Vec3::Y * 8.]
+        vertices: [Vec3::new(0., 0., 0.5), Vec3::new(1., 0.5, 0.), Vec3::Y, -Vec3::Y * 8.]
             .map(|pos| SourceVertex { pos, ..Default::default() }).to_vec(),
         indices: vec![0, 1, 2, 1, 3, 2],
         morphs: vec![
@@ -619,12 +637,17 @@ fn outline_depth_only_applies_to_a_local_pmx_face() {
     assert!(mark_mouth_detail(&mut surface, &model));
     let eyes = eye_vertices(&model);
     assert_eq!(eyes, [false, false, true, false]);
-    assert_eq!(face_depth(&model, &[0, 1, 2], &eyes, &surface), 0.5);
-    assert_eq!(face_depth(&model, &model.indices, &eyes, &surface), 0.);
-    assert_eq!(face_depth(&model, &[0, 1, 2], &[false; 4], &surface), 0.);
-    assert_eq!(face_depth(&model, &[0, 1, 2], &eyes, &[SurfaceVertex::zeroed(); 4]), 0.);
+    let before = surface.map(|s| s.mouth_detail);
+    assert_eq!(mark_face(&model, &model.indices, &eyes, &mut surface), 0.);
+    assert_eq!(mark_face(&model, &[0, 1, 2], &[false; 4], &mut surface), 0.);
+    assert_eq!(mark_face(&model, &[0, 1, 2], &eyes, &mut [SurfaceVertex::zeroed(); 4]), 0.);
+    assert_eq!(surface.map(|s| s.mouth_detail), before);
+    for _ in 0..2 {
+        assert_eq!(mark_face(&model, &[0, 1, 2], &eyes, &mut surface), 0.5);
+        assert_eq!(surface.map(|s| s.mouth_detail), [-before[0], before[1], 0., 0.]);
+    }
     model.pmx = false;
-    assert_eq!(face_depth(&model, &[0, 1, 2], &eye_vertices(&model), &surface), 0.);
+    assert_eq!(mark_face(&model, &[0, 1, 2], &eye_vertices(&model), &mut surface), 0.);
 }
 
 #[test]
@@ -3840,11 +3863,6 @@ impl Uploader {
             if cfg!(target_os = "macos") || compute.is_some() {
                 vertex_usage |= gpu::BufferUsages::STORAGE;
             }
-            let surface_buffer = self.device.create_buffer_init(&gpu::util::BufferInitDescriptor {
-                label: Some("UV and edge widths"),
-                contents: bytemuck::cast_slice(&original_uv),
-                usage: vertex_usage,
-            });
             let vertices = vec![Vertex::zeroed(); model.vertices.len()];
             let vertex_buffer = self.device.create_buffer(&gpu::BufferDescriptor {
                 label: Some("Posed vertices"),
@@ -3986,7 +4004,7 @@ impl Uploader {
                 }
                 let indices = &model.indices[range.start as usize..range.end as usize];
                 let has_lip_morph = has_lips && indices.iter()
-                    .any(|&i| original_uv[i as usize].mouth_detail > 0.);
+                    .any(|&i| original_uv[i as usize].mouth_detail != 0.);
                 parts.push(Part {
                     // The same shell must face the camera in the viewport and
                     // the export, or a lamp will brighten the wrong side of the set.
@@ -4005,7 +4023,7 @@ impl Uploader {
                     // Determine this once on upload. Model-relative ink needs
                     // the extra silhouette only on animated facial materials.
                     has_lip_morph,
-                    face_depth: if has_lip_morph { face_depth(model, indices, &eyes, &original_uv) } else { 0. },
+                    face_depth: if has_lip_morph { mark_face(model, indices, &eyes, &mut original_uv) } else { 0. },
                     cast_shadow: mat.cast_shadow,
                     indices: range,
                     material,
@@ -4039,6 +4057,11 @@ impl Uploader {
                     });
                 ((high - low) / 16.).max(0.00001)
             };
+            let surface_buffer = self.device.create_buffer_init(&gpu::util::BufferInitDescriptor {
+                label: Some("UV and edge widths"),
+                contents: bytemuck::cast_slice(&original_uv),
+                usage: vertex_usage,
+            });
             meshes.push(Mesh {
                 #[cfg(target_os = "macos")]
                 triangles: triangle::bind(&self.device, &self.triangle_layout, &indices, &vertex_buffer, &surface_buffer)?,
