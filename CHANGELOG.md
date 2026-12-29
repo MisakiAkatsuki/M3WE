@@ -1,5 +1,25 @@
 # M3WE の変更履歴
 
+## 20261229.4
+
+### 日本語
+
+- 「MMD標準」で、半透明の材質に地面影が表示されない問題を修正しました。
+- 「MMD標準」で、モデルの高さによって輪郭線の太さがMMDと異なる問題を修正しました。カメラの距離と画角に合わせて、MMDに近い太さで描画するようにしました。
+- 透視をオフにしたときの構図をMMDに合わせ、カメラの距離で画面に収まる横幅を調整できるようにしました。既存の .m3we ファイルに保存された構図は維持されます。
+- M3WEで作成した作品をPMMに書き出したときに、MMDで輪郭線や地面影が見える状態で開くようにしました。読み込んだPMMの編集モードは維持されます。
+- PMMへの書き出しでエッジの太さや色が変わる場合に、どのモデルの設定がどう変わるかを保存前に表示するようにしました。
+- Windows版のM3WE LinkとMMD Linkで、半透明の部分が暗くなる問題を修正しました。After Effectsを終了し、最新版のインストーラーでお使いのプラグインを更新してください。
+
+### English
+
+- Fixed missing ground shadows for translucent materials in “MMD standard”.
+- Fixed a difference in outline width that depended on model height in “MMD standard”. Outlines now scale with camera distance and field of view to match MMD more closely.
+- With perspective off, camera distance now sets the width of the view, as in MMD. Existing .m3we projects retain their saved framing.
+- PMMs exported from projects created in M3WE now open in MMD with outlines and ground shadows visible. Imported PMM files retain their original editing mode.
+- Before exporting a PMM, M3WE now shows which models will have different outline widths or colors and how those settings will change.
+- Fixed darkened translucent areas in M3WE Link and MMD Link on Windows. Quit After Effects and use the latest installer to update your plug-ins.
+
 ## 20261229.3
 
 ### 日本語
