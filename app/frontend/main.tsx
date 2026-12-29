@@ -46,7 +46,7 @@ import {ModelAdd} from './ModelAdd'
 import {physicsSection,sections} from './Physics'
 import {Timeline} from './Timeline'
 import {TimePanel,keyCommands,rangeItems,playItems,openTime,addMarker} from './TimeTools'
-import {DialogueList,singingImport} from './Dialogue'
+import {DialogueList,singingImport,voicevoxImport} from './Dialogue'
 import {Library,catalog} from './Library'
 import {MouthPanel} from './MouthPanel'
 import {Backdrop,WorkBackdrop,openWorkBackground} from './Backdrop'
@@ -100,6 +100,7 @@ function statusMenus(s:Workspace,change:(m:Mode)=>void,timelineLarge:boolean,mod
   const motion:Entry=importMotion(assembling)
   const pose:Entry={label:t('ポーズを読み込む（VPD）…','Import pose (VPD)…'),keywords:'ポーズ 読み込み pose import',disabled:assembling,run:()=>send('pickMotion',{kind:'pose'})}
   const score=singingImport()
+  const voicevox=voicevoxImport(s)
   const audio:Entry={label:s.audio.name&&!s.audio.assembled?t('音声を差し替え…','Replace audio…'):t('音声を読み込む…','Open audio…'),
     keywords:'WAV WAVE MP3 FLAC 音声 音楽 読み込み import audio sound',disabled:s.audio.loading,run:()=>sound('open')}
   const key=keyCommands(s),play=playItems(s)
@@ -215,7 +216,7 @@ function statusMenus(s:Workspace,change:(m:Mode)=>void,timelineLarge:boolean,mod
       '',
       {label:t('表情キーの一括編集…','Batch edit morph keys…'),disabled:morphsDisabled,run:()=>pane.set('batch')},
       ...adjustItems(s,['face']),
-      '',score
+      '',score,voicevox
     ])],
     [t('タイムライン','Timeline'),[
       ...sceneOnly([

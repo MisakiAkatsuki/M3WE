@@ -8,6 +8,7 @@ pub(super) enum MotionPicker {
     Motion,
     Pose,
     Score,
+    Voicevox,
 }
 
 #[derive(Deserialize)]
@@ -525,6 +526,10 @@ impl Editor{
                 let dialog=match kind {
                     MotionPicker::Motion=>dialog.add_filter("VMD",&["vmd"]),
                     MotionPicker::Pose=>dialog.add_filter("VPD",&["vpd"]),
+                    MotionPicker::Voicevox=>{
+                        self.pick_voicevox()?;
+                        return Ok(self.snapshot())
+                    }
                     MotionPicker::Score=>{
                         if let Some(path)=dialog.add_filter("VOCALOID",crate::vsq::EXTENSIONS).pick_file(){
                             self.picked("motion",&path);

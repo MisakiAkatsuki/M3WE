@@ -112,6 +112,7 @@ void (async()=>{
       ['import motion',/モーションを読み込む|Import motion/],
       ['.VSQX',/歌唱データ|Import vocal track/],
       ['VPR',/歌唱データ|Import vocal track/],['.vprx',/歌唱データ|Import vocal track/],
+      ['VOICEVOX',/VOICEVOX/],['.lab',/VOICEVOX/],
       ['クイックヘルプ',/クイックヘルプ|Quick Help/],['manual',/操作ガイド|User Guide/],
       ['公式サイト',/M3WE公式サイト|M3WE Website/],['GitHub',/GitHub/],
     ])await query(search,text,pattern)

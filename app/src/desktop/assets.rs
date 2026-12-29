@@ -24,6 +24,7 @@ pub(super) fn preload(paths:&[PathBuf])->Option<ProjectLoad>{
 
 pub(super) struct Batch {
     import_scene:bool,
+    voice_revision:Option<u64>,
     recovery:Option<(String,String)>,
     pub(super) ticket:u64, pub(super) tab:u64, actor:usize, frame:u32,
     paths:VecDeque<PathBuf>,
@@ -39,6 +40,7 @@ pub(super) enum Item {
     Model(Box<Actor>,bool),
     Motion(transfer::Source),
     Audio(PathBuf),
+    Voicevox(Box<crate::lip::voicevox::Take>),
     Plate(Box<ReadyBackdrop>),
     Score(PathBuf,Vec<crate::vsq::Part>),
 }
@@ -116,7 +118,21 @@ impl Editor {
         self.ticket+=1;
         let ticket=self.ticket;
         let d=self.d();
-        Ok(Batch{import_scene:false,recovery:None,ticket,tab:d.mcp_id,actor:d.actor,frame:d.frame,paths:paths.into()})
+        Ok(Batch{import_scene:false,voice_revision:None,recovery:None,ticket,tab:d.mcp_id,actor:d.actor,frame:d.frame,paths:paths.into()})
+    }
+    pub(super) fn pick_voicevox(&mut self)->Result<()> {
+        let d=self.d();
+        let en=d.english_ui;
+        ensure!(d.scene.actors.get(d.actor).is_some_and(|a|!a.model.morphs.is_empty()),
+            if en {"Select a model with mouth morphs first."} else {"口のモーフがあるモデルを選んでください。"});
+        let revision=d.changed;
+        let Some(path)=self.picker(d,"audio")
+            .set_title(if en {"Select a VOICEVOX WAV or LAB file"} else {"VOICEVOXのWAVまたはLABを選択"})
+            .add_filter("VOICEVOX (WAV + LAB)",&["wav","lab"]).pick_file() else{return Ok(())};
+        self.picked("audio",&path);
+        let mut batch=self.start_batch(vec![path])?;
+        batch.voice_revision=Some(revision);
+        self.submit_batch(batch,None)
     }
     fn read_next(&mut self,mut batch:Batch,initial:Option<ProjectLoad>)->Result<()> {
         let path=batch.paths.pop_front().context("ファイルを選択してください")?;
@@ -143,6 +159,8 @@ impl Editor {
                 project::local(&path,false).and_then(|path|
                     super::relocation::resolve_project(&path,en,&window,result.map(|d|*d)))
                     .map(|doc|Item::Project(Box::new(doc)))
+            }else if batch.voice_revision.is_some(){
+                crate::lip::voicevox::Take::read(&path,en).map(|v|Item::Voicevox(Box::new(v)))
             }else{read_item(path,en,&window,open,plate)};
             let _=tx.send(Mail::File{batch,result});
         })?;
@@ -195,6 +213,14 @@ impl Editor {
             return Ok(())
         }
         let destination=match item{
+            Item::Voicevox(take)=>{
+                let d=self.d();
+                ensure!(focus && !d.is_sequence() && d.actor==batch.actor && Some(d.changed)==batch.voice_revision,
+                    if d.english_ui {"The target changed. Select the model and try again."}
+                    else {"読み込み先が変わりました。モデルを選んでやり直してください。"});
+                self.place_voicevox(*take,batch.frame)?;
+                return Ok(())
+            }
             Item::Project(mut doc)=>{
                 if let Some((id,name))=batch.recovery.take(){
                     doc.name=name;

@@ -1,8 +1,9 @@
 import {commandKey} from './platform'
+import {listen} from '@tauri-apps/api/event'
 import {composing,editingText} from './typing'
 import {useState,useEffect,useRef,useMemo,useLayoutEffect} from 'react'
 import {Grip} from './Dock'
-import {shared,clamp,clock,navigate,doc,send,t,error} from './store'
+import {shared,clamp,clock,navigate,doc,send,t,error,panelLabel} from './store'
 import type {Workspace,Args} from './store'
 import {Btn,Menu,NumberBox} from './widgets'
 import type {Entry,MenuItem} from './widgets'
@@ -19,6 +20,9 @@ export type DialogueData={tracks:Phrase[],defaults:string[],blends:Part[][],star
 type Focus={slot:number|null,note:number,edges:number[],range:Range|null,split:boolean,ripple:boolean}
 const start:Focus={slot:null,note:0,edges:[],range:null,split:false,ripple:false}
 const choices=shared<Record<string,Focus>>('phrases',{})
+if(panelLabel==='main')void listen<[string,number,number]>('voicevox-placed',({payload:[tab,actor,slot]})=>{
+  choices.set({...choices.get(),[tab+'/'+actor]:{...start,slot}})
+})
 export const readFocus=shared('readFocus',0)
 export const vowels=['あ','い','う','え','お']
 export const pct=(n:number)=>Math.round(n*100)
@@ -81,6 +85,13 @@ export function singingImport():Entry{
   return {label:t('歌唱データを読み込む…','Import vocal track…'),alternateLabel:t('Import vocal track','歌唱データを読み込む'),icon:'open',
     keywords:'VSQ VSQX VPR VPRX VOCALOID VOCALOID2 VOCALOID3 VOCALOID4 VOCALOID5 VOCALOID6 VOCALOID7 ボカロ 歌詞 口パク 読み込み lyrics import lip sync',
     run:()=>send('pickMotion',{kind:'score'})}
+}
+
+export function voicevoxImport(s:Workspace):Entry{
+  return {label:t('VOICEVOXの音声と口パク…','VOICEVOX audio and lip sync…'),icon:'open',
+    alternateLabel:t('LAB VOICEVOX audio and lip sync','LAB VOICEVOXの音声と口パク'),
+    keywords:'音素 ボイスボックス 字幕 セリフ タイミング phoneme subtitle',
+    disabled:s.audio.loading,run:()=>send('pickMotion',{kind:'voicevox'})}
 }
 
 function SingingTrack({s,data,capable,action,update}:{s:Workspace,capable:boolean}&Pick<ReturnType<typeof usePhrases>,'data'|'action'|'update'>){
@@ -242,7 +253,7 @@ export function DialogueToolbar({s,fit,reveal}:{s:Workspace,fit:FrameView,reveal
     {label:t('間を削除','Delete pause'),disabled:!n?.pause||n.lock,run:()=>action({kind:'removePause',note,ripple})},
     '',{label:t('間の後ろも移動','Ripple pauses'),checked:ripple,run:()=>update({ripple:!ripple})},
     {label:t('均等に配置','Even spacing'),disabled:!q,run:()=>action({kind:'even'})},
-    '',score
+    '',score,voicevoxImport(s)
   ]
   return <>
     <div className="tl-group phrase-timing" role="group" aria-label={t('セリフの区間','Phrase range')}>

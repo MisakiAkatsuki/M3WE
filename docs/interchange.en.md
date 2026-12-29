@@ -39,6 +39,19 @@ If **Motion VMD…** shows a list of unmatched tracks, check the ones you want t
 
 In MMD, load the same model and select it before importing the motion or pose. Switch to camera and lighting controls to load the camera and light VMD. VMD files omit external parent assignments and cannot distinguish bones or morphs with identical names.
 
+### Create lip sync from VOICEVOX audio
+
+1. Export a WAV and a LAB from VOICEVOX. For a subtitle, export a TXT as well. Keep the files together with the same base name.
+2. In the scene, select the speaking model and move the playhead to where the audio should start.
+3. Choose **Expressions → VOICEVOX audio and lip sync…** and select the WAV or LAB. Confirm any replacement of existing scene audio. If a matching TXT is present, choose whether to add a subtitle.
+4. Play the phrase and adjust the opening and duration of each sound in the expression editor. The mouth closes during pauses. If the phrase overlaps another phrase on the same model, move the playhead and try again.
+
+The subtitle is a text layer spanning the audio. Edit its text and timing in Compositing. A single Undo removes the entire import.
+
+To use the result in MMD, export the model motion as VMD and load the audio separately. Save the project as `.m3we` to keep editing individual sounds.
+
+When using VOICEVOX audio, check the [VOICEVOX terms](https://voicevox.hiroshiba.jp/term/) and the [terms for your voice library](https://voicevox.hiroshiba.jp/). Include the required [credit](https://voicevox.hiroshiba.jp/qa/) in the video or its description.
+
 ### Create lip sync from a VOCALOID project
 
 Choose a `.vsq` file, a `.vsqx` file from VOCALOID 3 or 4, a `.vpr` file from VOCALOID 5 or 6, or a `.vprx` file from VOCALOID 7 (experimental).

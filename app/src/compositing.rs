@@ -1,6 +1,6 @@
 //! Non-destructive image adjustments. Tracks use the project's frame clock.
 //! Only the stack is saved. Wipes, mask inspection and drag previews are local.
-use anyhow::{Result, ensure};
+use anyhow::{Context, Result, ensure};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashSet};
 
@@ -79,6 +79,16 @@ pub struct Title {
 }
 
 impl Title {
+    pub(crate) fn new((w, h): (u32, u32), body: String) -> Self {
+        let channel = |value| Channel { value, keys: vec![] };
+        let size = ((h + 7) / 14).clamp(14, 320);
+        Self {
+            body, font: "Yu Gothic UI".into(), bold: true, size, spacing: 0, leading: 0,
+            align: Align::Center, fill: [255; 3], outline: [24, 28, 38], stroke: (size + 14) / 28,
+            shadow: 60, x: channel(w as f32 / 2.), y: channel((h as f32 * 0.8).round()),
+            rotation: channel(0.), scale: channel(100.),
+        }
+    }
     fn valid(&self) -> bool {
         self.body.chars().count()<=4096 && !self.body.contains('\0')
             && self.body.lines().count()<=128
@@ -365,6 +375,11 @@ impl Layer {
     }
 }
 impl Stack {
+    pub(crate) fn next_id(&self) -> Result<u32> {
+        self.layers.iter()
+            .flat_map(|l| std::iter::once(l.id).chain(l.effects.iter().map(|e| e.id)))
+            .max().unwrap_or(0).checked_add(1).context("レイヤーIDが上限です")
+    }
     pub fn is_empty(&self) -> bool {
         self.layers.is_empty()
     }

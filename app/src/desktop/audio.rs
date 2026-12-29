@@ -26,6 +26,58 @@ pub(super) enum Control {
 }
 
 impl Editor{
+    pub(super) fn place_voicevox(&mut self,take:crate::lip::voicevox::Take,start:u32)->Result<()> {
+        use rfd::{MessageButtons as Buttons,MessageDialog,MessageDialogResult as Reply};
+        let d=self.d();
+        let en=d.english_ui;
+        let id=d.mcp_id;
+        ensure!(!self.audio.owners.contains_key(&id),if en {"Wait for the audio to load."}
+            else {"音声の読み込みが終わるまでお待ちください。"});
+        ensure!(!d.has_drafts() && d.draft_count()==0, if en {"Record or discard your pending changes first."}
+            else {"未登録の変更を登録するか破棄してください。"});
+        let replace=d.output.audio.is_some() &&
+            (d.output.audio.as_ref()!=Some(&take.wav)||d.output.offset!=start as i32);
+        let txt=take.wav.with_extension("txt");
+        let caption=std::fs::symlink_metadata(&txt).is_ok();
+        let mut subtitle=false;
+        if replace || caption {
+            let mut prompt=if en {format!("Insert audio and lip sync at frame {start}.")}
+                else {format!("{start} F から音声と口パクを配置します。")};
+            if replace {
+                prompt.push_str(if en {"\nThis will replace the scene audio."}
+                    else {"\nこのシーンの音声を差し替えます。"});
+            }
+            let (yes,no,cancel)=if en {("With subtitle","Without subtitle","Cancel")}
+                else {("字幕あり","字幕なし","キャンセル")};
+            let buttons=if caption {
+                prompt.push_str(if en {"\n\nAdd the matching TXT as a subtitle?"}
+                    else {"\n\n同名のTXTから字幕も追加しますか？"});
+                Buttons::YesNoCancelCustom(yes.into(),no.into(),cancel.into())
+            }else{Buttons::OkCancel};
+            match MessageDialog::new().set_parent(&self.window).set_title("VOICEVOX")
+                .set_description(prompt).set_buttons(buttons).show(){
+                Reply::Yes if caption=>subtitle=true,
+                Reply::Custom(s) if s==yes=>subtitle=true,
+                Reply::No if caption=>{},
+                Reply::Custom(s) if s==no=>{},
+                Reply::Ok if !caption=>{},
+                _=>return Err(super::tasks::Cancelled.into()),
+            }
+        }
+        let ease=self.prefs.mouth_ease;
+        let (slot,track)=take.place(self.dm(),start,subtitle,ease)?;
+        self.play=None;
+        self.residency.play=None;
+        self.dm().seek(start);
+        self.audio.player.install(track);
+        self.audio.revision+=1;
+        self.sync_audio();
+        self.refresh_media_review(id);
+        self.starter=false;
+        self.show_expression(true);
+        let _=self.window.emit("voicevox-placed",(id.to_string(),self.d().actor,slot));
+        self.display_current()
+    }
     pub(super) fn audio_snapshot(&self)->Value{
         let d=self.d();
         let p=&self.audio.player;
