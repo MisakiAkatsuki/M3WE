@@ -3,6 +3,7 @@
 use super::*;
 use std::{future::{Future, poll_fn}, pin::pin, sync::Mutex};
 use tauri_plugin_updater::{Update, UpdaterExt};
+mod history;
 
 #[derive(Default)]
 pub(super) struct Staging {
@@ -223,13 +224,16 @@ pub(super) async fn update_control(
     let result=match (op.as_str(),candidate,ticket) {
         ("check",_,_)=>{
             let result=check(&window).await;
+            let details=match &result {
+                Ok(Some(update))=>history::describe(update).await,
+                _=>Value::Null,
+            };
             let mut s=slot.lock().map_err(|_|"busy")?;
             s.verified=None;
             s.current=None;
             result.map(|release|{
                 s.current=release;
-                s.current.as_ref().map(|r|json!({"version":r.version,"notes":r.body.as_deref()
-                    .unwrap_or_default().chars().take(5000).collect::<String>()})).unwrap_or(Value::Null)
+                details
             }).map_err(String::from)
         }
         ("download",Some(release),Some((id,stop)))=>{

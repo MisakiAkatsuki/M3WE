@@ -202,8 +202,8 @@ def prepare(label, inputs, output, expected=None):
     for name in (updates[0], updates[2]):
         shutil.copyfile(versioned / name, public / name)
     shutil.copyfile(feed / 'latest.json', public / 'latest.json')
-    info = json.loads((public / 'latest.json').read_text(encoding='utf-8'))
-    (output / 'notes.md').write_text(release_notes(label, info['notes']), encoding='utf-8')
+    daily = run('node', 'deploy/release.mjs', 'notes', label, capture=True)
+    (output / 'notes.md').write_text(release_notes(label, daily), encoding='utf-8')
     print('inputs-sha256: ' + digest)
     return digest
 

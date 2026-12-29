@@ -1,6 +1,7 @@
 // Verify a local Windows build or an offline two-platform feed. No network I/O.
 import fs from 'node:fs'
 import {release} from './calendar.mjs'
+import {publishedChanges,dailyNotes,compatibleNotes,historyPage,manifestLimit} from './changes.mjs'
 import {checkPayload} from './check-payload.mjs'
 import path from 'node:path'
 import assert from 'node:assert/strict'
@@ -38,12 +39,9 @@ assert.ok(read('app/src/desktop/updates.rs').includes('RELEASES: &str = "'+root+
 const win='M3WE_'+label+'_x64-setup.exe'
 const mac='M3WE_'+label+'_aarch64.app.tar.gz'
 const folder='v'+label
-const note=read('CHANGELOG.md').split(/^## /m).find(s=>s.startsWith(label+'\n')||s.startsWith(label+'\r\n'))
-assert.ok(note,'Missing release notes')
-const notes=note.slice(label.length).trim()
-assert(notes.length>0 && notes.length<=5000)
 const sha=buf=>createHash('sha256').update(buf).digest('hex')
 const command=process.argv[2]
+const changes=publishedChanges(read('CHANGELOG.md'),command==='notes' ? process.argv[3]??label : label)
 const dir=path.resolve(process.argv[3]||path.join(base,'app/target/release/bundle/windows'))
 function regular(file,max){
   const st=fs.lstatSync(file)
@@ -103,11 +101,20 @@ function metadata(combined,write){
   }
   const platforms={'windows-x86_64':update(packages,win)}
   if(combined)platforms['darwin-aarch64']=update(packages,mac)
-  const info={version,notes,platforms}
+  const info={version,notes:compatibleNotes(changes[0]),platforms,...historyPage(changes)}
   const manifest=path.join(dir,'latest.json')
-  if(write)fs.writeFileSync(manifest,JSON.stringify({...info,pub_date:new Date().toISOString()},null,2)+'\n')
-  const {pub_date,...actual}=JSON.parse(regular(manifest,64*1024).toString('utf8'))
+  if(write){
+    const data=JSON.stringify({...info,pub_date:new Date().toISOString()})+'\n'
+    assert(Buffer.byteLength(data)<=manifestLimit,'Update metadata is too large')
+    fs.writeFileSync(manifest,data)
+  }
+  const {pub_date,...actual}=JSON.parse(regular(manifest,manifestLimit).toString('utf8'))
   assert.equal(new Date(pub_date).toISOString(),pub_date)
+  // Earlier, already published manifests did not carry a history.
+  const {date,build}=changes[0]
+  if(!write && !('history' in actual) && (date<'20261229'||(date==='20261229' && build<=5))){
+    delete info.history
+  }
   assert.deepEqual(actual,info)
   const paths=files.map(f=>combined?folder+'/'+f:f).concat('latest.json')
   const sums=paths.map(f=>sha(fs.readFileSync(path.join(dir,f)))+'  '+f+'\n').join('')
@@ -119,6 +126,7 @@ function metadata(combined,write){
 switch(command){
   case 'version': console.log(version); break
   case 'label': console.log(label); break
+  case 'notes': console.log(dailyNotes(changes)); break
   case 'candidate': {
     const file=path.join(dir,win)
     checkPayload(file)
@@ -134,5 +142,5 @@ switch(command){
     assert(process.argv[3],'Expected a dedicated update directory')
     metadata(true,command==='stage'||command==='legacy')
     break
-  default: throw Error('Expected version, label, candidate, manifest, verify, stage, verify-stage, legacy or verify-legacy')
+  default: throw Error('Expected version, label, notes, candidate, manifest, verify, stage, verify-stage, legacy or verify-legacy')
 }
