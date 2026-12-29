@@ -135,7 +135,7 @@ function Basics(){
       [t('現在のフレーム','Current frame'),t('現在の画像を出力サイズでコピーするにはShift＋F12を押します。「書き出し」→「PNG保存」でファイル名を指定できます。F12を押すと前回のフォルダーに保存します。','Press Shift+F12 to copy the frame at the output size. Choose Export → Save PNG to specify a file name. Press F12 to save in the last folder.'),'png']
     ]],
     [t('M3WEの更新','M3WE updates'),[
-      [t('新しいバージョンを確認','Check for updates'),t('「ヘルプ」→「更新を確認」で、いつでも新しいバージョンを確認できます。初期設定では、前回の確認から24時間以上たっていれば起動時にも確認します。','Choose Help → Check for updates at any time. By default, M3WE also checks at startup if at least 24 hours have passed since the last check.'),'updates'],
+      [t('更新を確認','Check for updates'),t('「ヘルプ」→「更新を確認…」で、未適用の更新内容を確認できます。最新版では、最近の変更点を最大5版分表示します。初期設定では、前回の確認から24時間以上たっていれば起動時にも確認します。','Choose Help → Check for updates… to see what’s new in pending updates. If you’re up to date, you can review the last five releases. By default, M3WE also checks at startup if at least 24 hours have passed since the last check.'),'updates'],
       [t('更新をインストール','Install an update'),t('「ダウンロード」を押し、検証が終わったら作品をすべて保存します。ほかのM3WEと連携中のAfter Effectsを閉じ、「再起動して更新」を押します。After Effects用プラグインは個別に更新してください。','Click Download. Once M3WE has verified the file, save your projects and close other copies of M3WE and any linked After Effects sessions. Select Restart and update. Update After Effects plug-ins separately.'),'updates']
     ]]
   ]
