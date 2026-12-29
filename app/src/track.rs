@@ -890,6 +890,7 @@ impl Channel for CameraKey {
             distance: c.distance,
             fov: c.fov,
             perspective: c.perspective,
+            mmd_ortho: c.mmd_ortho,
             curves: [LINE; 6],
             ..Default::default()
         };
@@ -905,6 +906,7 @@ impl Channel for CameraKey {
             key.distance = a.distance + (b.distance - a.distance) * d;
             key.fov = a.fov + (b.fov - a.fov) * l;
             key.perspective = a.perspective;
+            key.mmd_ortho = a.mmd_ortho;
             key.parent = a.parent;
             key.mount = a.mount;
         }
@@ -2318,6 +2320,7 @@ impl Keys {
                     && a.distance == b.distance
                     && a.fov == b.fov
                     && a.perspective == b.perspective
+                    && a.mmd_ortho == b.mmd_ortho
                     && a.curves == b.curves
                     && linear(&a.curves)
             }),

@@ -455,6 +455,7 @@ impl Document {
                     distance: c.distance,
                     fov: c.fov,
                     perspective: c.perspective,
+                    mmd_ortho: c.mmd_ortho,
                     curves: [scene::LINE; 6],
                     ..Default::default()
                 }]);

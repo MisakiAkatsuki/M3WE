@@ -11,7 +11,7 @@ pub(crate) fn project(c: scene::Camera, p: Vec3, w: f32, h: f32) -> Option<Vec2>
     } else {
         c.distance.abs().max(0.1)
     };
-    let scale = h * 0.5 / ((c.fov.to_radians() * 0.5).tan() * z);
+    let scale = h * 0.5 / (c.half_height_ratio(w / h) * z);
     Some(Vec2::new(w * 0.5 + v.x * scale, h * 0.5 - v.y * scale))
 }
 
@@ -116,7 +116,7 @@ impl Handle {
         } else {
             projected / scale
         };
-        let gain = 2. * depth * (camera.fov.to_radians() * 0.5).tan()
+        let gain = 2. * depth * camera.half_height_ratio(size.x / size.y)
             / (size.y * scale.max(0.32));
         (a.is_finite() && dir.is_finite() && gain.is_finite() && gain > 0.)
             .then_some(Self { axis, a, dir, gain })
@@ -143,7 +143,7 @@ pub(crate) fn rig_geometry(o: Vec3, camera: Option<scene::Camera>, directional: 
             let q = scene::rotate(-c.rotation);
             let z = q * Vec3::Z;
             let extent = (c.distance.abs() * 0.16).clamp(2., 9.);
-            let half = (c.fov.to_radians() * 0.5).tan() * if c.perspective { extent } else { c.distance.abs() };
+            let half = c.half_height_ratio(c.aspect) * if c.perspective { extent } else { c.distance.abs().max(0.1) };
             let (x, y) = (q * Vec3::X * half * c.aspect, q * Vec3::Y * half);
             let center = o + z * extent;
             let corners = [x + y, x - y, -x - y, -x + y];
@@ -281,6 +281,36 @@ impl crate::studio::Adjust {
 #[cfg(test)]
 mod camera_axis_tests {
     use super::{Vec3, camera_axis_rotation, scene};
+
+    #[test]
+    fn orthographic_gate_matches_raster_picking_and_dragging() {
+        use super::{Handle, Vec2, project};
+        for (w, h, distance, fov) in [
+            (896., 896., -48., 32.), (896., 896., -48., 60.),
+            (1280., 720., -40., 32.), (720., 1280., -48., 60.),
+        ] {
+            let mut camera = scene::Camera {
+                distance, fov, aspect: w / h, perspective: false, mmd_ortho: true,
+                ..Default::default()
+            };
+            let point = camera.target + Vec3::new(10., 2., 5.);
+            for (size, gate) in [(Vec2::new(w, h), h), (Vec2::new(1510., 1024.), h * 0.6)] {
+                if gate != h {
+                    crate::viewport::widen(&mut camera, size.y / gate);
+                }
+                let matrix = crate::render::camera_matrix(&camera, size.x / size.y);
+                let projected = matrix.project_point3(point);
+                let raster = size * (Vec2::splat(0.5) + projected.truncate() * Vec2::new(0.5, -0.5));
+                let screen = project(camera, point, size.x, size.y).unwrap();
+                let pixels = gate * camera.aspect / distance.abs();
+                assert!(screen.distance(size * 0.5 + Vec2::new(10., -2.) * pixels) < 0.001);
+                assert!(screen.distance(raster) < 0.001);
+                let handle = Handle::new(0, camera, point, Vec3::X, size).unwrap();
+                assert!((handle.gain * pixels - 1.).abs() < 1e-5);
+                assert_eq!(camera.fov, fov);
+            }
+        }
+    }
 
     #[test]
     fn returning_accessory_axis_to_origin_conserves_keys_and_selection() {

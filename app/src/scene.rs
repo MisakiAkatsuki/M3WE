@@ -38,6 +38,9 @@ pub struct Camera {
     pub fov: f32,
     pub output_fov: f32,
     pub perspective: bool,
+    pub mmd_ortho: bool,
+    /// Only the live viewport includes space outside the output frame.
+    pub(crate) preview_half_height: Option<f32>,
     pub light: Vec3,
     pub color: Vec3,
     pub aspect: f32,
@@ -58,6 +61,8 @@ impl Default for Camera {
             fov: 32.,
             output_fov: 32.,
             perspective: true,
+            mmd_ortho: true,
+            preview_half_height: None,
             light: Vec3::new(-0.5, -1., 0.5),
             color: Vec3::splat(0.95),
             aspect: 16. / 9.,
@@ -65,6 +70,17 @@ impl Default for Camera {
             shadow_mode: 0,
             shadow_step_distance: 0.01125,
             shadow_distance: 0.01125,
+        }
+    }
+}
+impl Camera {
+    /// Vertical half-span per unit of depth (per unit of orbit distance
+    /// for parallel views). The authored angle is never replaced.
+    pub(crate) fn half_height_ratio(&self, aspect: f32) -> f32 {
+        if !self.perspective && self.mmd_ortho {
+            self.preview_half_height.unwrap_or_else(|| 0.5 / aspect.max(f32::EPSILON))
+        } else {
+            (0.5 * self.fov.clamp(0.1, 179.).to_radians()).tan()
         }
     }
 }
@@ -304,6 +320,7 @@ fn sample_view(s: &Scene, f: f32, index: usize) -> Camera {
         c.distance = a.distance + (b.distance - a.distance) * d;
         c.fov = a.fov + (b.fov - a.fov) * l;
         c.perspective = a.perspective;
+        c.mmd_ortho = a.mmd_ortho;
     } else if index == 0 && let Some(view) = s.rig.framing {
         c.target = view.target;
         c.distance = view.distance;

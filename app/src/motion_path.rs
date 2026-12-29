@@ -341,7 +341,7 @@ impl PointDrag {
         } else {
             camera.distance.abs()
         };
-        let units = 2. * (camera.fov.to_radians() * 0.5).tan() * depth / height;
+        let units = 2. * camera.half_height_ratio(camera.aspect) * depth / height;
         if depth < 0.1 || !units.is_finite() || units <= 0. { return None; }
         // The parent can have a different rotation at every key. The current
         // playhead's transform is unsuitable for an off-frame point.

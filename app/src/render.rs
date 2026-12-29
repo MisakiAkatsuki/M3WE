@@ -776,8 +776,7 @@ impl Frame {
         let projection = if camera.perspective {
             Mat4::perspective_lh(fov, aspect, VIEW_NEAR, VIEW_FAR)
         } else {
-            // Match the scale at the orbit center when perspective is disabled.
-            let h = camera.distance.abs().max(0.1) * (0.5 * fov).tan();
+            let h = camera.distance.abs().max(0.1) * camera.half_height_ratio(aspect);
             let w = h * aspect;
             Mat4::orthographic_lh(-w, w, -h, h, VIEW_NEAR, VIEW_FAR)
         };
@@ -4844,6 +4843,7 @@ impl Renderer {
                     let targets = self.screen.as_ref().context("スクリーンの描画先がありません")?;
                     let monitor = Camera {
                         fov: camera.output_fov,
+                        preview_half_height: None,
                         ..*camera
                     };
                     let aspect = if self.style.screen_mode == 2 {
