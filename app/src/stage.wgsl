@@ -1,6 +1,6 @@
 struct Camera {
     world_to_clip: mat4x4f,
-    eye: vec4f,
+    eye: vec4f, // xyz: eye, w: authored MMD edge unit in world space
     light_ray: vec4f,
     light_color: vec4f,
     right: vec4f,
@@ -31,7 +31,7 @@ struct Material {
     tint_add:vec4f,
     sphere_add:vec4f,
     toon_add:vec4f,
-    // Close-up width multiplier, facial depth, explicit ink colour, reserved.
+    // Close-up width multiplier, facial depth, explicit ink colour, MMD width.
     outline:vec4f,
 };
 
@@ -671,7 +671,9 @@ fn outline_vertex(v:Vertex,layer:u32)->OutlineVertex {
     let fixed_width=material.accessory.z<0.;
     let face=material.outline.y>0.;
     let base_width=0.026;
-    let model_width=base_width*style_scale*material.accessory.z*min(edge_scale,100.);
+    let world_width=select(base_width*style_scale*material.accessory.z,
+                           camera.eye.w*material.outline.w,material.outline.w>0.);
+    let model_width=world_width*min(edge_scale,100.);
     // The two sides of a closed mouth can be closer than a pixel. Preserve
     // the authored extrusion on lip morphs so the inner wall cannot poke
     // through the painted line when the camera pulls back.
