@@ -14,7 +14,7 @@ import {LinkDiagnostics} from './LinkDiagnostics'
 import {SystemInfo} from './SystemInfo'
 import {UpdatePanel,UpdateStatus,openUpdates,updatesSupported} from './Updates'
 import {chord,navigationEntries,keysFor} from './navigation'
-import {shortcutName,shortcutSearch} from './platform'
+import {isMac,shortcutName,shortcutSearch} from './platform'
 import {AdjustPanel,adjustItems} from './Adjust'
 import {PathsPanel} from './Paths'
 import {Batch} from './Batch'
@@ -24,6 +24,7 @@ import {SaveDecision} from './SaveDecision'
 import {Recovery} from './Recovery'
 import {useState,useEffect,useLayoutEffect,useRef,useMemo} from 'react'
 import {TrackpadPanel,trackpadItem} from './TrackpadPanel'
+import {Preferences} from './Preferences'
 import {Panels,Detached,LayoutMenu,LayoutList,detached,enlarged,zoomPanel} from './Dock'
 import {equal,panelLabel,selectedMode,audition,doc,scratch,alertMsg,textCopy,navigate,send,boot,t,device,clock,clamp,pane,previewLabel,previewRates} from './store'
 import type {Workspace} from './store'
@@ -121,6 +122,9 @@ function statusMenus(s:Workspace,change:(m:Mode)=>void,timelineLarge:boolean,mod
       {label:t('すべて保存','Save all'),shortcut:'Ctrl+Alt+S',run:()=>send('saveAll')},
       {label:t('素材をまとめて複製…','Collect project files…'),keywords:'素材 収集 別フォルダー 持ち出し 作品 コピー copy assets gather',run:()=>pane.set('collect-assets')},
       {label:t('保存履歴と復旧…','Save history and recovery…'),run:()=>send('recovery',{command:'history'},null)},
+      '',t('作品のサムネイル','Project thumbnail'),
+      {label:t('現在のフレームを代表フレームに設定','Set current frame as cover'),keywords:'代表画像 project cover',run:()=>send('coverFrame',{clear:false},s.tab)},
+      {label:t('代表フレームを解除','Clear cover frame'),keywords:'代表画像 project cover',disabled:!s.project.cover,run:()=>send('coverFrame',{clear:true},s.tab)},
       '',...assets,...sceneOnly([motion,pose]),audio,...sceneOnly([score,
       {label:s.motion?.from!=null?t('転送内容の確認…','Review transfer…'):t('読み込み内容の確認…','Review import…'),disabled:!s.motion,run:()=>pane.set('motion')},
       '',t('作品の情報','Project information'),
@@ -148,7 +152,9 @@ function statusMenus(s:Workspace,change:(m:Mode)=>void,timelineLarge:boolean,mod
       '',{label:t('ボーン・モーフを検索','Find bone or morph'),icon:'search',shortcut:'Ctrl+F',
         disabled:!s.actors.length||!!s.dialogue,run:()=>navigate('find')},
       ] as MenuItem[])),
-      '',shortcuts
+      '',shortcuts,
+      {label:t('環境設定…','Preferences…'),application:true,shortcut:'Ctrl+,',
+        keywords:'環境設定 オプション サムネイル 保存 自動保存 設定 preferences settings options thumbnail cover auto save',run:()=>pane.set('preferences')}
     ]],
     [t('表示','View'),[
       ...sceneOnly([
@@ -488,7 +494,7 @@ function Editor({s}:{s:Workspace}){
   const base=menus.flatMap(([group,items])=>items.flatMap(m=>{
     if(typeof m==='string'||listed.has(m))return []
     listed.add(m)
-    return [{...m,group}]
+    return [{...m,group:m.application&&isMac?'M3WE':group}]
   }))
   const extra=navigationEntries(s,mode,()=>search(true),change)
   const binds=keysFor(s,base,extra)
@@ -612,6 +618,7 @@ function Application(){
     {tool==='link-diagnostics'&&<LinkDiagnostics/>}
     {tool==='system-info'&&<SystemInfo s={s}/>}
     {tool==='layouts'&&<LayoutList s={s}/>}
+    {tool==='preferences'&&<Preferences key={s.tab} s={s}/>}
     {tool==='trackpad'&&<TrackpadPanel s={s}/>}
     {isQualityPage(tool)&&<Quality s={s} page={tool}/>}
     {tool==='ground'&&<GroundPanel s={s} key={s.tab}/> }

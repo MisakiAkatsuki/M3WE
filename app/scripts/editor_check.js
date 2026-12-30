@@ -40,6 +40,56 @@ void (async()=>{
     await emit('workspace',await state())
     await wait('visible 455F',()=>get('.frame-readouts .time input')?.value==='455')
 
+    step='preferences'
+    const openPreferences=async()=>{
+      key(document.body,',',/Mac/.test(navigator.platform)?{metaKey:true}:{ctrlKey:true})
+      return wait(step,()=>get('dialog.preferences:modal'))
+    }
+    const panel=await openPreferences()
+    const prefTab=id=>get('#pref-'+id)
+    const choices=()=>all('.pref-choice input[name=thumbnail]')
+    const toggle=()=>get('.pref-main [role=switch]')
+    const setMode=async mode=>{
+      const input=choices().find(input=>input.value===mode)
+      input.click()
+      await wait('choose '+mode,()=>input.checked)
+    }
+    expect(panel.getAttribute('aria-label')===(start.english?'Preferences':'環境設定'),'Preferences not localized')
+    expect(all('.preferences [role=tab]').length===6&&document.activeElement===prefTab('save'),'Preferences navigation')
+    expect(toggle().checked&&choices().length===3&&choices()[0].checked&&
+      all('svg.pref-picture').every(onScreen),'Default thumbnail choices')
+    await setMode('cover')
+    const pin=await wait('pin button',()=>get('.pref-cover button'))
+    pin.click()
+    await wait('pending cover',()=>get('.pref-cover span').textContent.includes('455 F'))
+    panel.querySelector('.tool-actions button').click()
+    await wait('cancel preferences',()=>!panel.isConnected)
+    const cancelled=await state()
+    expect(!cancelled.project.cover&&cancelled.prefs.thumbnail.mode==='current','Cancel changed project or settings')
+    const prefs=await openPreferences()
+    key(document.activeElement,'ArrowDown')
+    await wait('updates page',()=>get('#pref-panel')?.getAttribute('aria-labelledby')==='pref-update')
+    for(const id of ['general','look','input','preview','save']){
+      prefTab(id).click()
+      await wait('preferences page '+id,()=>get('#pref-panel')?.getAttribute('aria-labelledby')==='pref-'+id)
+      expect(get('#pref-panel').scrollWidth<=get('#pref-panel').clientWidth+1,'Horizontal overflow on '+id)
+    }
+    await setMode('scenes')
+    toggle().click()
+    await wait('disabled preview',()=>get('.pref-none')&&!choices().length)
+    prefs.querySelector('.tool-actions .prominent').click()
+    await wait('commit preferences',()=>!prefs.isConnected)
+    const changed=await state()
+    expect(!changed.prefs.thumbnail.enabled&&changed.prefs.thumbnail.mode==='scenes','Preferences not applied')
+    expect(!changed.project.cover&&changed.tick.at===455,'Preferences moved playhead or changed cover')
+    const again=await openPreferences()
+    expect(!toggle().checked,'Thumbnail setting was lost')
+    toggle().click()
+    await wait('restore choices',()=>choices()[2]?.checked)
+    await setMode('current')
+    again.querySelector('.tool-actions .prominent').click()
+    await wait('restore preferences',()=>!again.isConnected)
+
     step='narrow toolbar'
     expect(innerWidth<=1280,'Test requires a narrow window')
     const ranges=all('.timeline-navigation .range input')
@@ -104,6 +154,7 @@ void (async()=>{
     }
     const search=await findCommands()
     for(const [text,pattern] of [
+      ['環境設定',/環境設定|Preferences/],['thumbnail',/環境設定|Preferences/],['サムネイル',/環境設定|Preferences/],
       ['VMD',/モーションを読み込む|Import motion/],['.vpd',/ポーズを読み込む|Import pose/],
       ['ＷＡＶ',/音声を読み込む|Open audio/],['口パク',/口パクを編集|Edit lip sync/i],['自動キー',/自動キー|Auto key/],
       ['lip sync',/口パクを編集|Edit lip sync/i],['口パク　読込',/歌唱データ|Import vocal track/],

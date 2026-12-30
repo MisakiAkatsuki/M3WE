@@ -180,6 +180,7 @@ impl History {
         now: Instant,
         tabs: &[Document],
         saving: &BTreeMap<u64, PathBuf>,
+        interval: Duration,
     ) -> Result<()> {
         for d in tabs {
             let key = d.recovery_id;
@@ -201,13 +202,21 @@ impl History {
             if watch.captured.as_ref() == Some(&rev) {
                 continue;
             }
-            watch.due = now + Duration::from_secs(30);
+            watch.due = now + interval;
             let data = d.recovery_snapshot()?;
             self.queue(Task::Store(Info::capture(d), Box::new(data)))?;
             self.watched.get_mut(&key).unwrap().captured = Some(rev);
             self.writing = Some(key);
         }
         Ok(())
+    }
+
+    pub(super) fn reschedule(&mut self, old: Duration, new: Duration) {
+        for watch in self.watched.values_mut() {
+            if watch.captured.is_some() {
+                watch.due = watch.due - old + new;
+            }
+        }
     }
 
     pub fn state(&self, english: bool) -> Value {
@@ -266,7 +275,7 @@ impl Editor {
                 && self.decision.is_none()
                 && !self.handles.is_dragging()
                 && self.preset_wait().is_none()
-                && let Err(e) = self.recovery.tick(now, &self.tabs, &self.saving)
+                && let Err(e) = self.recovery.tick(now, &self.tabs, &self.saving, self.prefs.recovery_interval())
             {
                 self.recovery_event(Event {
                     key: None,

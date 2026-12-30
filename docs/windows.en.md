@@ -26,6 +26,8 @@ Use large icons or press Alt+P to open the preview pane. Explorer reads the imag
 | Save a project | Press Ctrl+Shift+S to save a new `.m3we` file. Keep the models, textures, audio and other referenced assets with it. |
 | Render | Press Ctrl+M and check the source, frame range, dimensions and destination. For one frame, use the viewer’s image copy or PNG save button. |
 
+To see project thumbnails in File Explorer, open **Edit → Preferences…** (`Ctrl+,`) and select **Files & Saving**. Choose **Current frame**, **Cover frame**, or **Scene grid**, then save the project. To remove its image, turn off **Save a thumbnail in the project file** and save again.
+
 Check the terms for each asset you use. Press F1 for basic controls, F2 for keyboard shortcuts or Ctrl+P to find a command.
 
 ## Work with After Effects

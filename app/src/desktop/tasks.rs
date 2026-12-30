@@ -65,10 +65,11 @@ impl Editor{
         let d=&self.tabs[i];
         let rev=d.changed;
         let mut data=d.save_snapshot()?;
+        let options=self.prefs.thumbnail;
         let reel=d.committed_output().reel.clone();
         // A paused shot also records the scene version and edit revision.
         // Drafts and temporary previews must never enter the saved image.
-        let current=i==self.index && !d.has_drafts() && self.dialog.is_none()
+        let current=data.reads_viewport(options) && i==self.index && !d.has_drafts() && self.dialog.is_none()
             && self.shot.as_ref().is_some_and(|s|s.pick_data(d).is_some());
         let thumbnail=if current {self.read_preview(Some(640)).ok()}else{None};
         let tx=self.tx.clone();
@@ -79,7 +80,7 @@ impl Editor{
             let previous=history.as_ref().filter(|_|existing).and_then(|_|std::fs::File::open(&dest).ok());
             let result=(||{
                 let policy=if existing{project::SaveTarget::Current}else{project::save_as_target(dest.clone())?.1};
-                data.add_save_preview(thumbnail,reel);
+                data.add_save_preview(thumbnail,reel,options);
                 data.write_to(&dest,policy)
             })();
             if result.is_ok() && let Some(history)=history {history.saved(previous);}

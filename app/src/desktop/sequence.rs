@@ -45,7 +45,7 @@ impl Document{
             "thumbnail":s.thumbnail_frame(),"customThumbnail":s.cut.thumbnail.is_some(),
             "offset":s.offset,"length":s.len,"sourceLength":s.source_len,"start":s.start,"blend":s.blend,"follow":s.cut.length.is_none(),
             "effects":s.cut.effects})).collect();
-        json!({"active":active,"lastScene":b.last_scene,"scenes":scenes,"name":b.sequence,
+        json!({"active":active,"cover":self.project_cover(),"lastScene":b.last_scene,"scenes":scenes,"name":b.sequence,
             "selected":b.edit.selected,"cuts":cuts,"end":spans.last().map_or(0,assembly::Span::end)})
     }
     fn scene_name_for(&self,id:u32)->Result<String>{
@@ -67,6 +67,7 @@ impl Document{
         }
         assembly::check_name(&name)?;
         next.book=None;
+        next.cover=None;
         next.output.reel=None;
         next.path=None;
         next.imported_project=None;

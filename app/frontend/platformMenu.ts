@@ -26,8 +26,9 @@ export function usePlatformMenu(menus:[string,MenuItem[]][],english:boolean,bloc
       if(typeof item==='string')return escape(item)
       const enabled=!item.disabled&&!blocked
       if(enabled)actions.set('m3we-'+g+'-'+i,item)
-      const key=item.shortcut?(isMac?'    ':'\t')+shortcutName(item.shortcut):''
-      return {text:escape(item.label)+key,enabled,checked:item.checked??null}
+      const application=isMac&&!!item.application
+      const key=item.shortcut&&!application?(isMac?'    ':'\t')+shortcutName(item.shortcut):''
+      return {text:escape(item.label)+key,enabled,checked:item.checked??null,application}
     })
   })))
   useLayoutEffect(()=>{latest.current={actions,encoded,onAction}})

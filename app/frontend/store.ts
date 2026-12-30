@@ -79,7 +79,10 @@ export type Workspace={
     aim:import('./TargetCamera').Aim|null,aimPoint:[number,number,number],aimed:number[],
     cameraRig:import('./CameraRig').CameraRig|null,
     base:number,finder:number|null,anchor:'Center'|'Bone'|null,edit:boolean,playback:boolean},
-  grid:boolean,prefs:{scrollMode:import("./gestures").ScrollMode,trackpad:import("./gestures").Trackpad,overlay:{saver:boolean,anchor:[number,number],size:number,frame:boolean,time:boolean,fps:boolean,counts:boolean},previewCap:number,projectFolders:boolean,mmdKeys:boolean,layout:import("./Dock").Layout,namedLayouts:import("./Dock").NamedLayout[],savedLayout:import("./Dock").Layout|null,englishNames:boolean,theme:number,language:'japanese'|'english'|'system',overscan:boolean,margin:'narrow'|'standard'|'wide',hideOutside:boolean,monitor:boolean,mouthEase:[number,number],sceneFaceLight:boolean,curves:Record<string,number[]>,
+  grid:boolean,prefs:{
+    thumbnail:{enabled:boolean,mode:'current'|'cover'|'scenes'},recoverySeconds:number,
+    reopenLast:boolean,maximize:boolean,startupMaximized:boolean|null,largeText:boolean,defaultPreviewHz:number,
+    scrollMode:import("./gestures").ScrollMode,trackpad:import("./gestures").Trackpad,overlay:{saver:boolean,anchor:[number,number],size:number,frame:boolean,time:boolean,fps:boolean,counts:boolean},previewCap:number,projectFolders:boolean,mmdKeys:boolean,layout:import("./Dock").Layout,namedLayouts:import("./Dock").NamedLayout[],savedLayout:import("./Dock").Layout|null,englishNames:boolean,theme:number,language:'japanese'|'english'|'system',overscan:boolean,margin:'narrow'|'standard'|'wide',hideOutside:boolean,monitor:boolean,mouthEase:[number,number],sceneFaceLight:boolean,curves:Record<string,number[]>,
          quality:{msaa:boolean,filter:string}},
   drawing:{look:'mmd'|'soft'|'realistic',gate:number,edges:boolean,high:boolean,wire:number,ground:{enabled:boolean,brightness:number,opacity:number,translucent:number}}
   english:boolean,notices:string[], camera:boolean,physics:string,shadows:string,modern:boolean
@@ -177,6 +180,7 @@ function applyTheme(){
   const mode=doc.get()?.prefs.theme??0
   const light=mode===2||(mode===0&&osTheme.matches)
   document.documentElement.dataset.theme=light?'light':'dark'
+  document.documentElement.dataset.text=doc.get()?.prefs.largeText?'large':'normal'
   document.documentElement.lang=doc.get()?.english?'en':'ja'
   isLight.set(light)
 }
@@ -254,7 +258,7 @@ function update(next:Workspace){
     if(!next.tabs.some(tab=>tab.id===id))renderAttempts.delete(id)
   }
   doc.set(next)
-  if(!before||before.english!==next.english||before.prefs.theme!==next.prefs.theme)applyTheme()
+  if(!before||before.english!==next.english||before.prefs.theme!==next.prefs.theme||before.prefs.largeText!==next.prefs.largeText)applyTheme()
   onTick(next.tick)
   if(before?.tab!==next.tab&&pane.get()==='ground')pane.set(null)
   if(panelLabel==="main"&&next.motion&&(!before?.motion||before.tab!==next.tab||next.motion.total>before.motion.total))pane.set('motion')

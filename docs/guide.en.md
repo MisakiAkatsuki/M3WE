@@ -34,6 +34,16 @@ On Windows, choose **Help → System information** to see the active GPU, driver
 
 Press **F2** to open **Keyboard shortcuts…** and choose the M3WE or MMD shortcuts. This guide uses the M3WE shortcuts. If a function key controls brightness or volume on your Mac, hold the Globe or `fn` key while pressing it.
 
+### Identify projects by thumbnail
+
+Choose **Edit → Preferences…** (`Ctrl+,`) on Windows or **M3WE → Settings…** (`⌘,`) on Mac. Some versions of macOS call it **Preferences…**. Under **Files & Saving**, turn on **Save a thumbnail in the project file**, select a type, and choose **OK**.
+
+- **Current frame** uses the frame at each manual save. This is the default.
+- **Cover frame** uses a scene or sequence frame you choose for each project. Move to the frame and select **Use current frame**. You can also set or clear it under **File → Project thumbnail**. Without a cover, each save uses the current frame.
+- **Scene grid** combines the first four scenes in scene list order. A scene appears only once even if several cuts use it. Each scene uses its cover frame, the first custom cut thumbnail for that scene, or its saved position, in that order.
+
+Your choice takes effect on the next manual save. Anyone with the `.m3we` file can see its embedded image. To share a file without an image, turn the switch off and choose **Save** for that project. **Save all** only writes projects with unsaved changes. File Explorer and Finder may briefly display a cached image.
+
 ## Animate and save your first scene
 
 On Windows, double-click an associated `.m3we` file to open it in a tab in the running editor. If the project is already open, M3WE switches to its tab. To work in a separate window, right-click the project in File Explorer and choose **Open in a new window**.

@@ -70,6 +70,8 @@ pub(super) enum Action {
     Force{version:String,command:super::forces::Command},
     Quit, New, Open, Tab {id:String}, Close {id:String}, Save { #[serde(default)] copy:bool }, SaveAll,
     Appearance { theme:usize, language:UiLanguage },
+    Preferences { settings:super::preferences::Changes },
+    CoverFrame { clear:bool },
     Shortcuts{mmd:bool}, ProjectFolders, Remember,
     Actor {index:usize},
     Choose {target:super::keyframes::Row, axis:Option<usize>, frames:Option<Selection>,base:Option<bool>},
@@ -518,7 +520,11 @@ impl Editor{
                 }
                 return Ok(json!({"view":true,"tick":self.tick(),"gpu":self.gpu.as_ref().map(|g|&g.adapter_name)}));
             }
-            New=>self.add(Document::new_blank()),
+            New=>{
+                let mut tab=Document::new_blank();
+                tab.preview_hz=self.prefs.default_preview_hz;
+                self.add(tab);
+            }
             CancelOpen=>{self.loading.clear();self.models.clear();self.change.reading=None;}
             Motion{command}=>self.edit_motion(command)?,
             PickMotion{kind}=>{
@@ -571,6 +577,11 @@ impl Editor{
             Save{copy}=>self.prepare_save(closing::Goal::Save(self.index,copy))?,
             SaveAll=>self.prepare_save(closing::Goal::All)?,
             Recovery{command,id}=>self.recovery_action(&command,id)?,
+            Preferences{settings}=>self.apply_preferences(settings)?,
+            CoverFrame{clear}=>{
+                let pin=(!clear).then(||self.d().current_cover());
+                self.dm().set_cover_frame(pin);
+            }
             Appearance{theme,language}=>{
                 self.prefs.theme=theme.min(2);
                 self.prefs.language=language;

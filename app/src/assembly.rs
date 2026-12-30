@@ -216,6 +216,8 @@ impl Document{
         next.english_ui=self.english_ui;
         next.english_names=self.english_names;
         next.mmd_keys=self.mmd_keys;
+        // The file cover belongs to the whole project, not to the active editor.
+        next.cover=self.cover.take();
         std::mem::swap(self,&mut *next);
         book.parked.insert(book.meta.active,next);
         book.meta.active=id;

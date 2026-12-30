@@ -46,6 +46,8 @@ function read():Settings{
   }catch{return {automatic:true,last:0,skip:''}}
 }
 const preferences=atom(read())
+export const automaticUpdates=()=>preferences.get().automatic
+export const setAutomaticUpdates=(automatic:boolean)=>remember({automatic})
 function remember(change:Partial<Settings>){
   const value={...preferences.get(),...change}
   preferences.set(value)
@@ -155,7 +157,7 @@ export function UpdatePanel(){
   return <Dialog title={t('M3WEの更新','M3WE updates')} width={560} close={close}>
     <div className="update-info">
       <strong>M3WE　{versionLabel(version)}</strong>
-      <label><input type="checkbox" checked={prefs.automatic} onChange={e=>remember({automatic:e.target.checked})}/>{t('起動時に更新を確認','Check on startup')}</label>
+      <label><input type="checkbox" checked={prefs.automatic} onChange={e=>setAutomaticUpdates(e.target.checked)}/>{t('起動時に更新を確認','Check on startup')}</label>
     </div>
     <p className="update-help">{prefs.automatic
       ?t('前回の確認から24時間以上たっていれば、起動時に新しいバージョンがあるか確認します。','M3WE checks for updates at startup if at least 24 hours have passed since the last check.')

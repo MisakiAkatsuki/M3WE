@@ -617,6 +617,8 @@ pub struct Settings {
     pub(crate) book: Option<Box<crate::assembly::Loaded>>,
     #[serde(skip_deserializing,skip_serializing_if = "Option::is_none")]
     pub(crate) thumbnail: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) cover: Option<thumbnail::Cover>,
     #[serde(skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub(crate) cut_thumbnails: std::collections::BTreeMap<u32, u32>,
     // Resolve the original reference first; use the relative path after a move.
