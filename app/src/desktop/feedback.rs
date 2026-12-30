@@ -349,9 +349,18 @@ pub(super) fn display(text: String, english: bool) -> String {
         "まばたきのモーフを選択してください" =>
             ("まばたきに使うモーフを選択してください。",
              "Select the morph for blinking."),
-        "VOCALOID の歌唱データを選んでください" =>
-            ("VSQ、VSQX、VPR、VPRX のいずれかの歌唱データを選択してください。",
-             "Select a VSQ, VSQX, VPR or VPRX vocal track file."),
+        "歌唱データを選んでください" =>
+            ("VSQ、VSQX、VPR、VPRX、UST、USTX のいずれかの歌唱データを選択してください。",
+             "Select a VSQ, VSQX, VPR, VPRX, UST or USTX vocal track file."),
+        "UST を読み取れません" =>
+            ("UST を読み取れません。文字コードが Windows-31J または UTF-8 で、音符の長さと歌詞があることを確認してください。",
+             "Check that the UST file uses Windows-31J or UTF-8 and contains note lengths and lyrics."),
+        "USTX を読み取れません" =>
+            ("USTX を読み取れません。歌唱パートを含む OpenUtau のプロジェクトを選択してください。",
+             "Choose an OpenUtau project that contains vocal parts."),
+        "歌唱データのテンポが不正です" =>
+            ("テンポに正の数値を指定した歌唱データを選択してください。",
+             "The tempo in the vocal track must be a positive number."),
         "32 MB 以内の歌唱データを選んでください" =>
             ("歌唱データのファイルは 32 MB 以下のものを選択してください。",
              "Choose a vocal track file of 32 MB or less."),

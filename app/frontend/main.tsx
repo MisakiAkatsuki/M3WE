@@ -312,10 +312,12 @@ function CommandSearch({entries,close}:{entries:Entry[],close:()=>void}){
     // The same action in the other UI language outranks related keywords.
     const name=normalize(entry.label+' '+(entry.alternateLabel??''))
     const terms=normalize([entry.keywords,entry.shortcut&&shortcutSearch(entry.shortcut)].join(' '))
+    // A format such as .ust should beat a substring in an unrelated label like Adjust.
+    const keywords=entry.keywords?.toLowerCase().split(/\s+/)
     const group=normalize(entry.group??'')
     let rank=0
     for(const term of parts){
-      if(name.startsWith(term)){
+      if(name.startsWith(term)||keywords?.includes('.'+term)){
         rank--
         continue
       }

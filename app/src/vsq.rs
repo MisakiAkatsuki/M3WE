@@ -1,6 +1,7 @@
-//! Import VOCALOID singing tracks for lip sync without changing the source.
+//! Import singing tracks for lip sync without changing the source.
 //! Keep the pre-measure: shifting the first syllable is an editor decision.
 mod singing;
+mod utau;
 mod vpr;
 mod vsqx;
 use anyhow::{Context, Result, bail, ensure};
@@ -12,7 +13,8 @@ const MAX_TEXT: usize = 8 * 1024 * 1024;
 const MAX_NOTES: usize = 100_000;
 const MAX_TICK: u32 = i32::MAX as u32;
 const MAX_FRAME: u64 = 1_000_000;
-pub(crate) const EXTENSIONS: &[&str] = &["vsq","vsqx","vpr","vprx"];
+pub(crate) const EXTENSIONS: &[&str] = &["vsq","vsqx","vpr","vprx","ust","ustx"];
+pub(crate) const FORMATS: &str = "VOCALOID / UTAU / OpenUtau";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Part {
@@ -134,7 +136,7 @@ fn decode(bytes: &[u8]) -> Result<String> {
 }
 pub fn read(path: &Path) -> Result<Vec<Part>> {
     let ext = crate::project::extension(path);
-    ensure!(EXTENSIONS.contains(&ext.as_str()), "VOCALOID の歌唱データを選んでください");
+    ensure!(EXTENSIONS.contains(&ext.as_str()), "歌唱データを選んでください");
     let path = crate::project::local(path, false)?;
     if matches!(ext.as_str(), "vpr" | "vprx") {
         return vpr::read(std::io::BufReader::new(File::open(path)?));
@@ -144,7 +146,12 @@ pub fn read(path: &Path) -> Result<Vec<Part>> {
         .take(MAX_FILE as u64 + 1)
         .read_to_end(&mut data)?;
     ensure!(data.len() <= MAX_FILE, "32 MB 以内の歌唱データを選んでください");
-    if ext == "vsqx" { vsqx::parse(&data) } else { parse(&data) }
+    match ext.as_str() {
+        "ust" => utau::ust(&data),
+        "ustx" => utau::ustx(&data),
+        "vsqx" => vsqx::parse(&data),
+        _ => parse(&data),
+    }
 }
 
 struct Limit {
