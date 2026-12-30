@@ -1,5 +1,19 @@
 # M3WE の変更履歴
 
+## 20261231.1
+
+### 日本語
+
+- 環境設定を追加し、外観や操作、プレビュー、保存などの設定をまとめて変更できるようにしました。
+- 作品ファイルに保存するサムネイルを、保存時のフレーム、代表フレーム、シーン一覧から選べるようにしました。
+- サムネイルを保存しない設定を追加しました。
+
+### English
+
+- Added Preferences to manage appearance, controls, preview and saving settings in one place.
+- You can now choose the current frame, a cover frame or a scene grid as the project thumbnail.
+- Added an option to save projects without thumbnails.
+
 ## 20261230.2
 
 ### 日本語
