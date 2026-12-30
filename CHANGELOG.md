@@ -1,5 +1,37 @@
 # M3WE の変更履歴
 
+## 20261230.2
+
+### 日本語
+
+- VOICEVOXのLABファイルを使って、発音のタイミングに合わせた口パクを自動で作成できるようにしました。
+- 同名のテキストファイル（TXT）から字幕も追加できるようにしました。
+- VOICEVOXのプロジェクト（.vvproj）から、トーク全体、個別のセリフ、歌唱トラックを選んで口パクを作成できるようにしました。
+- UTAU（.ust）とOpenUtau（.ustx）の歌唱データを読み込み、歌詞や音符の長さ、休符、テンポの変化に合わせて口パクを作成できるようにしました。
+- OpenUtauの歌唱データでは、口パクに使うトラックを選べるようにしました。
+- Synthesizer Vのプロジェクト（.svp）から、グループの配置を反映して口パクを作成できるようにしました。
+- 歌詞付きのMusicXML（.musicxml、.xml、.mxl）から口パクを作成できるようにしました。
+- シーン内のカメラの切り替えや追従を、1本のカメラVMDにまとめて書き出せるようにしました。
+- シーケンスに「カット一覧」を追加し、各カットのサムネイルと長さを確認できるようにしました。
+- サムネイルをドラッグしてカットを並べ替えたり、ダブルクリックしてタイムライン上のカットの先頭に移動したりできるようにしました。
+- サムネイルに使うフレームをカットごとに指定できるようにしました。
+- シーケンスの編集単位を表す「区間」を「カット」に統一しました。
+
+### English
+
+- You can now automatically generate lip sync using the phoneme timings in a VOICEVOX LAB file.
+- You can also add subtitles from a text file (TXT) with the same base name.
+- You can now create lip sync from all talk lines, a single line or a vocal track in a VOICEVOX project (.vvproj).
+- You can now import UTAU (.ust) and OpenUtau (.ustx) projects to create lip sync based on lyrics, note lengths, rests and tempo changes.
+- You can choose which vocal track to use for lip sync in an OpenUtau project.
+- You can now create lip sync from Synthesizer V projects (.svp), with notes timed according to their group positions.
+- You can now create lip sync from MusicXML scores with lyrics (.musicxml, .xml and .mxl).
+- You can now export camera switches and tracking in a scene as a single camera VMD file.
+- The new Cut list in Sequence shows each cut’s thumbnail and duration.
+- Drag a thumbnail to reorder cuts or double-click it to jump to the start of that cut in the timeline.
+- You can choose a thumbnail frame for each cut.
+- The Japanese interface now uses 「カット」 consistently in place of 「区間」 for cuts in a sequence.
+
 ## 20261230.1
 
 ### 日本語
