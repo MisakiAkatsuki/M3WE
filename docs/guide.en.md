@@ -36,13 +36,13 @@ Press **F2** to open **Keyboard shortcuts…** and choose the M3WE or MMD shortc
 
 ### Identify projects by thumbnail
 
-Choose **Edit → Preferences…** (`Ctrl+,`) on Windows or **M3WE → Preferences…** (`⌘,`) on Mac. Under **Files & Saving**, turn on **Save a thumbnail in the project file**, select a type, and choose **OK**.
+Choose **Edit → Preferences…** (`Ctrl+,`) on Windows or **M3WE → Settings…** (`⌘,`) on Mac. Some versions of macOS call it **Preferences…**. Under **Files & Saving**, turn on **Save a thumbnail in the project file**, select a type, and choose **OK**.
 
 - **Current frame** uses the frame at each manual save. This is the default.
 - **Cover frame** uses a scene or sequence frame you choose for each project. Move to the frame and select **Use current frame**. You can also set or clear it under **File → Project thumbnail**. Without a cover, each save uses the current frame.
 - **Scene grid** combines the first four scenes in scene list order. A scene appears only once even if several cuts use it. Each scene uses its cover frame, the first custom cut thumbnail for that scene, or its saved position, in that order.
 
-Your choice takes effect on the next manual save. Anyone with the `.m3we` file can see its embedded image. To share a file without an image, turn the switch off and save again. File Explorer and Finder may briefly display a cached image.
+Your choice takes effect on the next manual save. Anyone with the `.m3we` file can see its embedded image. To share a file without an image, turn the switch off and choose **Save** for that project. **Save all** only writes projects with unsaved changes. File Explorer and Finder may briefly display a cached image.
 
 ## Animate and save your first scene
 
