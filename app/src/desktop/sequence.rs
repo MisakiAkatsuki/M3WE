@@ -20,6 +20,7 @@ pub(super) enum Command {
     Review { id:u32 },
     Split { id:u32, at:u32 },
     Trim { id:u32, offset:u32, length:Option<u32> },
+    Thumbnail { id:u32, frame:Option<u32> },
     Dissolve { id:u32, frames:u32 },
     Effects { id:u32, stack:Arc<crate::compositing::Stack> },
     Delete { id:u32 },
@@ -41,6 +42,7 @@ impl Document{
         }).collect();
         let active=b.active;
         let cuts:Vec<_>=spans.iter().map(|s|json!({"id":s.cut.id,"scene":s.cut.scene,
+            "thumbnail":s.thumbnail_frame(),"customThumbnail":s.cut.thumbnail.is_some(),
             "offset":s.offset,"length":s.len,"sourceLength":s.source_len,"start":s.start,"blend":s.blend,"follow":s.cut.length.is_none(),
             "effects":s.cut.effects})).collect();
         json!({"active":active,"lastScene":b.last_scene,"scenes":scenes,"name":b.sequence,
@@ -154,6 +156,7 @@ impl Document{
                 let current=&self.spans(v)?[i];
                 let available=source.scene.end+1;
                 v[i].scene=scene;
+                v[i].thumbnail=None;
                 v[i].offset=current.offset.min(available.saturating_sub(current.len));
                 v[i].length=Some(current.len);
                 v[i].hold=available<current.len;
@@ -171,6 +174,9 @@ impl Document{
                 item.id=next_id;
                 item.dissolve=0;
                 item.offset=span.offset+n.min(span.source_len-1);
+                if let Some(frame)=item.thumbnail{
+                    if frame<span.offset+n{item.thumbnail=None}else{v[i].thumbnail=None}
+                }
                 item.length=item.length.map(|_|span.len-n);
                 v[i].offset=span.offset;
                 v[i].length=Some(n);
@@ -185,6 +191,14 @@ impl Document{
                 ensure!(offset<=end&&length.is_none_or(|n|n>0&&n<=max_len-offset),"元シーンの範囲内で指定してください");
                 v[i].hold=length.is_some_and(|n|n>end-offset+1);
                 (v[i].offset,v[i].length)=(offset,length);
+                edit.selected=Some(id);
+            }
+            Thumbnail{id,frame}=>{
+                let i=index(v,id)?;
+                if let Some(f)=frame{
+                    ensure!(self.spans(v)?[i].sequence_frame(f).is_some(),"カット内のフレームを指定してください");
+                }
+                v[i].thumbnail=frame;
                 edit.selected=Some(id);
             }
             Dissolve{id,frames}=>{
@@ -430,6 +444,34 @@ mod tests {
     }
 
     #[test]
+    fn cut_thumbnail_tracks_source_frames_and_history()->Result<()>{
+        let mut d=Document::new_blank();
+        d.scene.end=80;
+        d.switch_slot(0)?;
+        let frame=|d:&Document,i:usize|d.output.reel.as_ref().unwrap().spans[i].thumbnail_frame();
+        d.edit_cut(Trim{id:1,offset:8,length:Some(50)})?;
+        assert_eq!(frame(&d,0),8);
+        assert!(d.edit_cut(Thumbnail{id:1,frame:Some(58)}).is_err());
+        d.seek(5);
+        d.edit_cut(Thumbnail{id:1,frame:Some(40)})?;
+        assert_eq!((frame(&d,0),d.frame),(40,5));
+        d.history(false);
+        assert_eq!(frame(&d,0),8);
+        d.history(true);
+        d.edit_cut(Split{id:1,at:20})?;
+        assert_eq!((frame(&d,0),frame(&d,1)),(8,40));
+        d.edit_cut(Duplicate{id:2})?;
+        d.edit_cut(Thumbnail{id:2,frame:None})?;
+        assert_eq!((frame(&d,1),frame(&d,2)),(28,40));
+        d.edit_cut(Move{id:3,before:Some(1)})?;
+        d.edit_cut(Trim{id:3,offset:28,length:Some(6)})?;
+        assert_eq!(frame(&d,0),33);
+        d.history(false);
+        assert_eq!(frame(&d,0),40);
+        Ok(())
+    }
+
+    #[test]
     fn scene_sequence_roundtrip_and_edit_history() -> Result<()> {
         let mut doc=Document::new_blank();
         assert_eq!(doc.project_view()["scenes"][0]["cameras"],1);
@@ -438,6 +480,7 @@ mod tests {
         let second=doc.include_scene(Box::new(Document::new_blank()),Some("カット B".into()))?;
         doc.switch_slot(0)?;
         doc.edit_cut(Trim{id:1,offset:9,length:Some(30)})?;
+        doc.edit_cut(Thumbnail{id:1,frame:Some(24)})?;
         doc.edit_cut(Insert{scene:second,before:None})?;
         doc.edit_cut(Trim{id:2,offset:20,length:Some(45)})?;
         doc.edit_cut(Select{id:1,jump:None})?;
@@ -477,6 +520,7 @@ mod tests {
             assert_eq!(loaded.scene.end,68);
             assert_eq!(loaded.scene_name_for(second)?,"カット B");
             assert_eq!(loaded.output.reel.as_ref().unwrap().spans[1].blend,6);
+            assert_eq!(loaded.project_view()["cuts"][0]["thumbnail"],24);
             loaded.switch_slot(second)?;
             loaded.seek(33);
             assert!(!loaded.dirty());
@@ -487,6 +531,7 @@ mod tests {
             source.switch_slot(0)?;
             assert_eq!(source.scene.end,68);
             assert_eq!(source.output.reel.as_ref().unwrap().spans.len(),3);
+            assert_eq!(source.project_view()["cuts"][0]["thumbnail"],24);
             Ok(())
         })();
         let _=std::fs::remove_file(file);

@@ -15,7 +15,7 @@ import {commandKey} from './platform'
 import './sequence.css'
 
 type SceneItem={id:number,name:string,end:number,models:number,cameras:number,effects:number,audio:boolean}
-type Piece={id:number,scene:number,offset:number,length:number,sourceLength:number,start:number,blend:number,follow:boolean,effects:Stack}
+export type Piece={id:number,scene:number,offset:number,length:number,sourceLength:number,start:number,blend:number,follow:boolean,effects:Stack,thumbnail:number,customThumbnail:boolean}
 export type Project={active:number,lastScene:number,name:string,scenes:SceneItem[],selected:number|null,cuts:Piece[],end:number}
 export const editProject=(s:Workspace,kind:string,args:Record<string,unknown>={})=>send('sequence',{command:{kind,...args}},s.tab)
 const byId=(s:Workspace,id:number)=>s.project.scenes.find(a=>a.id===id)!
@@ -30,9 +30,9 @@ function sceneForEdit(s:Workspace,row=rowChoice.get()){
   if(row?.tab===s.tab&&row.cut===s.project.selected&&byId(s,row.id))return row.id
   return activeCut(s)?.scene??s.project.lastScene
 }
-function selectCut(s:Workspace,c:Piece,jump=false){
+export function selectCut(s:Workspace,c:Piece,jump=false){
   rowChoice.set(null)
-  if(c.id!==s.project.selected||jump)void editProject(s,'select',{id:c.id,jump})
+  if(c.id!==s.project.selected||jump)return editProject(s,'select',{id:c.id,jump})
 }
 // With one untrimmed scene there is no separate cut context or source clock.
 function fullSceneCut(p:Project){

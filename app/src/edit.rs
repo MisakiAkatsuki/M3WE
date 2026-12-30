@@ -558,6 +558,7 @@ impl Document {
             project::Settings {
                 book:None,
                 thumbnail:None,
+                cut_thumbnails:Default::default(),
                 source_folder: None,
                 actor_guids: Vec::new(),
                 vac_sources: Default::default(),

@@ -17,7 +17,7 @@ pub(crate) fn fit((w, h): (u32, u32), longest: u32) -> (u32, u32) {
     (round(w), round(h))
 }
 
-fn encode(mut image: RgbaImage) -> Option<String> {
+pub(crate) fn encode(mut image: RgbaImage) -> Option<String> {
     if image.width() == 0 || image.height() == 0 {
         return None;
     }

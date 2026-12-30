@@ -617,6 +617,8 @@ pub struct Settings {
     pub(crate) book: Option<Box<crate::assembly::Loaded>>,
     #[serde(skip_deserializing,skip_serializing_if = "Option::is_none")]
     pub(crate) thumbnail: Option<String>,
+    #[serde(skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub(crate) cut_thumbnails: std::collections::BTreeMap<u32, u32>,
     // Resolve the original reference first; use the relative path after a move.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub source_folder: Option<PathBuf>,
@@ -739,7 +741,11 @@ pub(crate) fn load_project(path: &Path, choices: &crate::relink::Choices) -> Res
     let archive=doc.assembly.take();
     let mut offset=doc.actors.len();
     let (scene,mut settings)=load_scene(path,choices,doc,0)?;
-    if let Some(archive)=archive{
+    if let Some(mut archive)=archive{
+        let frames=std::mem::take(&mut settings.cut_thumbnails);
+        for cut in &mut archive.timeline.edit.cuts{
+            cut.thumbnail=frames.get(&cut.id).copied().filter(|f|*f<=crate::assembly::LIMIT);
+        }
         let mut parked=Vec::with_capacity(archive.scenes.len());
         for (id,d) in archive.scenes{
             let n=d.actors.len();
@@ -986,6 +992,8 @@ pub(crate) fn snapshot(scene: &Scene, mut settings: Settings) -> Result<SaveSnap
 
 impl SaveSnapshot {
     pub(crate) fn attach(&mut self,timeline:crate::assembly::Manifest,scenes:std::collections::BTreeMap<u32,Self>){
+        self.0.settings.cut_thumbnails=timeline.edit.cuts.iter()
+            .filter_map(|c|c.thumbnail.map(|frame|(c.id,frame))).collect();
         let scenes=scenes.into_iter().map(|(id,data)|(id,Box::new(data.0))).collect();
         self.0.assembly=Some(Box::new(Assembly{timeline,scenes}));
     }

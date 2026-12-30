@@ -100,6 +100,7 @@ enum Mail {
     Screen(screen::Event),
     Client, Activity(String,bool),
     Edit { tab:Option<String>, action:Action, basis:Option<u64>, reply:Reply },
+    CutImages { tab:String, revision:String, reply:oneshot::Sender<(Arc<crate::assembly::Reel>,(u32,u32))> },
     Dock(layout::Panel),
     Files{paths:Vec<PathBuf>,drop_window:Option<&'static str>},
     File {batch:assets::Batch,result:Result<assets::Item>},
@@ -150,6 +151,17 @@ async fn perform(bridge:tauri::State<'_,Bridge>, tab:Option<String>, action:Acti
 }
 
 #[tauri::command]
+async fn cut_images(bridge:tauri::State<'_,Bridge>,tab:String,revision:String,ids:Vec<u32>)->std::result::Result<Vec<Option<String>>,()>{
+    if ids.is_empty()||ids.len()>6{return Err(())}
+    let (reply,rx)=oneshot::channel();
+    bridge.tx.send(Mail::CutImages{tab,revision,reply}).map_err(|_|())?;
+    let (reel,size)=rx.await.map_err(|_|())?;
+    tauri::async_runtime::spawn_blocking(move||
+        crate::export::sequence_render::Player::cut_thumbnails(&reel,size,&ids)
+    ).await.map_err(|_|())
+}
+
+#[tauri::command]
 async fn remember(window:tauri::WebviewWindow,bridge:tauri::State<'_,Bridge>,tab:String,
                   inspect:Option<color_check::Source>)->std::result::Result<tauri::ipc::Response,String>{
     // Shift+F5 requests only a display image. The inspector can also request
@@ -187,7 +199,7 @@ fn run_engine(paths:Vec<PathBuf>, theme:usize, windowed:bool, toon:Option<PathBu
         .manage(bridge.clone())
         .manage(native_menu::Bar::default())
         .manage(updates::Service::new(diagnostic))
-        .invoke_handler(tauri::generate_handler![perform,remember,native_menu::sync_menu,help::open_help,access::editing,access::mcp_command,updates::update_control,link_diagnostics::inspect_links,encoder_settings::video_encoder])
+        .invoke_handler(tauri::generate_handler![perform,remember,cut_images,native_menu::sync_menu,help::open_help,access::editing,access::mcp_command,updates::update_control,link_diagnostics::inspect_links,encoder_settings::video_encoder])
         .setup(move |app|{
             if updates::SUPPORTED {
                 app.handle().plugin(tauri_plugin_updater::Builder::new().build())?;
@@ -424,6 +436,13 @@ impl Editor {
     fn handle(&mut self,msg:Mail) {
         if matches!(msg,Mail::Files{..}|Mail::File{..}|Mail::Audio{..}|Mail::Quit){self.cancel_grab();}
         match msg {
+            Mail::CutImages{tab,revision,reply}=>{
+                let d=self.d();
+                if tab==d.mcp_id.to_string() && revision==d.changed.to_string() && d.is_sequence()
+                    && let Some(reel)=&d.output.reel {
+                    let _=reply.send((reel.clone(),d.output.size(&d.scene)));
+                }
+            }
             Mail::Edit{tab,action,basis,reply}=>{
                 let detached=!self.prefs.layout.detached.is_empty()||self.monitor.is_some();
                 let active=self.d().mcp_id.to_string();
