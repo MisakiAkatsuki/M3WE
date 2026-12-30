@@ -54,6 +54,7 @@ mod snapshot;
 mod stage;
 mod uploads;
 pub(crate) mod startup;
+mod preferences;
 mod quality;
 mod memory;
 mod layout;
@@ -191,6 +192,7 @@ fn run_engine(paths:Vec<PathBuf>, theme:usize, windowed:bool, toon:Option<PathBu
     let device=quality::Device::specified().unwrap_or(prefs.preview_device);
     let (host,receiver)=mpsc::channel();
     let initial_device=uploads::start_device(device,prefs.quality,tx.clone(),Some(receiver));
+    let paths=prefs.startup_paths(paths);
     let project=assets::preload(&paths);
     startup::mark("runtime");
     let bridge=Bridge {tx};
@@ -221,6 +223,7 @@ fn run_engine(paths:Vec<PathBuf>, theme:usize, windowed:bool, toon:Option<PathBu
             let tx=bridge.tx.clone();
             let worker=std::thread::Builder::new().name("M3WE editor".into()).spawn(move || {
                 let mut editor=Editor::new(copy,prefs,tx);
+                editor.tabs[0].preview_hz=editor.prefs.default_preview_hz;
                 editor.tabs[0].mmd_keys=editor.prefs.mmd_keys;
                 editor.tabs[0].english_names=editor.prefs.english_names;
                 editor.tabs[0].english_ui=editor.prefs.english();

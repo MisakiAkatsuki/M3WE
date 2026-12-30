@@ -10,6 +10,7 @@
   font:12px/1.4 -apple-system,"Segoe UI","Hiragino Sans","Yu Gothic UI",Meiryo,sans-serif;color:var(--text);
   font-variant-numeric:tabular-nums;
 }
+:root[data-text=large]{font-size:14px;--small:13px}
 :root[data-theme=light]{
   color-scheme:light;
   --desk:#c3c7cd;--panel:#f5f6f8;--layer:#e8ebef;--base:#eceff2;--hover:#dbe0e7;

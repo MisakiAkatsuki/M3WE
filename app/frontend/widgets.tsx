@@ -233,7 +233,7 @@ export function ScrubField({label,v,min,max,onSet,unit='',className='',slider=fa
   </div>
 }
 
-export type Entry={label:string,run:()=>unknown,icon?:SymbolName,shortcut?:string,checked?:boolean,
+export type Entry={label:string,run:()=>unknown,application?:boolean,icon?:SymbolName,shortcut?:string,checked?:boolean,
   disabled?:boolean,hint?:string,group?:string,keywords?:string,alternateLabel?:string,danger?:boolean,preview?:()=>void}
 export type MenuItem=Entry|string
 export function Popup({items,x,y,close,alignRight,anchor,fromEnd=false,resetPreview}:{items:MenuItem[],x:number,y:number,close:()=>void,alignRight?:boolean,anchor?:HTMLButtonElement,fromEnd?:boolean,resetPreview?:()=>void}){

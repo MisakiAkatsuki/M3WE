@@ -192,6 +192,7 @@ impl Editor{
                 self.tabs.remove(i);
                 if self.tabs.is_empty(){
                     let mut tab=Document::new_blank();
+                    tab.preview_hz=self.prefs.default_preview_hz;
                     tab.mmd_keys=self.prefs.mmd_keys;
                     tab.english_names=self.prefs.english_names;
                     tab.english_ui=self.prefs.english();
@@ -206,6 +207,9 @@ impl Editor{
         Ok(())
     }
     fn finish_quit(&mut self)->Result<()>{
+        self.prefs.last_project=if self.prefs.reopen_last {
+            self.d().path.clone().or_else(||self.tabs.iter().find_map(|d|d.path.clone()))
+        }else{None};
         self.prefs.layout.remember(&self.window);
         if self.bench.is_none(){let _=self.prefs.remember(&self.window);}
         self.close_monitor()?;

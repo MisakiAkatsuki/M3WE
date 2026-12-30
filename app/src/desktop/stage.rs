@@ -84,6 +84,15 @@ pub(super) struct Prefs {
     pub preview_cap:u32,
     pub overlay:super::screen::Options,
     pub project_folders:bool,
+    pub thumbnail:crate::project::thumbnail::Options,
+    #[serde(default="super::preferences::default_interval")]
+    pub recovery_seconds:u32,
+    pub reopen_last:bool,
+    #[serde(skip_serializing_if="Option::is_none")]
+    pub last_project:Option<PathBuf>,
+    pub startup_maximized:Option<bool>,
+    pub large_text:bool,
+    pub default_preview_hz:u32,
     pub mmd_keys:bool,
     #[serde(skip_serializing_if="std::collections::BTreeMap::is_empty")]
     pub browse:std::collections::BTreeMap<String,PathBuf>,
@@ -105,6 +114,7 @@ impl Prefs {
             .and_then(|b|serde_json::from_slice::<Self>(&b).ok())
             .unwrap_or_default();
         prefs.trackpad=prefs.trackpad.bounded();
+        prefs.normalize_defaults();
         if theme!=0{prefs.theme=theme;}
         // Explicit overlay choices set show to Some. Only the inherited
         // defaults duplicated both numbers in the transport.
@@ -149,7 +159,7 @@ impl Prefs {
             w.set_position(tauri::PhysicalPosition::new(x,y))?;
             w.set_size(tauri::PhysicalSize::new(width.min(m.size().width).max(640),height.min(m.size().height).max(400)))?;
         }
-        if self.maximize{w.maximize()?;}
+        if self.startup_maximized.unwrap_or(self.maximize){w.maximize()?;}
         Ok(())
     }
 }

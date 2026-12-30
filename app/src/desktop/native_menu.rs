@@ -14,7 +14,7 @@ pub(super) struct Group {
 #[serde(untagged)]
 enum Row {
     Heading(String),
-    Command { text:String, enabled:bool, checked:Option<bool> },
+    Command { text:String, enabled:bool, checked:Option<bool>, #[serde(default)] application:bool },
 }
 enum Entry {
     Action(MenuItem<tauri::Wry>),
@@ -32,7 +32,7 @@ fn same_shape(a:&[Group],b:&[Group])->bool{
         old.title==new.title && old.rows.len()==new.rows.len() &&
             old.rows.iter().zip(&new.rows).all(|(a,b)|match(a,b){
                 (Row::Heading(left),Row::Heading(right))=>left==right,
-                (Row::Command{checked:l,..},Row::Command{checked:r,..})=>l.is_some()==r.is_some(),
+                (Row::Command{checked:l,application:x,..},Row::Command{checked:r,application:y,..})=>x==y && l.is_some()==r.is_some(),
                 _=>false,
             })
     })
@@ -59,6 +59,7 @@ impl Installed {
     fn install(window:&WebviewWindow,groups:Vec<Group>)->tauri::Result<Self>{
         super::startup::mark("menu-start");
         let menu=Menu::new(window)?;
+        let mut items=vec![];
         #[cfg(target_os = "macos")]
         {
             // The first submenu is always the macOS application menu. Do not
@@ -73,6 +74,16 @@ impl Installed {
             };
             app.append(&PredefinedMenuItem::about(window, None, Some(about))?)?;
             app.append(&PredefinedMenuItem::separator(window)?)?;
+            for (g,group) in groups.iter().enumerate(){
+                for (i,row) in group.rows.iter().enumerate(){
+                    if let Row::Command{text,enabled,application:true,..}=row{
+                        let v=MenuItem::with_id(window,format!("m3we-{g}-{i}"),text,*enabled,Some("Cmd+Comma"))?;
+                        app.append(&v)?;
+                        items.push((g,i,Entry::Action(v)));
+                        app.append(&PredefinedMenuItem::separator(window)?)?;
+                    }
+                }
+            }
             app.append(&PredefinedMenuItem::services(window, None)?)?;
             app.append(&PredefinedMenuItem::separator(window)?)?;
             app.append(&PredefinedMenuItem::hide(window, None)?)?;
@@ -83,7 +94,6 @@ impl Installed {
                 if japanese { "M3WE を終了" } else { "Quit M3WE" }, true, Some("Cmd+Q"))?)?;
             menu.append(&app)?;
         }
-        let mut items=vec![];
         for (g,group) in groups.iter().enumerate(){
             // A sequence omits scene-only groups. Keep the original indices for
             // command dispatch and Windows access keys across scope changes.
@@ -101,7 +111,9 @@ impl Installed {
                         top.append(&section)?;
                         child=Some(section);
                     }
-                    Row::Command{text,enabled,checked}=>{
+                    #[cfg(target_os = "macos")]
+                    Row::Command{application:true,..}=>continue,
+                    Row::Command{text,enabled,checked,..}=>{
                         let parent=child.as_ref().unwrap_or(&top);
                         let id=format!("m3we-{g}-{i}");
                         // Windows displays a tab-delimited shortcut on the right.
@@ -150,8 +162,8 @@ impl Installed {
             let prev=&self.groups[*g].rows[*i];
             let next=&groups[*g].rows[*i];
             if prev==next && !recheck{continue}
-            let Row::Command{text,enabled,checked}=next else{continue};
-            let Row::Command{text:old,enabled:prior,checked:was}=prev else{continue};
+            let Row::Command{text,enabled,checked,..}=next else{continue};
+            let Row::Command{text:old,enabled:prior,checked:was,..}=prev else{continue};
             match item{
                 Entry::Action(v)=>{
                     if text!=old{v.set_text(text)?;}

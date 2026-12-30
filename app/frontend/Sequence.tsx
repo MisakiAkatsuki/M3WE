@@ -16,7 +16,7 @@ import './sequence.css'
 
 type SceneItem={id:number,name:string,end:number,models:number,cameras:number,effects:number,audio:boolean}
 export type Piece={id:number,scene:number,offset:number,length:number,sourceLength:number,start:number,blend:number,follow:boolean,effects:Stack,thumbnail:number,customThumbnail:boolean}
-export type Project={active:number,lastScene:number,name:string,scenes:SceneItem[],selected:number|null,cuts:Piece[],end:number}
+export type Project={active:number,cover:{scene:number,frame:number}|null,lastScene:number,name:string,scenes:SceneItem[],selected:number|null,cuts:Piece[],end:number}
 export const editProject=(s:Workspace,kind:string,args:Record<string,unknown>={})=>send('sequence',{command:{kind,...args}},s.tab)
 const byId=(s:Workspace,id:number)=>s.project.scenes.find(a=>a.id===id)!
 const activeCut=(s:Workspace)=>s.project.cuts.find(c=>c.id===s.project.selected)

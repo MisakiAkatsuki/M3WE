@@ -188,6 +188,7 @@ struct PlaybackPrefix {
 
 pub struct Document {
     pub(crate) book: Option<Box<crate::assembly::Book>>,
+    pub(crate) cover: Option<project::thumbnail::Cover>,
     pub output_state: crate::ui::output_tools::State,
     pub transfer: crate::transfer::State,
     pub mcp_id: u64,
@@ -349,6 +350,7 @@ impl Document {
         let mcp_id = crate::mcp::new_id();
         let mut d = Self {
             book: None,
+            cover: None,
             output_state: Default::default(),
             transfer: Default::default(),
             mcp_id,
@@ -436,6 +438,7 @@ impl Document {
     }
     pub fn from_open(p: &Path, scene: Scene, mut settings: project::Settings) -> Result<Self> {
         let book = settings.book.take();
+        let cover = settings.cover.take();
         let mut d = Self::from_scene_settings(p, scene, settings)?;
         if let Some(book) = book {
             let mut parked = std::collections::BTreeMap::new();
@@ -446,6 +449,8 @@ impl Document {
             d.book = Some(Box::new(crate::assembly::Book {next_id,meta:book.meta, parked, modified:false}));
             d.refresh_sequence()?;
         }
+        d.cover = cover;
+        d.cover = d.project_cover();
         Ok(d)
     }
     fn from_scene_settings(p: &Path, scene: Scene, settings: project::Settings) -> Result<Self> {
@@ -543,7 +548,22 @@ impl Document {
             }
             data.attach(book.meta.clone(),others);
         }
+        data.set_cover(self.project_cover());
         Ok(data)
+    }
+    // Keep the original pin in memory for undo. Only display and save a frame
+    // that still belongs to this project, even after trimming a parked shot.
+    pub(crate) fn project_cover(&self) -> Option<project::thumbnail::Cover> {
+        let mut pin = self.cover?;
+        let slot = self.scene_slot(pin.scene)?;
+        let last = if pin.scene == 0 {
+            let cuts = &self.book.as_ref()?.meta.edit.cuts;
+            self.spans(cuts).ok()?.last()?.end()
+        } else {
+            slot.scene.end
+        };
+        pin.frame = pin.frame.min(last);
+        Some(pin)
     }
     pub(crate) fn duplicate_scene(&self) -> Result<Self> {
         let settings=self.scene_settings((self.start,self.last),self.frame);
@@ -558,6 +578,7 @@ impl Document {
             project::Settings {
                 book:None,
                 thumbnail:None,
+                cover:None,
                 cut_thumbnails:Default::default(),
                 source_folder: None,
                 actor_guids: Vec::new(),
