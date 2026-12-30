@@ -88,8 +88,8 @@ export function singingImport():Entry{
 }
 
 export function voicevoxImport(s:Workspace):Entry{
-  return {label:t('VOICEVOXの口パクを読み込む…','Import VOICEVOX lip sync…'),icon:'open',
-    alternateLabel:t('LAB Import VOICEVOX lip sync','LAB VOICEVOXの口パクを読み込む'),
+  return {label:t('VOICEVOXデータから口パクを作成…','Create lip sync from VOICEVOX…'),icon:'open',
+    alternateLabel:t('LAB Create lip sync from VOICEVOX','LAB VOICEVOXデータから口パクを作成'),
     keywords:'音素 ボイスボックス 音声 字幕 セリフ タイミング WAV audio phoneme subtitle',
     disabled:s.audio.loading,run:()=>send('pickMotion',{kind:'voicevox'})}
 }

@@ -44,7 +44,7 @@ In MMD, load the same model and select it before importing the motion or pose. S
 
 1. Prepare a LAB file exported from VOICEVOX. To include audio or a subtitle, put the WAV or TXT file in the same folder with the same base name.
 2. In the scene, select the speaking model and move the playhead to where the phrase should start.
-3. Choose **Expressions → Import VOICEVOX lip sync…** and select a file. If a matching TXT is present, choose whether to add a subtitle.
+3. Choose **Expressions → Create lip sync from VOICEVOX…** and select a file. If a matching TXT is present, choose whether to add a subtitle.
    - Select **LAB** for lip sync only. The scene audio and its start frame stay in place even if there is a matching WAV.
    - Select **WAV** to place audio and lip sync together using the matching LAB file. M3WE asks before replacing the scene audio.
 4. Play the phrase and adjust the opening and duration of each sound in the expression editor. The mouth closes during pauses. If the phrase overlaps another phrase on the same model, move the playhead and try again.
