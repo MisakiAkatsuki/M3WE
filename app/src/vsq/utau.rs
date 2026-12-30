@@ -1,6 +1,6 @@
 //! Read the score only. Voicebanks, plug-ins and backing tracks are external
 //! references and are never opened when importing a vocal track.
-use super::singing::{Score, Track};
+use super::singing::{Score, Track, bpm, roman_vowel};
 use super::{MAX_NOTES, MAX_TICK, Part, SHIFT_JIS};
 use anyhow::{Context, Result, ensure};
 use serde::Deserialize;
@@ -9,12 +9,6 @@ use std::borrow::Cow;
 const BAD_UST: &str = "UST を読み取れません";
 const BAD_USTX: &str = "USTX を読み取れません";
 const BAD_TEMPO: &str = "歌唱データのテンポが不正です";
-
-fn bpm100(value: f64) -> Result<u32> {
-    let rate = (value * 100.).round();
-    ensure!((1.0..=u32::MAX as f64).contains(&rate), BAD_TEMPO);
-    Ok(rate as u32)
-}
 
 fn add(
     score: &mut Score,
@@ -31,15 +25,7 @@ fn add(
     // A leading '+' extends a syllable across notes in OpenUtau.
     let alias = lyric.split_whitespace().next_back().unwrap_or(lyric);
     let syllable = if alias.starts_with('+') { "ー" } else { alias };
-    let vowel = match syllable.as_bytes().last() {
-        Some(b'a' | b'A') => "a",
-        Some(b'i' | b'I') => "i",
-        Some(b'u' | b'U') => "u",
-        Some(b'e' | b'E') => "e",
-        Some(b'o' | b'O') => "o",
-        _ => "",
-    };
-    score.note(track, 0, position, length, syllable, vowel)
+    score.note(track, 0, position, length, syllable, roman_vowel(syllable))
 }
 
 fn ticks(value: &str) -> Result<u32> {
@@ -81,7 +67,7 @@ pub(super) fn ust(bytes: &[u8]) -> Result<Vec<Part>> {
             match key.trim() {
                 "ProjectName" if setting => title = value,
                 "Tempo" if !value.is_empty() => {
-                    tempo = Some(bpm100(value.parse().ok().context(BAD_TEMPO)?)?)
+                    tempo = Some(bpm(value.parse().ok().context(BAD_TEMPO)?)?)
                 }
                 "Length" => length = Some(ticks(value)?),
                 "Delta" => delta = Some(ticks(value)?),
@@ -112,11 +98,11 @@ pub(super) fn ust(bytes: &[u8]) -> Result<Vec<Part>> {
         end = start.checked_add(len).context(BAD_UST)?;
         ensure!(len > 0 && end <= MAX_TICK, BAD_UST);
         if let Some(bpm) = tempo {
-            tempi.push((start, bpm));
+            tempi.push((u64::from(start), bpm));
         }
         notes.push((start, len, lyric.context(BAD_UST)?));
     }
-    let mut score = Score::new(480, tempi)?;
+    let mut score = Score::precise(480, tempi)?;
     let mut track = Track::default();
     for (at, len, lyric) in notes {
         add(&mut score, &mut track, at, len, lyric)?;
@@ -180,15 +166,17 @@ pub(super) fn ustx(bytes: &[u8]) -> Result<Vec<Part>> {
     );
     let mut tempi = Vec::new();
     if file.tempos.is_empty() {
-        if let Some(bpm) = file.bpm {
-            tempi.push((0, bpm100(bpm)?));
+        if let Some(rate) = file.bpm {
+            tempi.push((0, bpm(rate)?));
         }
     } else {
         for tempo in file.tempos {
-            tempi.push((tempo.position, bpm100(tempo.bpm)?));
+            tempi.push((u64::from(tempo.position), bpm(tempo.bpm)?));
         }
     }
-    let mut score = Score::new(file.resolution.unwrap_or(480), tempi)?;
+    let resolution = file.resolution.unwrap_or(480);
+    ensure!((1..32768).contains(&resolution), BAD_USTX);
+    let mut score = Score::precise(resolution, tempi)?;
     let mut tracks = std::collections::BTreeMap::<usize, Track>::new();
     // A singer's parts need not be contiguous or stored in playback order.
     // Score::track orders their absolute onsets before quantizing to frames.
@@ -223,7 +211,6 @@ pub(super) fn ustx(bytes: &[u8]) -> Result<Vec<Part>> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{edit::Document, lip::studio, test_scene};
     use std::fs;
 
     const UST: &str = r#"[#VERSION]
@@ -300,34 +287,8 @@ wave_parts: []
         let first = &other[0].notes[0];
         assert_eq!((first.start, first.end, first.vowel), (0, 15, Some(2)));
         assert_eq!(parts[0].notes, other[1].notes);
-        for (ext, scores, part) in [("UST", parts, 0), ("ustx", other, 1)] {
-            let mut scene = test_scene::scene();
-            let _model = test_scene::ModelFile::attach(&mut scene)?;
-            let mut d = Document::new(scene, None);
-            d.lyrics.set_score(scores, &input.with_extension(ext))?;
-            studio::edit(
-                &mut d,
-                None,
-                studio::Control::Score {
-                    part,
-                    start: 0,
-                    song: true,
-                },
-                [0; 2],
-            )?;
-            let line = &d.lyrics.regions[0];
-            assert_eq!(line.text, "あい");
-            let spans: Vec<_> = line.notes.iter().map(|n| (n.lo, n.hi, n.vowel)).collect();
-            assert_eq!(spans, [(15, 30, Some(0)), (45, 75, Some(1))]);
-            d.history(false);
-            assert!(d.lyrics.regions.is_empty());
-            d.history(true);
-            let saved = dir.path().join(format!("{ext}.m3we"));
-            d.save(saved.clone())?;
-            let reopened = Document::open(&saved)?;
-            assert_eq!(reopened.lyrics.regions, d.lyrics.regions);
-            assert!(reopened.output.audio.is_none());
-        }
+        super::super::tests::roundtrip_timing("ust", &fs::read(&input)?, 0)?;
+        super::super::tests::roundtrip_timing("ustx", USTX.as_bytes(), 1)?;
         Ok(())
     }
 

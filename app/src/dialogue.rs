@@ -54,7 +54,7 @@ pub(crate) fn data(d:&Document)->Value {
     }).collect::<Vec<_>>();
     let scores=d.lyrics.score.iter().filter_map(|s|{
         let (origin,end)=ScoreOrigin::Song.note_range(s,0)?;
-        Some(json!({"name":s.name,"count":s.notes.len(),"origin":origin,"end":end}))
+        Some(json!({"name":s.name,"count":s.notes.len(),"origin":origin,"end":end,"talk":s.talk}))
     }).collect::<Vec<_>>();
     let names=d.new_lyric_mapping().unwrap_or_default();
     json!({"tracks":tracks,"defaults":names,"blends":d.mouth_blends(None,&names),
@@ -83,12 +83,13 @@ pub(crate) fn edit(d:&mut Document,slot:Option<usize>,op:Control,defaults:[u8;2]
         }
         Score{part,start,song}=>{
             ensure!(slot.is_none()&&(-1_000_000..=1_000_000).contains(&start),"譜面の配置位置を確認してください");
-            let mut notes=place_score(d.lyrics.score.get(part).context("歌唱トラックを選んでください")?,
-                start,if song{ScoreOrigin::Song}else{ScoreOrigin::FirstNote})?;
-            for n in &mut notes{n.ease=defaults;}
-            let mapping=d.score_mapping(&notes)?;
+            let source=d.lyrics.score.get(part).context("歌唱トラックを選んでください")?;
+            let speech=source.talk.is_some();
+            let mut notes=place_score(source,start,if song{ScoreOrigin::Song}else{ScoreOrigin::FirstNote})?;
+            for n in &mut notes{n.ease=defaults;if speech{n.join=super::Join::Auto;}}
+            let mapping=if speech { d.mapping_for_new_notes(&notes)? } else { d.score_mapping(&notes)? };
             let blends=d.mouth_blends(None,&mapping);
-            Region{actor:d.actor,layer:Some(true),score_timing:true,start:notes[0].lo,end:notes.last().unwrap().hi,
+            Region{actor:d.actor,layer:Some(true),score_timing:!speech,start:notes[0].lo,end:notes.last().unwrap().hi,
                 text:notes.iter().map(|n|n.text.as_str()).collect(),notes,gain:0.85,mapping,blends}
         }
         Remove=>{d.set_phrase_layer(slot,None)?;return Ok(())}

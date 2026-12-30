@@ -2,7 +2,7 @@
 
 Use M3WE to animate a model, add expressions, frame the shot and render a movie. For your first project, make the model turn its head and look forward again. You’ll save the project, reopen it and export a short video.
 
-If you already have an MMD project or motion file, see [File formats and working with other applications](interchange.en.md) for PMM, VMD and VPD import and export. The same chapter covers lip sync from VOICEVOX LAB files and vocal tracks from VOCALOID, UTAU and OpenUtau.
+If you already have an MMD project or motion file, see [File formats and working with other applications](interchange.en.md) for PMM, VMD and VPD import and export. The same chapter covers lip sync from VOICEVOX speech, vocal tracks and MusicXML scores with lyrics.
 
 ## Installation and setup
 

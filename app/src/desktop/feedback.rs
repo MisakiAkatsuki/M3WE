@@ -350,8 +350,23 @@ pub(super) fn display(text: String, english: bool) -> String {
             ("まばたきに使うモーフを選択してください。",
              "Select the morph for blinking."),
         "歌唱データを選んでください" =>
-            ("VSQ、VSQX、VPR、VPRX、UST、USTX のいずれかの歌唱データを選択してください。",
-             "Select a VSQ, VSQX, VPR, VPRX, UST or USTX vocal track file."),
+            ("VOCALOID、UTAU、OpenUtau、Synthesizer V、VOICEVOX または MusicXML のファイルを選択してください。",
+             "Select a VOCALOID, UTAU, OpenUtau, Synthesizer V, VOICEVOX or MusicXML file."),
+        "MusicXML を読み取れません" =>
+            ("MusicXML を読み取れません。歌詞のある楽譜を MusicXML または圧縮 MusicXML で保存してください。",
+             "Could not read the score. Save a score with lyrics as MusicXML or compressed MusicXML."),
+        "MusicXML に歌詞のある音符がありません" =>
+            ("楽譜に歌詞がありません。音符に歌詞を付けてから読み込んでください。",
+             "This score has no lyrics. Add lyrics to the notes before importing it."),
+        "VVPROJ を読み取れません" =>
+            ("VOICEVOX のプロジェクトを読み取れません。発音時間やテンポを確認してください。",
+             "Could not read this VOICEVOX project. Check speech timing and tempo."),
+        "VVPROJ に発音時間や歌詞のある音符がありません" =>
+            ("VOICEVOX でセリフの発音時間を確定するか、音符に歌詞を付けてプロジェクトを保存してください。",
+             "Save the VOICEVOX project with timed speech or notes with lyrics."),
+        "SVP を読み取れません" =>
+            ("SVP を読み取れません。音符とグループの参照先を確認してください。",
+             "Could not read the SVP file. Check the notes and group references."),
         "UST を読み取れません" =>
             ("UST を読み取れません。文字コードが Windows-31J または UTF-8 で、音符の長さと歌詞があることを確認してください。",
              "Check that the UST file uses Windows-31J or UTF-8 and contains note lengths and lyrics."),

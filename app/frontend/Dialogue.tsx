@@ -16,7 +16,7 @@ export type Note={text:string,lo:number,hi:number,vowel:number|null,level:number
   junction:number,join:'Legacy'|'Auto'|{Fixed:number},peak:number,editable:boolean}
 export type Blend={note:number,weight:number,extra:Pair,limits:Pair,times:[number,number,number,number]}
 export type Phrase=Range&{slot:number,text:string,notes:Note[],gain:number,active:boolean,mapping:string[],blends:Part[][],parts:[string,Blend[]][],envelope:Pair[]}
-export type DialogueData={tracks:Phrase[],defaults:string[],blends:Part[][],stars:string[]|null,scoreVersion:number,scoreFile:string|null,scores:{name:string,count:number,origin:number,end:number}[]}
+export type DialogueData={tracks:Phrase[],defaults:string[],blends:Part[][],stars:string[]|null,scoreVersion:number,scoreFile:string|null,scores:{name:string,count:number,origin:number,end:number,talk:number|null}[]}
 type Focus={slot:number|null,note:number,edges:number[],range:Range|null,split:boolean,ripple:boolean}
 const start:Focus={slot:null,note:0,edges:[],range:null,split:false,ripple:false}
 const choices=shared<Record<string,Focus>>('phrases',{})
@@ -83,14 +83,14 @@ export function usePhrases(s:Workspace){
 
 export function singingImport():Entry{
   return {label:t('歌唱データを読み込む…','Import vocal track…'),alternateLabel:t('Import vocal track','歌唱データを読み込む'),icon:'open',
-    keywords:'.UST .USTX UTAU OpenUtau .VSQ .VSQX .VPR .VPRX VOCALOID VOCALOID2 VOCALOID3 VOCALOID4 VOCALOID5 VOCALOID6 VOCALOID7 ボカロ 歌詞 口パク 読み込み lyrics import lip sync',
+    keywords:'.UST .USTX UTAU OpenUtau .SVP Synthesizer V .MusicXML .XML .MXL .VVPROJ .VSQ .VSQX .VPR .VPRX VOCALOID VOCALOID2 VOCALOID3 VOCALOID4 VOCALOID5 VOCALOID6 VOCALOID7 ボカロ 歌詞 楽譜 口パク 読み込み lyrics import lip sync',
     run:()=>send('pickMotion',{kind:'score'})}
 }
 
 export function voicevoxImport(s:Workspace):Entry{
   return {label:t('VOICEVOXデータから口パクを作成…','Create lip sync from VOICEVOX…'),icon:'open',
     alternateLabel:t('LAB Create lip sync from VOICEVOX','LAB VOICEVOXデータから口パクを作成'),
-    keywords:'音素 ボイスボックス 音声 字幕 セリフ タイミング WAV audio phoneme subtitle',
+    keywords:'音素 ボイスボックス 音声 字幕 セリフ タイミング トーク ソング WAV VVPROJ audio phoneme subtitle talk song',
     disabled:s.audio.loading,run:()=>send('pickMotion',{kind:'voicevox'})}
 }
 
@@ -100,20 +100,24 @@ function SingingTrack({s,data,capable,action,update}:{s:Workspace,capable:boolea
   const [offset,shift]=useState(0)
   const selected=clamp(part,0,data.scores.length-1)
   const current=data.scores[selected]
+  const speech=current.talk!=null
+  const fromStart=!speech&&song
+  const label=(item:DialogueData['scores'][number])=>item.talk==null?item.name:
+    item.talk===0?t('トーク全体','All talk lines'):t('トーク','Talk ')+item.talk+' · '+item.name
   const anchor=Math.floor(s.tick.at)+offset
-  const first=anchor+(song?current.origin:0)
+  const first=anchor+(fromStart?current.origin:0)
   const end=first+current.end-current.origin
   const valid=first>=0&&end<=1000000&&Math.abs(anchor)<=1000000
   return <div className="speech-score">
     <div className="score-file" title={data.scoreFile??undefined}>{data.scoreFile}</div>
-    <div className="strip"><select aria-label={t('歌唱トラック','Vocal track')} value={selected} onChange={e=>set(+e.target.value)}>
-      {data.scores.map((part,i)=><option key={i} value={i}>{i+1}. {part.name} · {part.count}{t('音',part.count===1?' note':' notes')}</option>)}</select></div>
-    <div className="strip"><select value={+song} aria-label={t('位置の基準','Place from')} onChange={e=>setSong(!!+e.target.value)}>
-      <option value={0}>{t('最初の音','First note')}</option><option value={1}>{t('曲の先頭','Song start')}</option></select>
+    <div className="strip"><select aria-label={data.scores.some(p=>p.talk!=null)?t('トークと歌唱トラック','Talk and vocal tracks'):t('歌唱トラック','Vocal track')} value={selected} onChange={e=>set(+e.target.value)}>
+      {data.scores.map((part,i)=><option key={i} value={i}>{i+1}. {label(part)}{part.talk==null?' · '+part.count+t('音',part.count===1?' note':' notes'):''}</option>)}</select></div>
+    <div className="strip">{speech?<span>{t('セリフの先頭','Start of speech')}</span>:<select value={+song} aria-label={t('位置の基準','Place from')} onChange={e=>setSong(!!+e.target.value)}>
+      <option value={0}>{t('最初の音','First note')}</option><option value={1}>{t('曲の先頭','Song start')}</option></select>}
       <NumberBox v={offset} label={t('現在位置からのずれ','Offset from playhead')} onSet={shift}/> F</div>
     <div className={valid?'faint':'caution'}>{valid?`${first} – ${end-1} F`:t('開始位置を調整してください','Adjust the start frame')}</div>
     <button disabled={!valid||!capable} onClick={async()=>{
-      if(await action({kind:'score',part:selected,start:Math.floor(clock.get().at)+offset,song},null))
+      if(await action({kind:'score',part:selected,start:Math.floor(clock.get().at)+offset,song:fromStart},null))
         update({slot:doc.get()?.dialogue?.tracks.at(-1)?.slot??null,note:0,edges:[]})
     }}>{t('口パクを配置','Insert lip sync')}</button>
   </div>
@@ -277,6 +281,6 @@ export function DialogueToolbar({s,fit,reveal}:{s:Workspace,fit:FrameView,reveal
         <Btn tip={t('隣り合う音を最大2 Fずつ重ねる','Overlap adjacent sounds by up to 2 frames')} onClick={()=>action({kind:'blend',clear:false})}>{t('自動で重ねる','Auto blend')}</Btn>
         <Btn tip={t('重なりを解除','Clear overlaps')} onClick={()=>action({kind:'blend',clear:true})}>{t('解除','Clear')}</Btn>
       </>}
-    </div>:<Btn icon="open" tip={score.label+'  VSQ / VSQX / VPR / VPRX / UST / USTX'} onClick={score.run}>{t('歌唱データ…','Vocal track…')}</Btn>}
+    </div>:<Btn icon="open" tip={score.label+'  VSQ / VSQX / VPR / VPRX / UST / USTX / SVP / VVPROJ / MusicXML'} onClick={score.run}>{t('歌唱データ…','Vocal track…')}</Btn>}
   </>
 }

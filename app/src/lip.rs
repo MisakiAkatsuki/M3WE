@@ -93,7 +93,7 @@ fn place_score(part: &crate::vsq::Part, frame: i64, origin: ScoreOrigin) -> Resu
             vowel: v.vowel,
             // The VSQ volume is the peak specified by the user. Kana phrases
             // continue to use the individual vowel defaults.
-            level: if v.vowel.is_some() { 1. } else { 0. },
+            level: v.vowel.map_or(0., |i| if part.talk.is_some() { OPEN[i] } else { 1. }),
             lock: false,
         });
     }
@@ -1655,6 +1655,7 @@ mod tests {
         };
         let part = crate::vsq::Part {
             name: "main".into(),
+            talk: None,
             notes: vec![note(60, 75), note(91, 108)],
         };
         let span = |notes: Vec<Note>| notes.into_iter().map(|n| (n.lo, n.hi)).collect::<Vec<_>>();
@@ -1713,6 +1714,7 @@ mod tests {
         };
         let part = crate::vsq::Part {
             name: "lead".into(),
+            talk: None,
             notes: vec![note(60, 66, 0), note(66, 75, 0), note(90, 101, 1)],
         };
         let r = Region {
