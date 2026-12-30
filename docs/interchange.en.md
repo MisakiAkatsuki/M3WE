@@ -53,9 +53,11 @@ The subtitle is a text layer spanning the audio. Edit its text and timing in Com
 
 To use the result in MMD, export the model motion as VMD and load the audio separately. Save the project as `.m3we` to keep editing individual sounds.
 
-### Create lip sync from a VOCALOID project
+### Create lip sync from a VOCALOID, UTAU or OpenUtau project
 
-Choose a `.vsq` file, a `.vsqx` file from VOCALOID 3 or 4, a `.vpr` file from VOCALOID 5 or 6, or a `.vprx` file from VOCALOID 7 (experimental).
+Open a VOCALOID project (`.vsq`, `.vsqx` for versions 3 and 4, `.vpr` for versions 5 and 6, or experimental `.vprx` for version 7), a UTAU file (`.ust`) or an OpenUtau project (`.ustx`).
+M3WE reads Windows-31J and UTF-8 UST files. In USTX projects, vocal parts on the same track are placed at their original positions in the song.
+M3WE uses the lyrics and notes to create lip sync, including rests and gaps between parts. You do not need a voicebank.
 
 1. Choose **Expressions → Import vocal track…** and open the file. In **Dialogue**, choose the model and vocal track.
 2. Choose **First note** to align the first sung note with the playhead or **Song start** to include the intro. For example, if your audio starts at frame 0 and includes the intro, move the playhead to frame 0 and choose **Song start**.

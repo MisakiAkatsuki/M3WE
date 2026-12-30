@@ -531,7 +531,7 @@ impl Editor{
                         return Ok(self.snapshot())
                     }
                     MotionPicker::Score=>{
-                        if let Some(path)=dialog.add_filter("VOCALOID",crate::vsq::EXTENSIONS).pick_file(){
+                        if let Some(path)=dialog.add_filter(crate::vsq::FORMATS,crate::vsq::EXTENSIONS).pick_file(){
                             self.picked("motion",&path);
                             self.queue_files(vec![path])?;
                         }
@@ -539,7 +539,7 @@ impl Editor{
                     },
                 };
                 let types=[&["vmd","vpd"][..],crate::vsq::EXTENSIONS].concat();
-                if let Some(paths)=dialog.add_filter("VMD / VPD / VOCALOID",&types).pick_files(){
+                if let Some(paths)=dialog.add_filter(&format!("VMD / VPD / {}",crate::vsq::FORMATS),&types).pick_files(){
                     if let Some(first)=paths.first(){self.picked("motion",first);}
                     self.queue_files(paths)?;
                 }
@@ -547,8 +547,8 @@ impl Editor{
             Open=>{
                 let types=[&["m3we","pmm","pmx","pmd","x","vac","vmd","vpd"][..],crate::vsq::EXTENSIONS].concat();
                 if let Some(paths)=self.picker(self.d(),"open")
-                    .add_filter("M3WE / MMD / VOCALOID",&types)
-                    .add_filter("VOCALOID",crate::vsq::EXTENSIONS)
+                    .add_filter(&format!("M3WE / MMD / {}",crate::vsq::FORMATS),&types)
+                    .add_filter(crate::vsq::FORMATS,crate::vsq::EXTENSIONS)
                     .add_filter(if self.prefs.english(){"Audio, video and images"}else{"音声・動画・画像"},&["wav","mp3","ogg","flac","m4a","aac","mp4","avi","mov","m4v","mkv","wmv","png","bmp","jpg","jpeg","tga","dds","tiff","tif"]).pick_files(){
                     if let Some(first)=paths.first(){self.picked("open",first);}
                     self.queue_files(paths)?;

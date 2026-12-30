@@ -112,6 +112,8 @@ void (async()=>{
       ['import motion',/モーションを読み込む|Import motion/],
       ['.VSQX',/歌唱データ|Import vocal track/],
       ['VPR',/歌唱データ|Import vocal track/],['.vprx',/歌唱データ|Import vocal track/],
+      ['.ust',/歌唱データ|Import vocal track/],['.ustx',/歌唱データ|Import vocal track/],
+      ['OpenUtau',/歌唱データ|Import vocal track/],
       ['VOICEVOX',/VOICEVOX/],['.lab',/VOICEVOX/],
       ['カメラ 統合',/カメラを統合してVMD|Combined camera VMD/],['combined camera',/カメラを統合してVMD|Combined camera VMD/],
       ['クイックヘルプ',/クイックヘルプ|Quick Help/],['manual',/操作ガイド|User Guide/],
