@@ -127,9 +127,10 @@ impl Editor {
             if en {"Select a model with mouth morphs first."} else {"口のモーフがあるモデルを選んでください。"});
         let revision=d.changed;
         let Some(path)=self.picker(d,"audio")
-            .set_title(if en {"LAB for lip sync, WAV to include audio"} else {"口パクのみはLAB、音声も読み込む場合はWAVを選択"})
-            .add_filter("VOICEVOX (LAB / WAV)",&["lab","wav"]).pick_file() else{return Ok(())};
+            .set_title(if en {"Choose a LAB, a WAV with a matching LAB, or a VOICEVOX project"} else {"口パクのみはLAB、音声も読み込む場合はWAV、プロジェクトはVVPROJを選択"})
+            .add_filter("VOICEVOX (LAB / WAV / VVPROJ)",&["lab","wav","vvproj"]).pick_file() else{return Ok(())};
         self.picked("audio",&path);
+        if project::extension(&path)=="vvproj" { return self.queue_files(vec![path]) }
         let mut batch=self.start_batch(vec![path])?;
         batch.voice_revision=Some(revision);
         self.submit_batch(batch,None)

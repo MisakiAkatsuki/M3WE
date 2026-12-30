@@ -49,15 +49,29 @@ In MMD, load the same model and select it before importing the motion or pose. S
    - Select **WAV** to place audio and lip sync together using the matching LAB file. M3WE asks before replacing the scene audio.
 4. Play the phrase and adjust the opening and duration of each sound in the expression editor. The mouth closes during pauses. If the phrase overlaps another phrase on the same model, move the playhead and try again.
 
-The subtitle is a text layer spanning the audio. Edit its text and timing in Compositing. A single Undo removes the entire import.
+The subtitle is a text layer spanning the imported line. Edit its text and timing in Compositing. A single Undo removes the entire import.
 
 To use the result in MMD, export the model motion as VMD and load the audio separately. Save the project as `.m3we` to keep editing individual sounds.
 
-### Create lip sync from a VOCALOID, UTAU or OpenUtau project
+### Open a VOICEVOX project
 
-Open a VOCALOID project (`.vsq`, `.vsqx` for versions 3 and 4, `.vpr` for versions 5 and 6, or experimental `.vprx` for version 7), a UTAU file (`.ust`) or an OpenUtau project (`.ustx`).
-M3WE reads Windows-31J and UTF-8 UST files. In USTX projects, vocal parts on the same track are placed at their original positions in the song.
-M3WE uses the lyrics and notes to create lip sync, including rests and gaps between parts. You do not need a voicebank.
+Choose **Expressions → Create lip sync from VOICEVOX…** and open a `.vvproj` file. In Dialogue, select all talk lines, an individual line or a vocal track.
+Check the model and playhead position, then click **Insert lip sync**.
+Talk lines use saved phoneme durations, speech speed, pauses and leading and trailing silence. When you select all lines, M3WE places them in VOICEVOX order.
+If a line has no saved timing, that line and the combined option are unavailable. Check its pronunciation in VOICEVOX and save the project again.
+Load audio separately for playback. You can also use the matching LAB file for exported speech.
+
+### Create lip sync from a vocal track or score
+
+M3WE derives mouth shapes primarily from Japanese kana and phonetic symbols. It follows notes, rests, gaps between parts and tempo changes. You do not need a voicebank.
+
+| Format | Import behavior |
+|---|---|
+| VOCALOID | Open `.vsq`, `.vsqx` from versions 3 and 4, `.vpr` from versions 5 and 6, or `.vprx` from version 7 (experimental). |
+| UTAU and OpenUtau | M3WE reads Windows-31J and UTF-8 `.ust` files. In `.ustx` projects, vocal parts on the same track are combined at their positions in the song. |
+| Synthesizer V | M3WE reads notes in the main track and placed groups in an `.svp` file. |
+| VOICEVOX | M3WE uses notes with lyrics in a `.vvproj` file. |
+| MusicXML | Open a score with lyrics in `.musicxml`, `.xml` or compressed `.mxl` format. You can select voices and verses with lyrics. M3WE reads measures in written order without expanding repeats. |
 
 1. Choose **Expressions → Import vocal track…** and open the file. In **Dialogue**, choose the model and vocal track.
 2. Choose **First note** to align the first sung note with the playhead or **Song start** to include the intro. For example, if your audio starts at frame 0 and includes the intro, move the playhead to frame 0 and choose **Song start**.

@@ -1,9 +1,12 @@
 //! Import singing tracks for lip sync without changing the source.
 //! Keep the pre-measure: shifting the first syllable is an editor decision.
+mod musicxml;
 mod singing;
+mod svp;
 mod utau;
 mod vpr;
 mod vsqx;
+mod vvproj;
 use anyhow::{Context, Result, bail, ensure};
 use encoding_rs::SHIFT_JIS;
 use std::{collections::HashMap, fs::File, io::Read, path::Path};
@@ -13,13 +16,17 @@ const MAX_TEXT: usize = 8 * 1024 * 1024;
 const MAX_NOTES: usize = 100_000;
 const MAX_TICK: u32 = i32::MAX as u32;
 const MAX_FRAME: u64 = 1_000_000;
-pub(crate) const EXTENSIONS: &[&str] = &["vsq","vsqx","vpr","vprx","ust","ustx"];
-pub(crate) const FORMATS: &str = "VOCALOID / UTAU / OpenUtau";
+pub(crate) const EXTENSIONS: &[&str] = &[
+    "vsq","vsqx","vpr","vprx","ust","ustx","svp","vvproj","musicxml","xml","mxl",
+];
+pub(crate) const FORMATS: &str = "VOCALOID / UTAU / OpenUtau / Synthesizer V / VOICEVOX / MusicXML";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Part {
     pub name: String,
     pub notes: Vec<Note>,
+    /// None for singing, 0 for the whole talk and 1-based indexes for individual lines.
+    pub talk: Option<usize>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -149,6 +156,10 @@ pub fn read(path: &Path) -> Result<Vec<Part>> {
     match ext.as_str() {
         "ust" => utau::ust(&data),
         "ustx" => utau::ustx(&data),
+        "svp" => svp::parse(&data),
+        "vvproj" => vvproj::parse(&data),
+        "musicxml" | "xml" => musicxml::parse(&data),
+        "mxl" => musicxml::compressed(&data),
         "vsqx" => vsqx::parse(&data),
         _ => parse(&data),
     }
@@ -406,7 +417,7 @@ fn part(text: &str, mut name: String, time: &Timeline, limit: &mut Limit) -> Res
             vowel: previous,
         });
     }
-    Ok((!notes.is_empty()).then_some(Part { name, notes }))
+    Ok((!notes.is_empty()).then_some(Part { name, notes, talk: None }))
 }
 fn words(line: &str) -> Result<(String, String)> {
     fn field(input: &str) -> Result<(String, &str)> {
@@ -473,6 +484,42 @@ fn vowel(lyric: &str, phonetic: &str, previous: Option<usize>) -> Option<usize> 
 #[cfg(test)]
 mod tests {
     use super::*;
+    // Compare formats at the editor boundary, including the actual saved regions.
+    pub(super) fn roundtrip_timing(ext: &str, bytes: &[u8], part: usize) -> Result<()> {
+        use crate::{edit::Document, lip::studio, test_scene};
+        use std::fs;
+        let dir = tempfile::tempdir()?;
+        let input = dir.path().join(format!("試験.{ext}"));
+        fs::write(&input, bytes)?;
+        let scores = read(&input)?;
+        let mut scene = test_scene::scene();
+        let _model = test_scene::ModelFile::attach(&mut scene)?;
+        let mut d = Document::new(scene, None);
+        d.lyrics.set_score(scores, &input)?;
+        studio::edit(
+            &mut d,
+            None,
+            studio::Control::Score {
+                part,
+                start: 0,
+                song: true,
+            },
+            [0; 2],
+        )?;
+        let line = &d.lyrics.regions[0];
+        assert_eq!(line.text, "あい");
+        let spans: Vec<_> = line.notes.iter().map(|n| (n.lo, n.hi, n.vowel)).collect();
+        assert_eq!(spans, [(15, 30, Some(0)), (45, 75, Some(1))]);
+        d.history(false);
+        assert!(d.lyrics.regions.is_empty());
+        d.history(true);
+        let saved = dir.path().join(format!("{ext}.m3we"));
+        d.save(saved.clone())?;
+        let reopened = Document::open(&saved)?;
+        assert_eq!(reopened.lyrics.regions, d.lyrics.regions);
+        assert!(reopened.output.audio.is_none());
+        Ok(())
+    }
     #[test]
     fn dm_join_tempo_and_parts() -> Result<()> {
         fn chunk(data: &mut Vec<u8>, tag: &[u8; 4], bytes: &[u8]) {
