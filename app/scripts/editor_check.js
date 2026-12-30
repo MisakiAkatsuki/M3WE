@@ -160,6 +160,42 @@ void (async()=>{
     expect(!get('#commands [aria-selected=true]').disabled,'Cannot split an interior frame')
     key(cutSearch,'Escape')
     await wait('dismiss cut search',()=>!get('.palette'))
+    step='split and show cut list'
+    const split=all('.tl-tools button').find(b=>b.title===(start.english?'Split scene at playhead':'現在位置でカットを分割'))
+    expect(split&&!split.disabled,'Split unavailable at 455F')
+    split.click()
+    await wait('two cuts',async()=>(await state()).project.cuts.length===2)
+    get('.cut-view button:last-child').click()
+    const tiles=()=>all('.cut-tile')
+    await wait('two visible thumbnails',()=>tiles().length===2&&tiles().every(b=>onScreen(b)&&b.querySelector('img')?.naturalWidth>0))
+    const [left,right]=tiles()
+    expect(left.textContent.includes('455 F')&&right.textContent.includes('266 F'),'Unexpected cut durations')
+    const frameBox=get('.cut-frame input')
+    expect(frameBox.value==='455'&&onScreen(frameBox),'Missing source frame control')
+    step='choose a source frame'
+    frameBox.focus()
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(frameBox,'466')
+    frameBox.dispatchEvent(new Event('input',{bubbles:true}))
+    key(frameBox,'Enter')
+    await wait(step,()=>right.dataset.frame==='466'&&right.querySelector('img')?.naturalWidth>0)
+    step='reorder from cut list'
+    const pointer=(el,type,at,ratio)=>{
+      const rect=at.getBoundingClientRect()
+      el.dispatchEvent(new PointerEvent(type,{pointerId:7,pointerType:'mouse',button:0,bubbles:true,cancelable:true,
+        clientX:rect.left+rect.width*ratio,clientY:rect.top+rect.height/2}))
+    }
+    pointer(right,'pointerdown',right,.5)
+    pointer(left,'pointermove',left,.2)
+    await wait('insertion marker',()=>get('.cut-insert'))
+    pointer(left,'pointerup',left,.2)
+    await wait(step,()=>tiles()[0]===right&&right.dataset.frame==='466'&&!get('.cut-insert'))
+    step='jump from thumbnail to cut start'
+    left.dispatchEvent(new MouseEvent('dblclick',{bubbles:true,cancelable:true,detail:2}))
+    await wait(step,async()=>get('.cut-view button:first-child[aria-pressed=true]')&&
+      (await state()).tick.at===266&&get('.assembly-cut[data-selected=true]')?.dataset.cut===left.dataset.id)
+    for(let i=0;i<3;i++)await action('undo')
+    await emit('workspace',await state())
+    await wait('restore original cut',async()=>await scope(true)&&(await state()).project.cuts.length===1)
     get('.scope-switch button:first-child').click()
     await wait('scene at 455F',()=>scope(false))
 

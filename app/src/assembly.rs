@@ -22,12 +22,16 @@ pub(crate) struct Cut {
     #[serde(default,skip_serializing_if="std::ops::Not::not")]
     pub hold:bool,
     pub dissolve: u32,
+    // Edit history follows the cut. The file stores this optional view preference
+    // outside the strict manifest so older readers can still open the project.
+    #[serde(skip)]
+    pub thumbnail:Option<u32>,
     #[serde(default, skip_serializing_if="Stack::is_empty")]
     pub effects: Arc<Stack>,
 }
 impl Cut {
     pub fn new(id:u32, scene:u32)->Self {
-        Self{id,scene,offset:0,length:None,hold:false,dissolve:0,effects:Default::default()}
+        Self{id,scene,offset:0,length:None,hold:false,dissolve:0,thumbnail:None,effects:Default::default()}
     }
 }
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
@@ -103,6 +107,10 @@ pub(crate) struct Span{
     pub blend:u32,
 }
 impl Span{
+    pub fn thumbnail_frame(&self)->u32{
+        // Keep the source frame if a trim is later undone or a scene grows back.
+        self.cut.thumbnail.unwrap_or(self.offset).clamp(self.offset,self.offset+self.source_len-1)
+    }
     pub fn sequence_frame(&self,source:u32)->Option<u32>{
         let relative=source.checked_sub(self.offset)?;
         (relative<self.source_len).then(||self.start+relative)

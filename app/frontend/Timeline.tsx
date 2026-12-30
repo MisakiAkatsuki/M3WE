@@ -12,6 +12,7 @@ import {Btn,CommandStrip,Menu,Icon,NumberBox,divider,Switch,useBounds} from './w
 import type {SymbolName} from './widgets'
 import {AudioTrack} from './AudioTrack'
 import {sourceUsage,SourceContext,SourceShade} from './Sequence'
+import {CutList} from './CutList'
 import {MarkerMenu,keyItems,rangeItems,timeOp,openTime} from './TimeTools'
 import {canMakeClip,TrackName,commandClip,clipSpan,clipRows,expandRow,togglePart} from './ClipTracks'
 import {MediaName,MediaLane,MediaTools,MediaKeyTools,mediaRows} from './MediaTracks'
@@ -67,7 +68,21 @@ function diamond(ctx:CanvasRenderingContext2D,x:number,y:number,r:number,color:s
   ctx.beginPath();ctx.moveTo(x,y-r);ctx.lineTo(x+r,y);ctx.lineTo(x,y+r);ctx.lineTo(x-r,y);ctx.closePath()
   ctx.fillStyle=color;ctx.fill()
 }
-export function Timeline({s,mode,change}:{s:Workspace,mode:Mode,change:(m:Mode)=>void}){
+type TimelineProps={s:Workspace,mode:Mode,change:(m:Mode)=>void}
+export function Timeline(props:TimelineProps){
+  const media=useMedia()
+  const [list,setList]=useState(false)
+  const [jump,setJump]=useState<number>()
+  const view=props.s.project.active===0&&<Switch className="cut-view" label={t('シーケンスの表示','Sequence view')}
+    options={[[ 'timeline',t('タイムライン','Timeline')],['cuts',t('カット一覧','Cut list')]]}
+    value={list?'cuts':'timeline'} change={key=>{
+      if((key==='cuts')===list)return
+      media.close();setJump(undefined);setList(key==='cuts')
+    }}/>
+  if(view&&list)return <CutList s={props.s} view={view} open={frame=>{setJump(frame);setList(false)}}/>
+  return <Tracks {...props} view={view} jump={jump}/>
+}
+function Tracks({s,mode,change,view,jump}:TimelineProps&{view:React.ReactNode,jump?:number}){
   const [panel,panelSize]=useBounds<HTMLElement>()
   const topTabs=panelSize.h>=panelSize.w
   const large=enlarged.use()
@@ -221,6 +236,13 @@ export function Timeline({s,mode,change}:{s:Workspace,mode:Mode,change:(m:Mode)=
     const i=base?rows.findIndex(r=>r.media?.type==='sequence'||r.media?.type==='camera'):Math.max(0,layerRow)
     if(i>=0&&(i<start||i>=start+count))scrollClips(Math.max(0,i-Math.floor(count/2)))
   }
+  const initialCut=useRef(jump)
+  useLayoutEffect(()=>{
+    if(initialCut.current==null||!w||!h)return
+    reveal(initialCut.current,initialCut.current)
+    revealMedia(true)
+    initialCut.current=undefined
+  },[w,h])
   const returnRow=useRef('')
   const rowKey=JSON.stringify([s.target,sceneRow,filter,inList,s.axis,s.actor])
   useLayoutEffect(()=>{
@@ -731,6 +753,7 @@ export function Timeline({s,mode,change}:{s:Workspace,mode:Mode,change:(m:Mode)=
     <div className="tl-main" role="tabpanel" aria-label={modes.find(m=>m[0]===mode)?.[1]} id="tracks" data-audio={!!s.audio.name} data-clips={clips}>
       <div className="timeline-actions">
       <CommandStrip key={mode} className="tl-tools" grip={s.project.active===0&&<Grip panel="timeline"/>}>
+        {view&&<>{view}{divider}</>}
         {s.project.active!==0&&standalone&&<><SceneEnd key={s.tab} s={s}/>{divider}</>}
         {expression?<DialogueToolbar s={s} fit={windowTo} reveal={reveal}/>:clips?<MediaTools change={change} scroll={revealMedia}/>:
           !graph&&(media.layer||media.shot)?<MediaKeyTools/>:<>

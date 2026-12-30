@@ -55,6 +55,20 @@ fn scene_sequence_combine_keeps_layer_and_effect_ids_unique(){
     combine(&Arc::default(),&stack).validate(0).unwrap();
 }
 impl Player {
+    // Show the cut's own image even when its in point falls in a dissolve.
+    // Reuse uploads within the visible batch, without touching the live player.
+    pub(crate) fn cut_thumbnails(reel:&Reel,output:(u32,u32),ids:&[u32])->Vec<Option<String>>{
+        let size=crate::project::thumbnail::fit(output,256);
+        let mut player=Self{registered_only:true,..Default::default()};
+        ids.iter().map(|id|{
+            let span=reel.spans.iter().find(|s|s.cut.id==*id)?;
+            let at=span.sequence_frame(span.thumbnail_frame())?;
+            let mut pixels=player.source(reel,span,at as f32,size,1,output.1).ok()?;
+            for pixel in pixels.chunks_exact_mut(4){pixel.swap(0,2);}
+            crate::project::thumbnail::encode(RgbaImage::from_raw(size.0,size.1,pixels)?)
+        }).collect()
+    }
+
     pub(super) fn sample_renderers(&self) -> impl Iterator<Item=&crate::render::Renderer> {
         self.slots.iter().filter_map(|slot|slot.surface.renderer.as_ref())
     }

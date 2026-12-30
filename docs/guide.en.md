@@ -222,6 +222,13 @@ The file tabs along the top switch between projects. Use **Scene** and **Sequenc
 4. Drag the center of a cut to reorder it or drag its ends to trim it. Double-click the cut to open the source scene.
 5. The scene timeline shows which frames the sequence uses. Click **Review** to play the cut with the shots before and after it. M3WE returns to the scene when playback ends.
 
+### Arrange cuts using thumbnails
+
+1. In **Sequence**, select **Cut list** to see each cut’s thumbnail and duration in frames (F).
+2. Drag a thumbnail and release it at the insertion line. You can also select a cut and use **Earlier** or **Later**.
+3. To change a thumbnail, select the cut and enter a frame number from the source scene in **Thumbnail**. If the playhead is inside the cut, you can also choose **Use playhead**. **Reset** restores the first frame of the cut.
+4. Double-click a thumbnail to go to the start of that cut in the timeline.
+
 ### Use the same scene more than once
 
 Select a cut in the sequence and press `Ctrl+D` on Windows or `⌘D` on Mac to duplicate it. The playhead moves to the start of the duplicate. Both cuts share the same scene, so a pose change in that scene affects every cut that uses it.
