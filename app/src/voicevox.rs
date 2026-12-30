@@ -124,35 +124,48 @@ fn read_text(path: &Path, limit: u64, en: bool) -> Result<String> {
 }
 
 pub(crate) struct Take {
-    pub wav: PathBuf,
+    pub txt: PathBuf,
     notes: Vec<Note>,
     frames: u32,
-    audio: Prepared,
+    audio: Option<(PathBuf, Prepared)>,
 }
 
 impl Take {
     pub(crate) fn read(path: &Path, en: bool) -> Result<Self> {
-        let pair = if en {"Select a WAV and LAB pair with the same name in one folder."}
-            else {"同じフォルダーに同名のWAVとLABを用意してください。"};
-        let (wav, lab) = match project::extension(path).as_str() {
-            "wav" => (path.to_owned(), path.with_extension("lab")),
-            "lab" => (path.with_extension("wav"), path.to_owned()),
-            _ => bail!(pair),
+        // The selected extension determines whether the scene audio is edited.
+        let (lab, wav) = match project::extension(path).as_str() {
+            "lab" => (path.to_owned(), None),
+            "wav" => (path.with_extension("lab"), Some(project::local(path, false)?)),
+            _ => bail!(if en {"Choose a LAB or WAV file."} else {"LABまたはWAVを選んでください。"}),
         };
-        let wav = project::local(&wav, false).context(pair)?;
-        let (notes, end) = parse(&read_text(&lab, 4 * 1024 * 1024, en).context(pair)?, en)?;
-        let audio = Prepared::open(&wav)?;
-        let frames = audio.frame_count();
-        // Synthesis may add a short final inflection. Reject mismatched takes.
-        ensure!(frames.abs_diff(frame(end)) <= 6,
-            if en {"The WAV and LAB durations do not match."} else {"WAVとLABの長さが一致しません。"});
-        Ok(Self { wav, notes, frames: frames.max(frame(end)), audio })
+        let data = read_text(&lab, 4 * 1024 * 1024, en).with_context(|| match (wav.is_some(), en) {
+            (true, true) => "Check that the WAV has a matching LAB file in the same folder.",
+            (true, false) => "WAVと同じフォルダーに同名のLABファイルがあるか確認してください。",
+            (false, true) => "Could not read the LAB file.",
+            (false, false) => "LABファイルを読み込めません。",
+        })?;
+        let (notes, end) = parse(&data, en)?;
+        let mut frames = frame(end);
+        let audio = if let Some(wav) = wav {
+            let track = Prepared::open(&wav)?;
+            let length = track.frame_count();
+            // Synthesis may add a short final inflection. Reject mismatched takes.
+            ensure!(length.abs_diff(frames) <= 6,
+                if en {"The WAV and LAB durations do not match."} else {"WAVとLABの長さが一致しません。"});
+            frames = frames.max(length);
+            Some((wav, track))
+        } else { None };
+        Ok(Self { txt: lab.with_extension("txt"), notes, frames, audio })
     }
 
-    pub(crate) fn place(self, d: &mut Document, start: u32, subtitle: bool, ease: [u8; 2]) -> Result<(usize, Prepared)> {
+    pub(crate) fn wav(&self) -> Option<&Path> {
+        self.audio.as_ref().map(|(path, _)| path.as_path())
+    }
+
+    pub(crate) fn place(self, d: &mut Document, start: u32, subtitle: bool, ease: [u8; 2]) -> Result<(usize, Option<Prepared>)> {
         let en = d.english_ui;
         let end = start.checked_add(self.frames).filter(|&f| f <= MAX_FRAME)
-            .context(if en {"Import would exceed the frame limit."} else {"読み込む音声がフレームの上限を超えます。"})?;
+            .context(if en {"Import would exceed the frame limit."} else {"読み込むセリフがフレームの上限を超えます。"})?;
         let mut notes = self.notes;
         let mapping = d.new_lyric_mapping()?;
         for sound in &mut notes {
@@ -169,33 +182,39 @@ impl Take {
         let blends = d.mouth_blends(None, &mapping);
         let region = Region { actor: d.actor, layer: Some(true), score_timing: false,
             start, end, notes, text, gain: 0.85, mapping, blends };
-        let mut stack = d.output.compositing.clone();
-        if subtitle {
-            let body = read_text(&self.wav.with_extension("txt"), 64 * 1024, en)?;
+        let stack = if subtitle {
+            let body = read_text(&self.txt, 64 * 1024, en)?;
             ensure!(!body.is_empty() && body.chars().count() <= 4096 && body.lines().count() <= 128 && !body.contains('\0'),
                 if en {"Check the subtitle text (1–4096 characters, up to 128 lines)."}
                 else {"字幕の本文を確認してください。1～4096文字、128行まで使用できます。"});
+            let mut stack = d.output.compositing.clone();
             insert_subtitle(Arc::make_mut(&mut stack), d, body, start, end-1)?;
-        }
-        let media = Media { path: Some(self.wav), offset: start as i32, stack };
-        let slot = d.set_phrase_with_media(None, Some(region), Some(Box::new(media)))?;
-        Ok((slot, self.audio))
+            Some(stack)
+        } else { None };
+        let (path, track) = self.audio.unzip();
+        let audio = path.map(|p| (Some(p), start as i32));
+        let media = (audio.is_some() || stack.is_some()).then(|| Box::new(Media { audio, stack }));
+        let slot = d.set_phrase_with_media(None, Some(region), media)?;
+        Ok((slot, track))
     }
 }
 
-// Swap only the referenced audio and the stack. Decoded samples never enter history.
+// Only swap what this import edited. Decoded samples never enter history.
 #[derive(Clone)]
 pub(crate) struct Media {
-    path: Option<PathBuf>,
-    offset: i32,
-    stack: Arc<Stack>,
+    audio: Option<(Option<PathBuf>, i32)>,
+    stack: Option<Arc<Stack>>,
 }
 
 impl Media {
     pub(crate) fn exchange(&mut self, d: &mut Document) {
-        std::mem::swap(&mut self.path, &mut d.output.audio);
-        std::mem::swap(&mut self.offset, &mut d.output.offset);
-        std::mem::swap(&mut self.stack, &mut d.output.compositing);
+        if let Some((path, offset)) = &mut self.audio {
+            std::mem::swap(path, &mut d.output.audio);
+            std::mem::swap(offset, &mut d.output.offset);
+        }
+        if let Some(stack) = &mut self.stack {
+            std::mem::swap(stack, &mut d.output.compositing);
+        }
     }
 }
 
@@ -247,6 +266,60 @@ mod tests {
     }
 
     #[test]
+    fn voicevox_lab_alone_places_only_the_timed_phrase() -> Result<()> {
+        let mut scene = test_scene::scene();
+        let _model = test_scene::ModelFile::attach(&mut scene)?;
+        let dir = tempfile::tempdir()?;
+        let lab = dir.path().join("台詞.lab");
+        fs::write(&lab, LAB)?;
+        let mut d = Document::new(scene, None);
+        let take = Take::read(&lab, false)?;
+        assert!(take.wav().is_none());
+        let (_, track) = take.place(&mut d, 6, false, [0;2])?;
+        assert!(track.is_none() && d.output.audio.is_none());
+        let phrase = &d.lyrics.regions[0];
+        assert_eq!((phrase.start, phrase.end, phrase.text.as_str()), (6,36,"、かん、い、"));
+        assert_eq!(phrase.notes[1].lo, 9);
+        d.history(false);
+        assert!(d.lyrics.regions.is_empty());
+        d.history(true);
+        let save = lab.with_extension("m3we");
+        d.save(save.clone())?;
+        let reopened = Document::open(&save)?;
+        assert!(reopened.output.audio.is_none());
+        assert_eq!(reopened.lyrics.regions,d.lyrics.regions);
+        Ok(())
+    }
+
+    #[test]
+    fn voicevox_lab_with_subtitle_does_not_touch_scene_audio() -> Result<()> {
+        let mut scene = test_scene::scene();
+        let _model = test_scene::ModelFile::attach(&mut scene)?;
+        let dir = tempfile::tempdir()?;
+        let lab = dir.path().join("line.lab");
+        let original = dir.path().join("scene.wav");
+        fs::write(&lab, LAB)?;
+        fs::write(lab.with_extension("txt"), "簡易")?;
+        // Even a broken WAV next to the selected LAB must not be decoded.
+        fs::write(lab.with_extension("wav"), b"not audio")?;
+        let mut d = Document::new(scene, None);
+        d.output.audio = Some(original.clone());
+        d.output.offset = 17;
+        let (_, track) = Take::read(&lab, true)?.place(&mut d, 6, true, [0;2])?;
+        assert!(track.is_none());
+        let layer = &d.output.compositing.layers[0];
+        assert_eq!((layer.start,layer.end),(6,35));
+        for step in [None, Some(false), Some(true)] {
+            if let Some(redo)=step { d.history(redo); }
+            assert_eq!(d.output.audio.as_ref(), Some(&original));
+            assert_eq!(d.output.offset, 17);
+            assert_eq!(d.lyrics.regions.is_empty(), step==Some(false));
+            assert_eq!(d.output.compositing.layers.is_empty(), step==Some(false));
+        }
+        Ok(())
+    }
+
+    #[test]
     fn voicevox_one_edit_roundtrips_audio_subtitle_and_vmd() -> Result<()> {
         let mut scene = test_scene::scene();
         let _model = test_scene::ModelFile::attach(&mut scene)?;
@@ -268,13 +341,15 @@ mod tests {
         fs::write(&wav, pcm)?;
         assert!(Take::read(&wav,true).is_err());
         fs::write(&lab,"0 3000000 a")?;
-        assert!(Take::read(&lab,false).is_err());
+        assert!(Take::read(&wav,false).is_err());
+        assert_eq!(Take::read(&lab,false)?.frames, 9);
         fs::write(&lab,LAB)?;
         fs::write(&txt,encoding_rs::SHIFT_JIS.encode("簡易").0)?;
         let mut d = Document::new(scene,None);
         d.output.offset = -4;
         let original = d.changed;
-        let (i, _) = Take::read(&lab,false)?.place(&mut d, 105, true, [0;2])?;
+        let (i, track) = Take::read(&wav,false)?.place(&mut d, 105, true, [0;2])?;
+        assert!(track.is_some());
         let revision = d.changed;
         assert_eq!((i,d.output.offset,d.scene.end), (0,105,135));
         let layer = &d.output.compositing.layers[0];

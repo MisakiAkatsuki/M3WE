@@ -35,14 +35,17 @@ impl Editor{
             else {"音声の読み込みが終わるまでお待ちください。"});
         ensure!(!d.has_drafts() && d.draft_count()==0, if en {"Record or discard your pending changes first."}
             else {"未登録の変更を登録するか破棄してください。"});
-        let replace=d.output.audio.is_some() &&
-            (d.output.audio.as_ref()!=Some(&take.wav)||d.output.offset!=start as i32);
-        let txt=take.wav.with_extension("txt");
-        let caption=std::fs::symlink_metadata(&txt).is_ok();
+        let replace=take.wav().is_some_and(|wav| d.output.audio.as_deref().is_some_and(|current|
+            current!=wav || d.output.offset!=start as i32));
+        let caption=std::fs::symlink_metadata(&take.txt).is_ok();
         let mut subtitle=false;
         if replace || caption {
-            let mut prompt=if en {format!("Insert audio and lip sync at frame {start}.")}
-                else {format!("{start} F から音声と口パクを配置します。")};
+            let mut prompt=match (take.wav().is_some(),en) {
+                (true,true)=>format!("Insert audio and lip sync at frame {start}."),
+                (true,false)=>format!("{start} F から音声と口パクを配置します。"),
+                (false,true)=>format!("Insert lip sync at frame {start}."),
+                (false,false)=>format!("{start} F から口パクを配置します。"),
+            };
             if replace {
                 prompt.push_str(if en {"\nThis will replace the scene audio."}
                     else {"\nこのシーンの音声を差し替えます。"});
@@ -69,10 +72,12 @@ impl Editor{
         self.play=None;
         self.residency.play=None;
         self.dm().seek(start);
-        self.audio.player.install(track);
-        self.audio.revision+=1;
+        if let Some(track)=track {
+            self.audio.player.install(track);
+            self.audio.revision+=1;
+            self.refresh_media_review(id);
+        }
         self.sync_audio();
-        self.refresh_media_review(id);
         self.starter=false;
         self.show_expression(true);
         let _=self.window.emit("voicevox-placed",(id.to_string(),self.d().actor,slot));
