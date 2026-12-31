@@ -132,11 +132,16 @@ export function Scene({s}:{s:Workspace}){
             <Btn disabled={!memberCount} tip={t('枠内の全ボーンを選択','Select all bones in this display frame')+'  ·  '+memberCount}
               onClick={()=>display(index,true)}>{t('枠内選択','Select')}</Btn>
           </div>}
+          <div className="morph-search">
           <SearchBox field={searchBox} label={t('ボーン・モーフを検索','Find a bone or morph')} value={q} change={search}
             suggestions={{id:listId,active:rows.length?rowId(current):undefined,
               move:step=>{if(!typing&&chosen<0)focusRow(step===1?0:rows.length-1)
                 else{const i=Math.min(rows.length-1,Math.max(0,current+step));if(typing)point(i);else focusRow(i)}}}}
             onEnter={rows[current]?()=>{focusRow(current);void send('choose',{target:rows[current].target})}:undefined}/>
+          {!!s.actors[s.actor].morphs&&<Btn icon="grid" className="open-morph-gallery" aria-haspopup="dialog"
+            disabled={!!s.library||!!s.shelf||s.compositeOpen} tip={t('モーフのサムネイル…','Morph thumbnails…')}
+            onClick={()=>pane.set('morph-gallery')}/>}
+          </div>
           <Switch options={[[ 'all',t('すべて','All')],['bone',t('ボーン','Bones')],['morph',t('モーフ','Morphs')],['keyed',t('キーあり','Keyed')]]} value={filter} change={value=>{set(value);point(null)}}/>
         </div>
         <div className="track-list" ref={part} id={listId} role="listbox" aria-multiselectable={!s.dialogue} aria-label={t('ボーンとモーフ','Bones and morphs')}

@@ -42,6 +42,7 @@ mod capture;
 mod color_check;
 mod output;
 mod model_add;
+mod morph_gallery;
 #[path = "../playback_prepare.rs"]
 mod preparation;
 mod bench;
@@ -106,6 +107,7 @@ enum Mail {
     Files{paths:Vec<PathBuf>,drop_window:Option<&'static str>},
     File {batch:assets::Batch,result:Result<assets::Item>},
     ModelCard(model_add::Ready),
+    MorphImage(morph_gallery::Request),
     Review {tab:u64,ticket:crate::transfer::ReviewTicket,result:Result<crate::transfer::Plan>},
     Saved {id:u64,rev:u64,result:Result<()>},
     Audio {id:u64,ticket:u64,path:PathBuf,assign:bool,result:Result<crate::sound::Prepared>},
@@ -201,7 +203,9 @@ fn run_engine(paths:Vec<PathBuf>, theme:usize, windowed:bool, toon:Option<PathBu
         .manage(bridge.clone())
         .manage(native_menu::Bar::default())
         .manage(updates::Service::new(diagnostic))
-        .invoke_handler(tauri::generate_handler![perform,remember,cut_images,native_menu::sync_menu,help::open_help,access::editing,access::mcp_command,updates::update_control,link_diagnostics::inspect_links,encoder_settings::video_encoder])
+        .invoke_handler(tauri::generate_handler![
+            perform,remember,cut_images,native_menu::sync_menu,help::open_help,access::editing,access::mcp_command,updates::update_control,link_diagnostics::inspect_links,encoder_settings::video_encoder,
+            morph_gallery::morph_image])
         .setup(move |app|{
             if updates::SUPPORTED {
                 app.handle().plugin(tauri_plugin_updater::Builder::new().build())?;
@@ -340,6 +344,7 @@ struct Editor {
     recovery:recovery::History,
     loading:std::collections::BTreeSet<u64>,
     models:model_add::Session,
+    gallery:Option<morph_gallery::Gallery>,
     ticket:u64,
     shutdown:bool,
     window: WebviewWindow,
@@ -373,7 +378,8 @@ struct Editor {
 impl Editor {
     fn new(window:WebviewWindow,prefs:stage::Prefs,tx:clock::Inbox)->Self{
         let live=quality::Live::from_prefs(&prefs);
-        Self{window,prefs,tx,dialog:None,plate:Default::default(),work_preview:Default::default(),sequence_player:Default::default(),recompose:false,bench:None,target_image:None,audio:Default::default(),saving:Default::default(),loading:Default::default(),models:Default::default(),ticket:0,shutdown:false,
+        Self{gallery:None,
+            window,prefs,tx,dialog:None,plate:Default::default(),work_preview:Default::default(),sequence_player:Default::default(),recompose:false,bench:None,target_image:None,audio:Default::default(),saving:Default::default(),loading:Default::default(),models:Default::default(),ticket:0,shutdown:false,
              rate:Default::default(),monitor:None,
              handles:handles::Handles::initial(),
              recovery:Default::default(),
@@ -439,6 +445,7 @@ impl Editor {
     fn handle(&mut self,msg:Mail) {
         if matches!(msg,Mail::Files{..}|Mail::File{..}|Mail::Audio{..}|Mail::Quit){self.cancel_grab();}
         match msg {
+            Mail::MorphImage(request)=>self.morph_image(request),
             Mail::CutImages{tab,revision,reply}=>{
                 let d=self.d();
                 if tab==d.mcp_id.to_string() && revision==d.changed.to_string() && d.is_sequence()

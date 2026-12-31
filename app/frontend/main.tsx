@@ -8,6 +8,7 @@ import {PendingKeys} from './PendingKeys'
 import {createRoot} from 'react-dom/client'
 import {createPortal} from 'react-dom'
 import {toolDialog} from './Panel'
+import {MorphGallery} from './MorphGallery'
 import {usePlatformMenu} from './platformMenu'
 import {Guide,openHelp} from './Guide'
 import {LinkDiagnostics} from './LinkDiagnostics'
@@ -214,6 +215,8 @@ function statusMenus(s:Workspace,change:(m:Mode)=>void,timelineLarge:boolean,mod
     [t('表情','Expressions'),sceneOnly([
       {label:t('口パクを編集','Edit lip sync'),alternateLabel:t('Edit lip sync','口パクを編集'),
         keywords:'リップシンク セリフ 表情編集 lipsync dialogue',run:()=>change('expression')},
+      {label:t('モーフのサムネイル…','Morph thumbnails…'),icon:'grid',keywords:'一覧 画像 表情 衣装 ステージ preview gallery',
+        disabled:morphsDisabled||!!s.library||!!s.shelf,run:()=>pane.set('morph-gallery')},
       {label:t('モーフを調整','Edit morphs'),keywords:'モーフ 表情 morph expression',disabled:!!s.dialogue||!s.actors[s.actor]?.morphs,run:showMorphs},
       '',
       {label:t('全表情を登録','Key all morphs'),keywords:'全モーフ 全表情登録 record all expressions',shortcut:s.prefs.mmdKeys?'H':undefined,disabled:morphsDisabled,run:()=>allMorphs('record')},
@@ -626,6 +629,7 @@ function Application(){
     {tool==='vmd-review'&&<VmdExport s={s}/>}
     {tool==='pending-keys'&&<PendingKeys s={s} key={s.tab}/>}
     {tool==='color-inspector'&&<ColorInspector s={s} key={s.tab+':'+s.quality.profile}/>}
+    {tool==='morph-gallery'&&<MorphGallery s={s}/>}
     {tool==='batch'&&<Batch s={s} key={s.tab+s.actor}/>}
     {tool==='collect-assets'&&<CollectAssets s={s} key={s.tab}/>}
     {tool?.startsWith('output-')&&<Output key={s.tab+':'+s.project.active} s={s} tool={tool}/>}

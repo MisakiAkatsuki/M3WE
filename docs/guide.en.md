@@ -114,6 +114,8 @@ With the MMD shortcuts, select bone keys and press `R` to open **Adjust bones**.
 3. Click repeatedly in the same spot to cycle through overlapping bones. To choose from a list of names, hold `Alt` on Windows or `Option` on Mac and click.
 4. Hold `Shift` and click a bone to add or remove it. To select several joints, start in an empty area and drag a box around them.
 
+Select a model and choose **Expressions → Morph thumbnails…** to preview each morph individually in the model’s rest pose. Click a thumbnail and switch between **Original** and **Strength 100%** to compare. For outfits or stages, try **Whole model** or **Current camera** under **View**. Double-click a thumbnail to select that morph for editing. Adjust its strength and record keys in the editor.
+
 To find a bone or morph by name, press `Ctrl+F` on Windows or `⌘F` on Mac. To select a group such as an arm or fingers, choose the model’s display group in the Scene panel and click **Select**.
 
 ### Adjust the view and pose

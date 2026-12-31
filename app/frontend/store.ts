@@ -37,7 +37,7 @@ export type Workspace={
   compositing:import('./compositeModel').Stack,compositeOpen:boolean,
   // View of the same lane data used by the scene tree. A selection-only
   // response changes the timeline highlights, not model names or key counts.
-  treeRows:Pick<Track,'target'|'kind'|'name'|'frames'>[],
+  treeRows:Pick<Track,'target'|'kind'|'name'|'frames'|'group'>[],
   object:import("./Objects").Info|null,
   correction:import('./Adjust').Layers,
   version:string,forces:import("./Physics").Dynamics,
