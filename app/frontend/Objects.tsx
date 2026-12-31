@@ -39,7 +39,7 @@ export function addAssetItems():MenuItem[]{
 
 export function importMotion(assembling=false):Entry{
   return {label:t('モーションを読み込む（VMD）…','Import motion (VMD)…'),icon:'clip',shortcut:'Ctrl+I',
-    keywords:'モーション カメラ 読み込み motion camera import',disabled:assembling,run:()=>send('pickMotion')}
+    keywords:'モーション カメラ 読み込み プレビュー motion camera import preview VMD',disabled:assembling,run:()=>send('pickMotion')}
 }
 
 export function assignMotion(s:Workspace){

@@ -19,7 +19,15 @@ pub(super) fn check_profile(paths:&[PathBuf])->Result<()> {
 pub(super) fn loaded(view:&Webview, page:&PageLoadPayload<'_>) {
     if view.label()!="main" || page.event()!=PageLoadEvent::Finished {return}
     let app=view.app_handle().clone();
-    let report=PathBuf::from(env::var("M3WE_CHECK_DIR").unwrap()).join("result.json");
+    let root=PathBuf::from(env::var("M3WE_CHECK_DIR").unwrap());
+    let report=root.join("result.json");
+    let tx=app.state::<super::Bridge>().tx.clone();
+    view.once_any("editor-check-motion",move |_|{
+        // Accept no paths from the webview. Exercise the real file queue,
+        // including two identical entries with the same name and duration.
+        let paths=["preview.pmx","move.vmd","move.vmd","camera.vmd"].map(|f|root.join(f)).to_vec();
+        let _=tx.send(super::Mail::Files{paths,drop_window:None});
+    });
     view.once_any("editor-check-finished",move |e|{
         let saved=fs::write(report,e.payload()).is_ok();
         app.exit(if saved {0} else {1});

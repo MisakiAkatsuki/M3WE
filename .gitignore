@@ -39,6 +39,7 @@
 !/app/scripts/test-gestures.mjs
 !/app/scripts/test-color.mjs
 !/app/scripts/test-editor.mjs
+!/app/scripts/motion-fixture.mjs
 !/app/scripts/editor_check.rs
 !/app/scripts/editor_check.js
 !/app/assets/README.md

@@ -337,6 +337,7 @@ impl Editor {
         let possible=d.scene.actors.iter().enumerate().filter_map(|(i,a)|src.accepts(i,a).then_some(i)).collect::<Vec<_>>();
         let ready=t.ready(d);
         json!({"name":src.title,"count":src.count,"total":t.queue.len(),"pose":src.pose,
+            "source":src.id.to_string(),"modelEnd":src.model_end,
             "range":src.key_range,"model":src.model,"selection":src.selection_range,"from":src.from,
             "mode":match t.mode{transfer::Strategy::Keep=>"keep",transfer::Strategy::Merge=>"merge",transfer::Strategy::Replace=>"replace"},
             "targets":t.targets,"possible":possible,"frame":t.start_frame(),"busy":t.reviewing(),

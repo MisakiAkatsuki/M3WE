@@ -32,6 +32,7 @@ mod time;
 mod clock;
 mod library;
 mod assets;
+mod motion_audition;
 mod collect;
 mod relocation;
 mod pmd;
@@ -106,6 +107,7 @@ enum Mail {
     Files{paths:Vec<PathBuf>,drop_window:Option<&'static str>},
     File {batch:assets::Batch,result:Result<assets::Item>},
     ModelCard(model_add::Ready),
+    MotionPreview(motion_audition::Request),
     Review {tab:u64,ticket:crate::transfer::ReviewTicket,result:Result<crate::transfer::Plan>},
     Saved {id:u64,rev:u64,result:Result<()>},
     Audio {id:u64,ticket:u64,path:PathBuf,assign:bool,result:Result<crate::sound::Prepared>},
@@ -201,7 +203,8 @@ fn run_engine(paths:Vec<PathBuf>, theme:usize, windowed:bool, toon:Option<PathBu
         .manage(bridge.clone())
         .manage(native_menu::Bar::default())
         .manage(updates::Service::new(diagnostic))
-        .invoke_handler(tauri::generate_handler![perform,remember,cut_images,native_menu::sync_menu,help::open_help,access::editing,access::mcp_command,updates::update_control,link_diagnostics::inspect_links,encoder_settings::video_encoder])
+        .invoke_handler(tauri::generate_handler![motion_audition::motion_preview,
+            perform,remember,cut_images,native_menu::sync_menu,help::open_help,access::editing,access::mcp_command,updates::update_control,link_diagnostics::inspect_links,encoder_settings::video_encoder])
         .setup(move |app|{
             if updates::SUPPORTED {
                 app.handle().plugin(tauri_plugin_updater::Builder::new().build())?;
@@ -315,6 +318,7 @@ struct Editor {
     pmd:pmd::Pmd,
     expression:bool,
     expression_return:Option<u64>,
+    motion_preview:Option<motion_audition::Player>,
     review_source:Option<(u64,u32)>,
     composite:composite::Session,
     library:library::Library,
@@ -388,6 +392,7 @@ impl Editor {
              change:Default::default(),
              pmd:Default::default(),
             composite:Default::default(),
+             motion_preview:None,
              expression:false,expression_return:None,review_source:None,face_lens:0,shot:None,capturing:0,
              library:Default::default(),
              collection:Default::default(),
@@ -497,6 +502,7 @@ impl Editor {
                 self.send_state();
             }
             Mail::ModelCard(ready)=>self.receive_model_card(ready),
+            Mail::MotionPreview(request)=>self.preview_motion(request),
             Mail::Review{tab,ticket,result}=>{
                 if let Some(d)=self.tabs.iter_mut().find(|d|d.mcp_id==tab){
                     if let Err(e)=ticket.finish(d,result){self.messages.push(format!("{e:#}"));}
