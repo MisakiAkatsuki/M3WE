@@ -1,5 +1,61 @@
 # M3WE の変更履歴
 
+## 20270101.1
+
+### 日本語
+
+- MikuMikuEffect（MME）との互換機能を追加し、MMD向けに配布されているエフェクトをWindowsとMacで使えるようにしました。
+- 「シーン」パネルからMMEエフェクトを追加し、適用前と適用後の画像を見比べられるようにしました。
+- 複数のエフェクトを重ね、適用順や倍率、不透明度などの設定を作品に保存できるようにしました。
+- 「参照先とパラメーター」で、エフェクトごとに材質用FXやパラメーターの値を指定できるようにしました。
+- シーンに適用する前でも、「MMEエフェクト」でフレーム範囲を指定してPNG連番を書き出せるようにしました。
+- シーンに適用したエフェクトを、書き出した動画やM3WE LinkでAfter Effectsに読み込んだ映像にも反映できるようにしました。
+- 作品を開き直したときは、「MMEエフェクト」でファイルを確認して実行を許可し、もう一度「シーンに適用」を押してください。
+- コマンドラインやMCPから、MMEエフェクトの設定や適用前後の違いを確認できるようにしました。
+- 操作ビューの右上に、視点の向きに合わせて回転するX・Y・Z軸を追加しました。
+- 軸の端をクリックすると正面・背面・左右・上下の視点に切り替わり、中央に表示された軸名をクリックすると反対側から見られます。
+- モデルのプレビューと編集画面への追加にかかる時間を短縮しました。
+- モデルの形状を先に表示し、テクスチャの読み込み中でもモデルを追加できるようにしました。
+- テクスチャの読み込み状況を、枚数とプログレスバーで確認できるようにしました。
+- 大きなステージや平面状のモデルが、読み込み直後に操作ビューに映らないことがある問題を修正しました。
+- 「表情」に「モーフのサムネイル」を追加し、変化前と強さ100%の画像を見比べながらモーフを選べるようにしました。
+- モーフを名前や種類で絞り込んだり、表示を「顔」「全体」「現在の視点」に切り替えたりできるようにしました。
+- VMDを読み込む前に、対象のモデルでモーションを再生したり、スライダーで動きを確認したりできるようにしました。
+- PMDモデルのIKで、各関節の回転量を求める計算を修正しました。
+- 「MMD標準」でのスフィアマップによる光沢や輪郭線、地面影の描画を調整しました。
+- 「MMD標準」で、モデル自身に落ちる影（セルフシャドウ）やトゥーンによる陰影を見直しました。
+- 「MMD標準」で、X形式のアクセサリを加算合成したときの表示や、半透明の材質が落とす影を調整しました。
+- エフェクトの適用時や透過画像の合成時に、発光などの明るい部分が白飛びする問題を修正しました。
+- MMEエフェクトを適用したシーンをEXRで書き出すときに、基準の白より明るい部分の階調を保てるようにしました。
+- WindowsとMacで、書き出したMP4の色が再生時にプレビューと異なることがある問題を修正しました。
+
+### English
+
+- Added support for MikuMikuEffect (MME) so you can use effects made for MMD on both Windows and Mac.
+- You can now add MME effects from the Scene panel and compare the same frame with and without them.
+- You can now combine multiple effects and save their order, scale, opacity and other settings in your project.
+- Under Resources and parameters, you can now specify a material FX file and set parameter values for each effect.
+- In MME effects, you can now export a selected range of frames as a PNG sequence before applying the effects to the scene.
+- You can now include scene effects in exported videos and in footage imported into After Effects through M3WE Link.
+- When you reopen a project, go to MME effects, review the files, allow the effects to run and click Apply to scene again.
+- You can now check MME settings and compare frames with and without effects from the command line or via MCP.
+- The new X, Y and Z axes in the upper right of Work view rotate as you change the viewing angle.
+- Click either end of an axis to switch to the front, back, left, right, top or bottom view, or click the label in the center to flip to the opposite side.
+- Reduced the time it takes to preview a model and add it to the scene.
+- You can now preview a model’s shape and add it while its textures are still loading.
+- A counter and a progress bar now show how many textures have loaded.
+- Fixed an issue that could leave large stages or flat models outside the visible area in Work view when first loaded.
+- In the new Morph thumbnails window under Expressions, you can compare the original model with each morph at 100% strength and select a morph to edit.
+- You can now filter morphs by name or category and switch between Face, Whole model and Current camera views.
+- You can now play a VMD on the target model or scrub through the motion before importing it.
+- Fixed the calculation of joint rotations for IK in PMD models.
+- Adjusted sphere map highlights, outlines and ground shadows in “MMD standard”.
+- Adjusted self-shadowing and toon shading in “MMD standard”.
+- Adjusted additive blending for X accessories and shadows cast by translucent materials in “MMD standard”.
+- Fixed an issue that caused bright areas such as glowing objects to turn white when applying effects or compositing transparent images.
+- EXR exports with MME effects now preserve highlight detail above reference white.
+- Fixed an issue on Windows and Mac where colors in exported MP4 files could differ from the preview during playback.
+
 ## 20261231.1
 
 ### 日本語
