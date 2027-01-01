@@ -204,7 +204,7 @@ fn dds(mut src: impl Read + Seek, side: u32, bytes: u64) -> Result<RgbaImage> {
                     let tile = decode_block(mode, &block);
                     let len = (w - x * 4).min(4) as usize * 4;
                     for j in 0..(h - y * 4).min(4) {
-                        let off = ((y * 4 + j) * w + x * 4) as usize * 4;
+                        let off = ((y as usize * 4 + j as usize) * w as usize + x as usize * 4) * 4;
                         let start = j as usize * 16;
                         rgba.as_mut()[off..off + len].copy_from_slice(&tile[start..start + len]);
                     }

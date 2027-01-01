@@ -141,7 +141,7 @@ impl Player {
         };
         let camera=scene::view_with_pose(s,time,&pose);
         slot.surface.prepare_shot(s,&pose,time);
-        slot.surface.render(&pose,&camera,None,true,time)
+        slot.surface.color(s,&pose,&camera,true,time)
     }
     pub(crate) fn image(&mut self,reel:&Arc<Reel>,frame:f32,size:(u32,u32),scale:u32,output_height:u32)->Result<(i64,&RgbaImage)>{
         let key=Arc::downgrade(reel);

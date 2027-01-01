@@ -158,11 +158,13 @@ pub(crate) fn locate(spans:&[Span],frame:f32)->Option<(usize,f32)>{
     Some((i,weight))
 }
 // Immutable inputs may be read by a running export while the project changes.
+#[derive(Clone)]
 pub(crate) struct Source {
     pub scene:Scene,
     pub job:Job,
     pub cache:Cache,
 }
+#[derive(Clone)]
 pub(crate) struct Reel {
     pub spans:Vec<Span>,
     pub sources:BTreeMap<u32,Arc<Source>>,

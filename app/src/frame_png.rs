@@ -145,3 +145,24 @@ mod tests {
         Ok(())
     }
 }
+
+pub(crate) fn save_png(p: &Path, mut bgra: Vec<u8>, w: u32, h: u32) -> Result<()> {
+    use std::{fs::File, io::{BufWriter, Write}};
+    use image::ImageEncoder;
+    anyhow::ensure!(
+        p.extension().is_some_and(|e| e.eq_ignore_ascii_case("png")),
+        "PNGの新しい保存先を指定してください"
+    );
+    for pixel in bgra.chunks_exact_mut(4) {
+        pixel.swap(0, 2)
+    }
+    let mut file = BufWriter::new(File::create_new(p)?);
+    image::codecs::png::PngEncoder::new(&mut file).write_image(
+        &bgra,
+        w,
+        h,
+        image::ExtendedColorType::Rgba8,
+    )?;
+    file.flush()?;
+    Ok(())
+}

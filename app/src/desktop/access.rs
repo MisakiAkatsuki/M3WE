@@ -167,7 +167,7 @@ impl Editor{
     fn prepare_client_read(&mut self,call:&mcp::Call)->Result<Box<dyn FnOnce()->Result<Value>+Send>>{
         let name=mcp::text_field(&call.payload,"name")?;
         if name=="get_preview"{return Ok(Box::new(self.read_for_client()?));}
-        Ok(Box::new(inspection::prepare(self,name,&call.payload["args"])?))
+        inspection::prepare(self,name,&call.payload["args"],&call.cancelled)
     }
     pub(super) fn process_client(&mut self){
         let call=match self.access.host.next_call(){
@@ -213,6 +213,8 @@ impl Editor{
                 "get_composite"|"get_render_status"=>finishing::read(self,name,args)?,
                 "get_rig"|"get_physics"=>rigging::read(self,name,args)?,
                 "get_scene"=>self.client_scene(),
+                #[cfg(feature="mme-runtime")]
+                "inspect_mme"|"preview_mme"=>return Ok(None),
                 "get_preview"|"inspect_project"|"preview_frames"|"compare_frames"|"inspect_framing"=>return Ok(None),
                 "list_tracks"=>mcp::list_tracks(self.d(),args)?,
                 "get_keys"|"sample_track"=>mcp::read_keys(self.d(),args,name=="sample_track")?,

@@ -154,6 +154,10 @@ void *m3we_writer_open(const char *path, uint32_t width, uint32_t height, uint32
                 AVVideoYCbCrMatrixKey:AVVideoYCbCrMatrix_ITU_R_709_2}
         } : @{
             AVVideoCodecKey:AVVideoCodecTypeH264, AVVideoWidthKey:@(width), AVVideoHeightKey:@(height),
+            AVVideoColorPropertiesKey:@{
+                AVVideoColorPrimariesKey:AVVideoColorPrimaries_ITU_R_709_2,
+                AVVideoTransferFunctionKey:AVVideoTransferFunction_ITU_R_709_2,
+                AVVideoYCbCrMatrixKey:AVVideoYCbCrMatrix_ITU_R_709_2},
             AVVideoCompressionPropertiesKey:@{AVVideoAverageBitRateKey:@(mbps * 1000000u),
                 AVVideoExpectedSourceFrameRateKey:@(fps), AVVideoAllowFrameReorderingKey:@NO}
         };

@@ -330,6 +330,8 @@ impl Editor{
             version==&d.version.to_string() && *frame==d.frame && *count==d.draft_count()),
             "書き出す前に、未登録の編集をキーに登録するか取り消してください");
         let j=settings.build(d)?;
+        #[cfg(feature="mme-runtime")]
+        let j={let mut job=j;self.scene_effects.authorize(&mut job);job};
         ensure!(!preview||!j.script_only(),"JSXのみの書き出しに画像プレビューはありません");
         let script_only=j.script_only();
         let shadow=settings.shadow;
@@ -381,6 +383,12 @@ impl Editor{
                 "start":j.start,"end":j.end,"fps":j.fps,"width":width,"height":height,
                 "folder":j.uses_folder(&scene),"passes":extra})
         });
+        #[cfg(feature="mme-runtime")]
+        let j = {
+            let mut job = j;
+            crate::mme_portable::output::watch_stop(&mut job, &stop);
+            job
+        };
         let task=Active{client,owner:version,id,cancel:stop.clone(),feed:feed.clone(),snapshot:preview,
             mode:Some(settings.mode),settings:summary,name,total};
         let tx=self.tx.clone();

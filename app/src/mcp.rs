@@ -15,6 +15,15 @@ use std::{
 
 const REQUEST: usize = 1024 * 1024;
 const RESPONSE: usize = 8 * REQUEST;
+
+// The local Windows pipe and macOS socket both prefix replies with a u32.
+// MME replies can include two full-size PNGs. Keep other tools unchanged.
+fn mme_response(name: &str) -> bool {
+    matches!(name, "inspect_mme" | "preview_mme")
+}
+fn reply_capacity(name: &str) -> usize {
+    if mme_response(name) { u32::MAX as usize } else { RESPONSE }
+}
 const REVISIONS: [&str; 4] = ["2026-07-28", "2025-11-25", "2025-06-18", "2025-03-26"];
 const OFFLINE: &str = "M3WE の AI 連携を有効にし、同じユーザー・権限で実行してください。";
 const TIMEOUT: &str = "通信が中断しました。再試行前に現在のシーンを確認してください。";
@@ -32,9 +41,60 @@ pub fn new_id() -> u64 {
 
 pub(crate) struct Call {
     pub(crate) payload: Json,
-    deadline: Instant,
+    deadline: Option<Instant>,
+    pub(crate) cancelled: Arc<AtomicBool>,
     reply: mpsc::SyncSender<Json>,
 }
+
+// Keep a render alive while the requesting process is connected. A dropped
+// connection or editor shutdown also interrupts an in-flight FX script.
+struct Waiter(Arc<AtomicBool>);
+impl Drop for Waiter {
+    fn drop(&mut self) {
+        self.0.store(true, Ordering::Release);
+    }
+}
+
+fn editor_reply(
+    payload: Json,
+    tx: &mpsc::SyncSender<Call>,
+    signal: &dyn Fn(),
+    deadline: Option<Instant>,
+    mut check: impl FnMut() -> Result<()>,
+) -> Result<Json> {
+    let (reply, rx) = mpsc::sync_channel(1);
+    let waiter = Waiter(Arc::new(AtomicBool::new(false)));
+    tx.try_send(Call { payload, deadline, cancelled: waiter.0.clone(), reply })
+        .map_err(|_| anyhow::anyhow!("要求を処理中です"))?;
+    signal();
+    loop {
+        check()?;
+        match rx.recv_timeout(Duration::from_millis(8)) {
+            Ok(message) => return Ok(message),
+            Err(mpsc::RecvTimeoutError::Timeout) => continue,
+            Err(mpsc::RecvTimeoutError::Disconnected) => bail!(TIMEOUT),
+        }
+    }
+}
+
+// The header comes from another process. Grow with the actual transfer,
+// never reserve a potentially huge buffer solely from the claimed size.
+fn read_message(limit: usize, mut read: impl FnMut(&mut [u8]) -> Result<()>) -> Result<Json> {
+    let mut header = [0; 4];
+    read(&mut header)?;
+    let len = u32::from_le_bytes(header) as usize;
+    ensure!((1..=limit).contains(&len), "MCP メッセージ長が不正です");
+    let mut data = Vec::new();
+    while data.len() < len {
+        let start = data.len();
+        let count = (len - start).min(REQUEST);
+        data.try_reserve(count)?;
+        data.resize(start + count, 0);
+        read(&mut data[start..])?;
+    }
+    Ok(parse(&data)?)
+}
+
 #[derive(Default)]
 pub struct Host {
     mode: Mode,
@@ -237,12 +297,12 @@ mod pipe {
     struct Channel<'a> {
         file: &'a mut File,
         stop: &'a AtomicBool,
-        deadline: Instant,
+        deadline: Option<Instant>,
     }
     impl Channel<'_> {
         fn check(&self) -> Result<()> {
             ensure!(
-                !self.stop.load(Ordering::Acquire) && Instant::now() < self.deadline,
+                !self.stop.load(Ordering::Acquire) && self.deadline.is_none_or(|end| Instant::now() < end),
                 TIMEOUT
             );
             Ok(())
@@ -257,11 +317,20 @@ mod pipe {
             self.write(&body)
         }
         fn write(&mut self, mut bytes: &[u8]) -> Result<()> {
+            // An unresponsive reader must not hold the endpoint forever.
+            // Only idle transport time counts, never the duration of the render.
+            let mut progress = Instant::now();
             while !bytes.is_empty() {
                 self.check()?;
+                if self.deadline.is_none() {
+                    ensure!(progress.elapsed() < Duration::from_secs(12), TIMEOUT);
+                }
                 match self.file.write(&bytes[..bytes.len().min(16384)]) {
                     Ok(0) => thread::sleep(Duration::from_millis(1)),
-                    Ok(n) => bytes = &bytes[n..],
+                    Ok(n) => {
+                        bytes = &bytes[n..];
+                        progress = Instant::now();
+                    }
                     Err(e) => return Err(e).context(TIMEOUT),
                 }
             }
@@ -299,34 +368,31 @@ mod pipe {
             Ok(())
         }
         fn receive(&mut self, limit: usize) -> Result<Json> {
-            let mut header = [0u8; 4];
-            self.read(&mut header)?;
-            let n = u32::from_le_bytes(header) as usize;
-            ensure!((1..=limit).contains(&n), "MCP メッセージ長が不正です");
-            let mut data = vec![0; n];
-            self.read(&mut data)?;
-            Ok(parse(&data)?)
+            read_message(limit, |buf| self.read(buf))
         }
         fn handle(&mut self, tx: &mpsc::SyncSender<Call>, signal: &dyn Fn()) -> Result<()> {
             let payload = self.receive(REQUEST)?;
-            let (reply, rx) = mpsc::sync_channel(1);
-            tx.try_send(Call {
-                payload,
-                deadline: self.deadline,
-                reply,
-            })
-            .map_err(|_| anyhow::anyhow!("要求を処理中です"))?;
-            signal();
-            let result = loop {
-                self.check()?;
-                match rx.recv_timeout(Duration::from_millis(8)) {
-                    Ok(r) => break r,
-                    Err(mpsc::RecvTimeoutError::Timeout) => continue,
-                    Err(mpsc::RecvTimeoutError::Disconnected) => bail!(TIMEOUT),
+            let name = payload["name"].as_str().unwrap_or_default();
+            let reply_limit = reply_capacity(name);
+            let render = mme_response(name);
+            let deadline = if render { None } else { self.deadline };
+            let result = editor_reply(payload, tx, signal, deadline, || {
+                if render {
+                    ensure!(!self.stop.load(Ordering::Acquire), TIMEOUT);
+                    // No bytes are consumed. A closed client breaks the pipe.
+                    let mut pending = 0;
+                    unsafe {
+                        PeekNamedPipe(HANDLE(self.file.as_raw_handle()), None, 0, None,
+                            Some(&mut pending), None)
+                    }.context(TIMEOUT)?;
+                } else {
+                    self.check()?;
                 }
-            };
-            self.send(&result, RESPONSE)?;
-            self.deadline = Instant::now() + Duration::from_secs(1);
+                Ok(())
+            })?;
+            if render { self.deadline = None; }
+            self.send(&result, reply_limit)?;
+            self.deadline = Some(Instant::now() + Duration::from_secs(1));
             self.read(&mut [0; 1])
         }
     }
@@ -354,7 +420,7 @@ mod pipe {
                         let mut chan = Channel {
                             file: &mut server.file,
                             stop: &stop,
-                            deadline: Instant::now() + Duration::from_secs(12),
+                            deadline: Some(Instant::now() + Duration::from_secs(12)),
                         };
                         let _result = chan.handle(&tx, signal.as_ref());
                         #[cfg(test)]
@@ -371,11 +437,11 @@ mod pipe {
         drop(tx);
         signal();
     }
-    pub(super) fn invoke(name_: &str, args: &Json) -> Result<Json> {
+    fn connect() -> Result<File> {
         let owner = this_user().context(OFFLINE)?;
         let limit = Instant::now() + Duration::from_millis(1200);
         let id: Vec<_> = name().encode_utf16().chain([0]).collect();
-        let mut file = loop {
+        let file = loop {
             match unsafe {
                 CreateFileW(
                     PCWSTR(id.as_ptr()),
@@ -399,13 +465,26 @@ mod pipe {
         unsafe {
             SetNamedPipeHandleState(h, Some(&PIPE_NOWAIT), None, None)?;
         }
-        let mut chan = Channel {
+        Ok(file)
+    }
+    fn request(name: &str, args: &Json) -> Result<File> {
+        let mut file = connect()?;
+        Channel {
             file: &mut file,
             stop: &AtomicBool::new(false),
-            deadline: Instant::now() + Duration::from_secs(15),
-        };
-        chan.send(&json!({"name":name_,"args":args}), REQUEST)?;
-        let mut response = chan.receive(RESPONSE)?;
+            deadline: Some(Instant::now() + Duration::from_secs(15)),
+        }.send(&json!({"name":name,"args":args}), REQUEST)?;
+        Ok(file)
+    }
+    #[cfg(test)]
+    pub(super) fn pending_preview() -> Result<File> {
+        request("preview_mme", &json!({}))
+    }
+    pub(super) fn invoke(name_: &str, args: &Json) -> Result<Json> {
+        let deadline = (!mme_response(name_)).then(|| Instant::now() + Duration::from_secs(15));
+        let mut file = request(name_, args)?;
+        let mut chan = Channel {file: &mut file, stop: &AtomicBool::new(false), deadline};
+        let mut response = chan.receive(reply_capacity(name_))?;
         let _ = chan.write(&[1]);
         if let Some(text) = response["error"].as_str() {
             bail!("{text}")
@@ -501,6 +580,12 @@ fn tools() -> &'static [Json] {
             json!({"trackId":track,"from":f,"to":f,"limit":integer(1,300)}),&["trackId"]);
         add("sample_track","移動せず、指定フレームの補間値をローカル座標で取得します。",true,
             json!({"trackId":track,"frames":list(&json!({"type":"number","minimum":0,"maximum":1_000_000}),256)}),&["trackId","frames"]);
+        #[cfg(feature="mme-runtime")]
+        {
+            add("inspect_mme","シーンのFXの順序、倍率、不透明度と実行許可を確認します。パスや許可の変更はできません。",true,json!({}),&[]);
+            add("preview_mme","出力カメラで指定フレームの許可済みFXを確認します。mode は applied、bypass、compare（適用前、適用後の順）です。",true,
+                json!({"frame":integer(0,u32::MAX),"mode":{"type":"string","enum":["applied","bypass","compare"]},"maxEdge":integer(1,u32::MAX)}),&[]);
+        }
         add("get_preview","表示中の3Dビューだけを最大1280×720のPNGで取得します。",true,json!({}),&[]);
         add("list_markers","範囲内のマーカーを取得します。続きは nextFrom で取得します。",true,
             json!({"from":f,"to":f,"limit":integer(1,300)}),&[]);
@@ -602,9 +687,24 @@ fn failure(id: &Json, code: i32, message: &str) -> Json {
 }
 #[derive(Default)]
 struct Session {
+    #[cfg(feature="mme-runtime")]
+    project: Option<Box<crate::export::fx_probe::Probe>>,
     legacy: Option<&'static str>,
 }
 impl Session {
+    fn available(&self,name:&str)->bool{
+        #[cfg(feature="mme-runtime")]
+        if self.project.is_some(){return crate::mme_portable::check::allowed(name);}
+        let _=name;
+        true
+    }
+    fn call(&mut self,name:&str,args:&Json)->Result<Json>{
+        #[cfg(feature="mme-runtime")]
+        if let Some(project)=&mut self.project{
+            return crate::mme_portable::check::invoke(project,name,args);
+        }
+        pipe::invoke(name,args)
+    }
     fn process(&mut self, line: &[u8]) -> Option<Json> {
         if line.len() > REQUEST {
             return Some(failure(&Json::Null, -32600, "Message exceeds 1 MiB"));
@@ -620,7 +720,9 @@ impl Session {
             let mut size = 2;
             for req in batch {
                 if let Some(val) = self.request(req) {
-                    size += val.to_string().len() + 1;
+                    if !mme_response(req["params"]["name"].as_str().unwrap_or_default()) {
+                        size += val.to_string().len() + 1;
+                    }
                     if size > RESPONSE {
                         return Some(failure(
                             &Json::Null,
@@ -703,11 +805,11 @@ impl Session {
             "tools/list" | "tools/call" if !modern && self.legacy.is_none() => {
                 return Some(failure(id, -32602, "Send initialize first"));
             }
-            "tools/list" => out["tools"] = json!(tools()),
+            "tools/list" => out["tools"] = Json::Array(tools().iter().filter(|t| self.available(t["name"].as_str().unwrap_or_default())).cloned().collect()),
             "tools/call" => {
                 let Some(name) = p["name"]
                     .as_str()
-                    .filter(|name| tools().iter().any(|t| t["name"] == *name))
+                    .filter(|name| self.available(name) && tools().iter().any(|t| t["name"] == *name))
                 else {
                     return Some(failure(id, -32602, "Unknown tool"));
                 };
@@ -715,7 +817,7 @@ impl Session {
                 if !args.is_object() {
                     return Some(failure(id, -32602, "Invalid arguments"));
                 }
-                match pipe::invoke(name, args) {
+                match self.call(name, args) {
                     Ok(mut data) => {
                         out["isError"] = false.into();
                         if name == "get_preview" {
@@ -751,7 +853,13 @@ impl Session {
 }
 /// JSON lines on stdin/stdout only. Drain oversized lines without retaining them.
 pub fn stdio() -> Result<()> {
-    let mut session = Session::default();
+    serve_stdio(Session::default())
+}
+#[cfg(feature="mme-runtime")]
+pub(crate) fn project_stdio(probe: crate::export::fx_probe::Probe)->Result<()> {
+    serve_stdio(Session{project:Some(Box::new(probe)),..Default::default()})
+}
+fn serve_stdio(mut session:Session) -> Result<()> {
     let mut input = io::stdin().lock();
     let mut output = io::stdout().lock();
     let mut line = Vec::with_capacity(8192);
@@ -1407,7 +1515,10 @@ impl Host {
     }
 }
 impl Call {
-    pub(crate) fn alive(&self)->bool{Instant::now()<self.deadline}
+    pub(crate) fn alive(&self)->bool{
+        !self.cancelled.load(Ordering::Acquire)
+            && self.deadline.is_none_or(|end| Instant::now() < end)
+    }
     pub(crate) fn reply(self,result:Result<Json>){
         if !self.alive(){return}
         let msg=match result{
@@ -1693,6 +1804,31 @@ mod tests {
             .send(json!({"result":{"mode":"read","data":image}}))?;
         let reply = client.join().expect("stdio client thread")?;
         assert_eq!(reply["data"].as_str().unwrap().len(), image.len());
+
+        // Simulate an uncompressed pair of previews larger than the old
+        // eight-MiB response, through the genuine per-process local endpoint.
+        let client = thread::spawn(|| pipe::invoke("preview_mme", &json!({})));
+        let inbox = &host.worker.as_ref().unwrap().inbox;
+        let call = inbox.recv_timeout(Duration::from_secs(3))?;
+        assert_eq!(call.payload["name"], "preview_mme");
+        assert!(call.deadline.is_none() && call.alive());
+        let size = RESPONSE + 1;
+        call.reply(Ok(json!({"data":"g".repeat(size)})));
+        let reply = client.join().expect("MME client thread")?;
+        assert_eq!(reply["data"].as_str().unwrap().len(), size);
+
+        // The next caller disconnects before the render returns. Waiting
+        // for the old transport timeout would leave work running needlessly.
+        let pending = pipe::pending_preview()?;
+        let call = inbox.recv_timeout(Duration::from_secs(3))?;
+        assert!(call.alive());
+        drop(pending);
+        let until = Instant::now() + Duration::from_secs(3);
+        while call.alive() && Instant::now() < until {
+            thread::sleep(Duration::from_millis(1));
+        }
+        assert!(call.cancelled.load(Ordering::Acquire));
+        assert!(!call.alive());
         host.set_mode(Mode::Off)?;
         assert!(pipe::invoke("list_projects", &json!({})).is_err());
         Ok(())

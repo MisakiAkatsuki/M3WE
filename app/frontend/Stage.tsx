@@ -1,3 +1,4 @@
+import {invoke} from '@tauri-apps/api/core'
 import {navigation} from './gestures'
 import {gestureHint,trackpadItem} from './TrackpadPanel'
 import {commandKey} from './platform'
@@ -14,6 +15,7 @@ import type {SymbolName} from './widgets'
 import {CameraViews,Tracking} from './Rig'
 import {BackgroundMenu} from './Backdrop'
 import {Handles,ToolsBar} from './Handles'
+import {ViewAxes,viewDirections,WorkLabel} from './ViewAxes'
 import {Reference,CompareMenu} from './Compare'
 import {TitleOverlay} from './Media'
 import {looks,shadowTypes} from './Quality'
@@ -61,7 +63,7 @@ export function Playback({s,jump}:{s:Workspace,jump?:(forward:boolean)=>void}){
   </div>
 }
 function cameraOptions(s:Workspace){
-  return [[t('正面','Front'),t('背面','Back'),t('左面','Left'),t('右面','Right'),t('上面','Top'),t('下面','Bottom')].map((label,side)=>({label,run:()=>send('view',{side})})),
+  return [viewDirections(s.tab),
     [{label:t('透視投影 / 平行投影','Perspective / orthographic'),run:()=>send('perspective')},
     {label:t('モデル全体','Frame model'),run:()=>send('fit')}]] .flat()
 }
@@ -85,6 +87,49 @@ export function Stage({s,composite,showScope}:{s:Workspace,showScope?:boolean,co
   const [guide,setGuide]=useState(0)
   const ratio=s.size[0]/Math.max(1,s.size[1])
   const gh=Math.min(h,w/ratio)*s.drawing.gate
+  const fxInputs=(!composite&&s.fxLive&&s.fxInputs)||0
+  useEffect(()=>{
+    const el=surface.current
+    if(!fxInputs||!el||gh<=0||ratio<=0)return
+    // Send only the input channels requested by this scene's trusted effect.
+    // Keep drag origins in clip space, including when the output gate is inset.
+    let raf=0,buttons=0,point=[0,0],pending=false
+    const update=(pointer:boolean)=>{
+      if(pointer){cancelAnimationFrame(raf);raf=0}
+      if(!pointer&&(pending||document.hidden||clock.get().playing))return
+      pending=true
+      void invoke('edit_fx',{tab:s.tab,request:pointer?{op:'input',point,buttons}:{op:'input'}})
+        .catch(()=>{}).finally(()=>{pending=false})
+    }
+    const read=(e:PointerEvent)=>{
+      if(e.pointerType!=='mouse')return
+      const r=el.getBoundingClientRect()
+      point=[(2*(e.clientX-r.left)-r.width)/(gh*ratio),(r.height-2*(e.clientY-r.top))/gh]
+      const mask=e.buttons&7
+      if(mask!==buttons){buttons=mask;update(true)}
+      else if(!raf)raf=requestAnimationFrame(()=>update(true))
+    }
+    const up=(e:PointerEvent)=>{if(buttons)read(e)}
+    const reset=()=>{if(buttons){buttons=0;update(true)}}
+    if(fxInputs&1){
+      el.addEventListener('pointerdown',read,true)
+      el.addEventListener('pointermove',read,true)
+      window.addEventListener('pointerup',up,true)
+      window.addEventListener('pointercancel',reset,true)
+      window.addEventListener('blur',reset)
+    }
+    const timer=fxInputs&2?window.setInterval(()=>update(false),1000/30):undefined
+    return ()=>{
+      clearInterval(timer)
+      cancelAnimationFrame(raf)
+      reset()
+      el.removeEventListener('pointerdown',read,true)
+      el.removeEventListener('pointermove',read,true)
+      window.removeEventListener('pointerup',up,true)
+      window.removeEventListener('pointercancel',reset,true)
+      window.removeEventListener('blur',reset)
+    }
+  },[surface,fxInputs,s.tab,gh,ratio])
   const showMonitor=!composite&&s.prefs.monitor&&!s.projector&&(!s.camera||(s.rig.finder!=null&&s.rig.finder!==s.rig.out)||!!s.dialogue)&&s.library?.preview==null&&!s.startScreen&&w>330&&h>175
   const scale=[.69,1,1.38][s.prefs.overlay.size]??1
   const minBar=182
@@ -234,7 +279,7 @@ s.dialogue?<><Icon name="morph"/><strong className="text">{s.actors[s.actor]?.na
       </div>}
       <ToolsBar s={s} width={w} interactive={tool==='pointer'} pointer={()=>toolSet("pointer")}/>
       <div className="stage-info">
-        <div className="stage-label">{s.project.active===0?t('シーケンス','Sequence'):s.library?.preview!=null?t('プリセット','Preset'):s.dialogue&&s.faceLens!==2?t('表情確認','Expression preview'):s.camera||s.dialogue?<LensName s={s}/>:s.lens} <span>{s.size[0]} × {s.size[1]}</span>
+        <div className="stage-label">{s.project.active===0?t('シーケンス','Sequence'):s.library?.preview!=null?t('プリセット','Preset'):s.dialogue&&s.faceLens!==2?t('表情確認','Expression preview'):s.camera||s.dialogue?<LensName s={s}/>:<WorkLabel s={s}/>} <span>{s.size[0]} × {s.size[1]}</span>
           {s.displayStats&&!s.startScreen&&<Overlay s={s}/>}</div>
         {!s.camera&&!s.dialogue&&s.library?.preview==null&&s.object?.soloSelection&&s.actors[s.actor]&&
           <div className="model-solo floating"><Icon name="model"/><strong className="text" title={s.actors[s.actor].name}>{s.actors[s.actor].name}</strong>
@@ -267,6 +312,7 @@ s.dialogue?<><Icon name="morph"/><strong className="text">{s.actors[s.actor]?.na
           <Btn icon="pop" size={14} tip={t('別窓で表示','Open in a separate window')} onClick={()=>send('screen',{item:'window'})}/>
           <Btn icon="close" size={14} tip={t('小窓を閉じる','Close monitor')} onClick={()=>send('monitor')}/></div>
       </div>}
+      {navigateView&&!s.camera&&<ViewAxes s={s} width={w} height={h} monitor={showMonitor?[mx+barX,my-25,barW,previewH+25]:null}/>}
       {(!s.preview.ready||s.preview.error)&&<div className="render-wait" role="status">
         {s.preview.error?<><strong>{s.preview.error}</strong><Btn tip={t('プレビューを再開','Retry preview')} onClick={()=>send('retryPreview')}>{t('再試行','Retry')}</Btn></>
           :!s.startScreen&&t('プレビューを準備中…','Preparing preview…')}

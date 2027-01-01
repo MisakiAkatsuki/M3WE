@@ -37,7 +37,7 @@ impl Batch {
 pub(super) enum Item {
     Project(Box<Document>),
     Existing(u64),
-    Model(Box<Actor>,bool),
+    Model(Box<Actor>,bool,Option<Arc<crate::render::ModelImages>>),
     Motion(transfer::Source),
     Audio(PathBuf),
     Voicevox(Box<crate::lip::voicevox::Take>),
@@ -59,7 +59,7 @@ fn read_item(path:PathBuf,en:bool,window:&WebviewWindow,open:Vec<(PathBuf,u64)>,
         "x"|"vac"=>{
             let mut actor=if ext=="vac"{super::relocation::open_vac(&path,en,window)?}else{project::open_model(&path)?};
             actor.model.actor_guid=Some(project::guid()?);
-            Item::Model(Box::new(actor),false)
+            Item::Model(Box::new(actor),false,None)
         }
         "vmd"|"vpd"=>Item::Motion(transfer::read_source(&path)?),
         x if crate::vsq::EXTENSIONS.contains(&x)=>Item::Score(path.clone(),crate::vsq::read(&path)?),
@@ -267,7 +267,7 @@ impl Editor {
                         // user has selected the model and alignment in the editor.
                         if focus {self.starter=false;self.show_expression(true);}
                     }
-                    Item::Model(actor,solo)=>{
+                    Item::Model(actor,solo,images)=>{
                         let n=d.scene.actors.len();
                         ensure!(n<project::MAX_ACTORS,"モデルが多すぎます");
                         ensure!(!d.has_drafts(),"未登録のポーズをキーに登録するか、編集を取り消してください");
@@ -275,6 +275,7 @@ impl Editor {
                         batch.actor=n;
                         if focus{self.starter=false;}
                         self.invalidate_preview(batch.tab,false);
+                        if focus { self.residency.stage_images(batch.tab,images); }
                     }
                     _=>unreachable!(),
                 }
@@ -337,6 +338,7 @@ impl Editor {
         let possible=d.scene.actors.iter().enumerate().filter_map(|(i,a)|src.accepts(i,a).then_some(i)).collect::<Vec<_>>();
         let ready=t.ready(d);
         json!({"name":src.title,"count":src.count,"total":t.queue.len(),"pose":src.pose,
+            "source":src.id.to_string(),"modelEnd":src.model_end,
             "range":src.key_range,"model":src.model,"selection":src.selection_range,"from":src.from,
             "mode":match t.mode{transfer::Strategy::Keep=>"keep",transfer::Strategy::Merge=>"merge",transfer::Strategy::Replace=>"replace"},
             "targets":t.targets,"possible":possible,"frame":t.start_frame(),"busy":t.reviewing(),

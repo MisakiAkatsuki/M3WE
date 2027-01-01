@@ -25,7 +25,7 @@ try {
         $binary='target/release/m3we_explorer.dll'
         & cargo build --release --locked --manifest-path ../plugins/explorer/Cargo.toml --target-dir target
     } elseif ($Product -eq 'M3WE') {
-        & node node_modules/@tauri-apps/cli/tauri.js build --ci --no-bundle -- --locked
+        & node node_modules/@tauri-apps/cli/tauri.js build --ci --no-bundle --features mme-runtime -- --locked
     } else {
         & cargo build --release --locked --features mmd-io --bin MMDFileHost
     }

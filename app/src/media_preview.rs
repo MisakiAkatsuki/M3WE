@@ -1,6 +1,6 @@
 //! The preview samples the real export pass before the image/video encoder.
-//! Pixel layout is premultiplied BGRA, shared by the preview and the writer.
-use super::{Format, Job, MatteMode, Plate, Surface, media_audio};
+//! The editor needs premultiplied BGRA. The CLI can write straight PNG directly.
+use super::{Format, Job, MatteMode, PixelLayout, Plate, Surface, media_audio};
 use crate::{motion::Scene, physics::Cache, scene};
 use anyhow::{Context, Result, ensure};
 use image::RgbaImage;
@@ -206,8 +206,22 @@ pub fn preview_layer(
     target: Option<usize>,
     shadow: Option<super::ShadowPass>,
     map: Option<super::RenderMap>,
-    mut progress: impl FnMut(u32) -> bool,
+    progress: impl FnMut(u32) -> bool,
 ) -> Result<PreviewFrame> {
+    Ok(sample_layer(s, settings, cache, index, target, shadow, map, false, progress)?.0)
+}
+
+fn sample_layer(
+    s: &Scene,
+    settings: &Job,
+    cache: &mut Cache,
+    index: u32,
+    target: Option<usize>,
+    shadow: Option<super::ShadowPass>,
+    map: Option<super::RenderMap>,
+    png: bool,
+    mut progress: impl FnMut(u32) -> bool,
+) -> Result<(PreviewFrame, PixelLayout)> {
     let mut job = settings.clone();
     (job.width, job.height) = job.size(s);
     job.check(s)?;
@@ -239,12 +253,18 @@ pub fn preview_layer(
     let mut output = Surface::new(s, &job)?;
     output.prepare_shot(s,&pose,time);
     ensure!(progress(time.ceil() as u32), "プレビューを中止しました");
+    let layout = if png && shadow.is_none() && map.is_none() && matte.is_none() {
+        output.file_layout(Format::Png)
+    } else {
+        PixelLayout::Premultiplied
+    };
     let data = if let Some(ch)=shadow {
         output.shadow_masks(&pose,&cam,&[ch],true)?.take_shadow()?
     }else if let Some(layer)=map{
         output.render(&pose,&cam,None,true,time)?;
         super::map_output::MapCache::default().read(&mut output,&pose,&job.maps,layer)?.preview()
-    }else{output.render(&pose, &cam, matte, true, time)?};
+    }else if matte.is_some(){output.render(&pose, &cam, matte, true, time)?}
+    else{output.color_frame(s,&pose,&cam,true,time,layout)?};
     let pixels = RgbaImage::from_raw(job.width, job.height, data)
         .context("プレビューの画素数が一致しません")?;
     // Read the devices used by this sample, including both sides of a dissolve.
@@ -255,7 +275,7 @@ pub fn preview_layer(
             samples:renderer.sample_count(),mipmaps:renderer.style.mipmaps};
         if !devices.contains(&info){devices.push(info);}
     }
-    Ok(PreviewFrame { time, pixels, devices })
+    Ok((PreviewFrame { time, pixels, devices }, layout))
 }
 /// CLI companion to the dialog. Always stores lossless PNG of the pre-codec
 /// result, even for video settings. Never touches the source project.
@@ -274,16 +294,17 @@ pub fn preview_file(
         "プレビューの拡張子は .png を指定してください"
     );
     ensure!(!path.try_exists()?, "プレビューの保存先が既にあります");
-    let frame = preview_layer(s, job, cache, index, target, shadow, map, |_| true)?;
+    let (frame, layout) = sample_layer(s, job, cache, index, target, shadow, map, true, |_| true)?;
     let (w, h) = frame.pixels.dimensions();
     let pending = super::Pending::new(path, "png")?;
-    super::media_image::save(
+    super::media_image::save_frame(
         &pending.path,
         Format::Png,
         w,
         h,
         frame.pixels.into_raw(),
         target.is_some(),
+        layout,
     )?;
     pending.publish()?;
     println!("Preview {:.3} F  {w} x {h}", frame.time);

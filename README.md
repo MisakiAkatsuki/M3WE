@@ -5,6 +5,7 @@ M3WE は、モデルにモーションや表情を付け、複数のシーンを
 | 使いたい機能 | ソースと手順 |
 |---|---|
 | モーション・表情・カメラの編集、コンポジット、書き出し | [M3WE](app/README.md) |
+| シーンに MME エフェクトを追加する | [編集画面での操作](docs/guide.ja.md#mmeエフェクトをシーンに追加する) · [CLI と MCP](docs/mme-runtime.md) |
 | After Effects で M3WE の作品を開く | [M3WE Link](plugins/after-effects/m3we-link/README.md) |
 | After Effects で PMM を開き、VMD を読み書きする | [MMD Link](plugins/after-effects/mmd-link/README.md) |
 
@@ -25,6 +26,8 @@ npm run desktop
 ```
 
 実行ファイルは `app\target\release\M3WE.exe` に生成されます。素材を用意していないときは空のシーンから始められます。モデル、モーション、音声、作例は同梱していません。
+
+上記の開発用ビルドでは MME は無効です。MME を有効にして Slang を同梱するには、[配布用のビルド手順](docs/release.md#署名を使わずにビルドを確認する)を使います。配布版を使う方が Slang を別途インストールする必要はありません。
 
 [After Effects 用プラグイン](plugins/after-effects/README.md)は任意でビルドできます。本体をビルドするだけなら Adobe SDK や CUDA Toolkit は不要です。
 

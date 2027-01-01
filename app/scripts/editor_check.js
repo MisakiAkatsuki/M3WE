@@ -1,5 +1,5 @@
-// Executed in the native editor (WebView2 or WKWebView). The only fixture
-// is the blank project created by the runner. Never load external assets.
+// Executed in the native editor (WebView2 or WKWebView). The runner
+// creates all fixtures in its temporary profile. Never load external assets.
 void (async()=>{
   const {invoke}=window.__TAURI_INTERNALS__
   const emit=(event,payload)=>invoke('plugin:event|emit',{event,payload})
@@ -308,6 +308,53 @@ void (async()=>{
     checkSelection(restored,expected)
     await action('undo')
     checkSelection(await state(),[])
+    step='preview model'
+    await emit('editor-check-motion',{})
+    const add=await wait(step,()=>get('.model-add-actions .workflow-primary:enabled'))
+    add.click()
+    step='VMD preview'
+    const transport=()=>get('.motion-controls button[aria-pressed]:enabled')
+    const scrub=()=>get('.motion-controls input')
+    const cancelMotion=()=>get('.motion-import .tool-actions button:first-child')
+    const importMotion=()=>get('.motion-import .tool-actions .prominent:enabled')
+    const movie=await wait(step,async()=>{
+      const s=await state()
+      return s.motion?.total===3&&transport()&&importMotion()&&s
+    })
+    const canvas=get('.motion-preview canvas')
+    const ja=movie.prefs.language==='japanese'
+    expect(transport().textContent===(ja?'再生':'Play')&&importMotion().textContent===(ja?'読み込む':'Import'),'Wrong preview language')
+    expect([canvas,transport(),scrub(),importMotion(),cancelMotion()].every(onScreen),'Preview controls out of view')
+    const rows=s=>s.rows.filter(r=>r.target?.Bone?.[1]==='Move').flatMap(r=>r.frames)
+    const unchanged=s=>s.revision===movie.revision&&s.tick.at===movie.tick.at&&s.flags.pending===movie.flags.pending&&
+      s.flags.undo===movie.flags.undo&&s.flags.redo===movie.flags.redo&&JSON.stringify(rows(s))===JSON.stringify(rows(movie))
+    const image=canvas.toDataURL()
+    transport().click()
+    await wait('VMD playing',()=>transport()?.getAttribute('aria-pressed')==='true'&&scrub().valueAsNumber>=2)
+    transport().click()
+    await wait('VMD paused',()=>transport()?.getAttribute('aria-pressed')==='false')
+    const setFrame=Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set
+    for(const f of [15,60,90]){
+      setFrame.call(scrub(),String(f))
+      scrub().dispatchEvent(new Event('input',{bubbles:true}))
+    }
+    await wait('VMD seek',()=>scrub().valueAsNumber===90&&canvas.dataset.frame==='90'&&canvas.toDataURL()!==image)
+    get('.motion-controls button:first-child').click()
+    await wait('VMD rewind',()=>scrub().valueAsNumber===0&&canvas.dataset.frame==='0'&&canvas.toDataURL()===image)
+    expect(unchanged(await state()),'Preview altered the project')
+    step='VMD cancel'
+    cancelMotion().click()
+    await wait(step,async()=>get('.motion-preview canvas')!==canvas&&transport()&&(await state()).motion?.total===2)
+    expect(unchanged(await state())&&scrub().valueAsNumber===0,'Cancel changed the project or reused the old playhead')
+    step='VMD import'
+    const applyMotion=await wait(step,importMotion)
+    applyMotion.click()
+    await wait('camera only',async()=>!get('.motion-preview')&&get('.motion-import [role=status]')&&(await state()).motion?.name==='camera.vmd')
+    expect(rows(await state()).includes(90),'Import did not apply the motion')
+    cancelMotion().click()
+    await wait('close preview',async()=>!(await state()).motion&&!get('.motion-import'))
+    await action('undo')
+    expect(!rows(await state()).includes(90),'A single Undo did not remove the imported motion')
     await emit('editor-check-finished',{language:after.prefs.language,theme:document.documentElement.dataset.theme,
       frame:after.tick.at,width:innerWidth})
   }catch(error){

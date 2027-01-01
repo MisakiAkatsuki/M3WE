@@ -1,4 +1,4 @@
-use crate::{motion::Scene, scene::Camera};
+use crate::{motion::Scene, render::{VIEW_FAR, VIEW_NEAR}, scene::Camera};
 use glam::Vec3;
 
 /// Fallback for the first camera only. A loaded motion, even a single key,
@@ -86,7 +86,7 @@ impl Scene {
                 hi = hi.max(p);
                 let offset = p - camera.target;
                 let depth = offset.z - camera.distance;
-                fits &= depth > 0.1 && depth < 10000.
+                fits &= depth > VIEW_NEAR && depth < VIEW_FAR
                     && offset.y.abs().max(offset.x.abs() / aspect) <= 0.9 * depth * tan;
             }
         }
@@ -99,10 +99,101 @@ impl Scene {
         // A short character or a small prop would occupy too little of it.
         let depth = target.z - camera.target.z - camera.distance;
         if straight_ahead(&rotation) && fits && half.y.max(half.x / aspect) >= 0.55 * depth * tan { return; }
-        if target.is_finite() && distance + bounds.z < 10000. {
+        if target.is_finite() && distance + bounds.z < VIEW_FAR {
             self.rig.framing = Some(Framing { target, distance: -distance, rotation });
         }
     }
+}
+
+// The camera can be inside a very large stage. A triangle may cover the
+// viewport even when none of its vertices are on screen. Clip the polygon
+// against the six planes of the neutral view in camera space.
+fn crosses_view(face: [Vec3; 3], eye: Vec3, slope: glam::Vec2) -> bool {
+    let planes = [
+        (Vec3::Z, VIEW_NEAR), (-Vec3::Z, -VIEW_FAR),
+        (Vec3::new(1., 0., slope.x), 0.), (Vec3::new(-1., 0., slope.x), 0.),
+        (Vec3::new(0., 1., slope.y), 0.), (Vec3::new(0., -1., slope.y), 0.),
+    ];
+    // Each half-plane can add at most one vertex to a convex polygon.
+    let mut points = [Vec3::ZERO; 3 + 6];
+    points[..3].copy_from_slice(&face.map(|p| p - eye));
+    let mut n = 3;
+    for (axis, offset) in planes {
+        let input = points;
+        let (mut a, count) = (input[n - 1], n);
+        let mut da = axis.dot(a) - offset;
+        n = 0;
+        for &b in &input[..count] {
+            let db = axis.dot(b) - offset;
+            if (da < 0. && db > 0.) || (da > 0. && db < 0.) {
+                points[n] = a.lerp(b, da / (da - db));
+                n += 1;
+            }
+            if db >= 0. {
+                points[n] = b;
+                n += 1;
+            }
+            a = b;
+            da = db;
+        }
+        if n < 3 { return false; }
+    }
+    true
+}
+
+/// Use the normal MMD view when it sees a surface. For a stage placed far
+/// from the origin, look at a real face instead of the space between props.
+fn local_work_camera<'a>(
+    surfaces: impl Iterator<Item = (&'a crate::model::Model, &'a crate::scene::Pose)>,
+    aspect: f32,
+) -> Option<Camera> {
+    let home = Camera { aspect, ..Default::default() };
+    let eye = home.target + Vec3::Z * home.distance;
+    let slope = glam::Vec2::new(aspect, 1.) * home.half_height_ratio(aspect);
+    let mut nearest = f32::INFINITY;
+    let mut choice = None;
+    for (model, pose) in surfaces {
+        for (indices, double_sided) in drawn_parts(model, pose) {
+            for triangle in indices.chunks_exact(3) {
+                let [Some(&a), Some(&b), Some(&c)] =
+                    [0, 1, 2].map(|k| pose.positions.get(triangle[k] as usize)) else { continue };
+                let normal = (b - a).cross(c - a);
+                let side = normal.dot(eye - a);
+                if !side.is_finite() || normal == Vec3::ZERO { continue; }
+                if (side > 0. || double_sided && side < 0.) && crosses_view([a, b, c], eye, slope) {
+                    return Some(home);
+                }
+                let center = (a + b + c) / 3.;
+                let d = center.distance_squared(home.target);
+                if d < nearest {
+                    nearest = d;
+                    let front = if double_sided && side < 0. { -normal } else { normal };
+                    choice = Some((center, front, [a, b, c]));
+                }
+            }
+        }
+    }
+    let (target, front, face) = choice?;
+    let horizontal = front.x.hypot(front.z);
+    let pitch = (-front.y).atan2(horizontal);
+    let yaw = if horizontal == 0. { 0. } else { front.x.atan2(-front.z) };
+    let radius = face.map(|p| p.distance(target)).into_iter().fold(0., f32::max);
+    let fit = radius / (slope.min_element() * FILL);
+    let distance = if fit < VIEW_FAR { fit.max(1.) } else { -home.distance };
+    Some(Camera { target, rotation: Vec3::new(pitch, yaw, 0.), distance: -distance, ..home })
+}
+
+fn drawn_parts<'a>(
+    model: &'a crate::model::Model, pose: &'a crate::scene::Pose,
+) -> impl Iterator<Item = (&'a [u32], bool)> {
+    let mut start = 0;
+    model.materials.iter().enumerate().filter_map(move |(slot, base)| {
+        let first = start;
+        start += base.count as usize;
+        let mat = pose.materials.get(slot).unwrap_or(base);
+        if mat.diffuse.w <= 0. { return None; }
+        Some((model.indices.get(first..start)?, mat.double_sided))
+    })
 }
 
 /// Match the work camera's first fit to the posed geometry without ever
@@ -118,13 +209,21 @@ pub(crate) fn initial_work_camera(
         .filter(|(i, p)| p.opacity > 0. && !doc.hidden_in_work_view(*i));
     let mut lo = Vec3::splat(f32::INFINITY);
     let mut hi = Vec3::splat(f32::NEG_INFINITY);
-    for p in visible
-        .clone()
-        .flat_map(|(_, p)| &p.positions)
-        .filter(|p| p.is_finite())
-    {
-        lo = lo.min(*p);
-        hi = hi.max(*p);
+    let surfaces = visible.clone().filter_map(|(i, p)| Some((&doc.scene.actors.get(i)?.model, p)));
+    for (model, pose) in surfaces.clone() {
+        let mut include = |p: &Vec3| {
+            if p.is_finite() {
+                lo = lo.min(*p);
+                hi = hi.max(*p);
+            }
+        };
+        if model.materials.is_empty() {
+            pose.positions.iter().for_each(include);
+        } else {
+            for (indices, _) in drawn_parts(model, pose) {
+                indices.iter().filter_map(|&i| pose.positions.get(i as usize)).for_each(&mut include);
+            }
+        }
     }
     if !lo.is_finite() {
         for p in visible.clone()
@@ -153,11 +252,17 @@ pub(crate) fn initial_work_camera(
         }
         _ => (Vec3::ZERO, half),
     };
-    let distance = distance.max(fit_distance(bounds, aspect.max(0.001), tan));
+    let required = fit_distance(bounds, aspect.max(0.001), tan).max(1.);
+    // Drop the extra margin before giving up on a complete fit. Moving the
+    // eye to the far plane while keeping an unreachable pivot can show nothing.
+    if required + bounds.z >= VIEW_FAR {
+        return local_work_camera(surfaces, aspect);
+    }
+    let distance = if distance + bounds.z < VIEW_FAR { distance.max(required) } else { required };
     Some(crate::scene::Camera {
-        target: (lo + hi) * 0.5,
+        target: lo + half,
         rotation,
-        distance: -distance.clamp(1., 9999.),
+        distance: -distance,
         aspect,
         ..Default::default()
     })
@@ -312,6 +417,84 @@ mod tests {
         authored.append_actor(large, true, false);
         assert!(authored.scene.rig.framing.is_none());
         assert_eq!(authored.scene.camera, [key]);
+    }
+
+    fn work_view_of(points: &[Vec3], aspect: f32) -> scene::Camera {
+        let mut actor = model(points[0], points[1]);
+        actor.model.vertices = points.iter().map(|&pos| Vertex { pos, ..Default::default() }).collect();
+        actor.model.materials.truncate(1);
+        actor.model.indices = (0..points.len() as u32).collect();
+        actor.model.materials[0].count = actor.model.indices.len() as u32;
+        let pose = scene::Pose { positions: points.to_vec(), opacity: 1., ..Default::default() };
+        let mut doc = Document::new_blank();
+        doc.append_actor(actor, true, false);
+        let output = doc.scene.rig.framing;
+        let work = super::initial_work_camera(&[pose], &doc, aspect).unwrap();
+        assert!(doc.scene.camera.is_empty());
+        assert_eq!(doc.scene.rig.framing, output);
+        work
+    }
+
+    #[test]
+    fn surrounding_geometry_keeps_the_floor_in_view_even_when_all_corners_are_clipped() {
+        let r = super::VIEW_FAR * 4.;
+        let floor = [Vec3::new(-r, 0., -r), Vec3::new(0., 0., r), Vec3::new(r, 0., -r)];
+        let mut scene = floor.to_vec();
+        scene.extend(floor.map(|p| p + Vec3::Y * r));
+        for aspect in [16. / 9., 9. / 16.] {
+            let work = work_view_of(&scene, aspect);
+            assert_eq!(work.target, scene::Camera::default().target);
+            let p = crate::render::camera_matrix(&work, aspect).project_point3(Vec3::ZERO);
+            assert!(p.x.abs() < 1. && p.y.abs() < 1. && (0.0..1.0).contains(&p.z));
+        }
+    }
+
+    #[test]
+    fn remote_one_sided_mesh_is_framed_on_a_real_surface_from_its_front() {
+        let x = super::VIEW_FAR * 3.;
+        let face = [Vec3::new(x, 0., 0.), Vec3::new(x, 5., 0.), Vec3::new(x, 0., 5.)];
+        let mut points = face.to_vec();
+        points.extend(face.map(|p| p + Vec3::Z * x));
+        let work = work_view_of(&points, 1.);
+        let matrix = crate::render::camera_matrix(&work, 1.);
+        let [a, b, c] = face.map(|v| {
+            let p = matrix.project_point3(v);
+            assert!(p.x.abs() < 1. && p.y.abs() < 1. && (0.0..1.0).contains(&p.z), "{p:?}");
+            p
+        });
+        assert!((b - a).cross(c - a).z < 0.);
+    }
+
+    #[test]
+    fn oversized_padding_can_be_removed_without_losing_the_full_view() {
+        let points = [Vec3::ZERO, Vec3::Y * 20., Vec3::X * 6200.];
+        let work = work_view_of(&points, 2.);
+        assert_eq!(work.target, Vec3::new(3100., 10., 0.));
+        let matrix = crate::render::camera_matrix(&work, 2.);
+        for v in points {
+            let p = matrix.project_point3(v);
+            assert!(p.x.abs() < 1. && p.y.abs() < 1. && (0.0..1.0).contains(&p.z));
+        }
+    }
+
+    #[test]
+    fn work_view_ignores_unused_vertices_and_currently_transparent_materials() {
+        let mut doc = Document::new_blank();
+        let mut actor = model(Vec3::ZERO, Vec3::new(6., 20., 2.));
+        actor.model.vertices[3].pos = Vec3::splat(super::VIEW_FAR);
+        actor.model.vertices.push(Vertex { pos: Vec3::splat(-super::VIEW_FAR), ..Default::default() });
+        actor.model.indices[3..].copy_from_slice(&[0, 2, 3]);
+        let mut pose = scene::Pose {
+            positions: actor.model.vertices.iter().map(|v| v.pos).collect(),
+            materials: actor.model.materials.clone(), opacity: 1., ..Default::default()
+        };
+        actor.model.materials[1].diffuse.w = 1.;
+        doc.append_actor(actor, true, false);
+        let camera = super::initial_work_camera(std::slice::from_ref(&pose), &doc, 1.).unwrap();
+        assert_eq!(camera.target, Vec3::new(3., 10., 1.));
+        pose.materials[1].diffuse.w = 1.;
+        let other = super::initial_work_camera(&[pose], &doc, 1.).unwrap();
+        assert_ne!(camera.target, other.target);
     }
 
     #[test]

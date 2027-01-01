@@ -2,12 +2,18 @@
 use super::*;
 use std::sync::OnceLock;
 
+#[derive(Default)]
+pub(super) struct Conversions {
+    display: OnceLock<gpu::RenderPipeline>,
+    floating: OnceLock<gpu::RenderPipeline>,
+}
+
 #[derive(Clone)]
 pub(crate) struct Image {
     pub device: gpu::Device,
     pub queue: gpu::Queue,
     pub texture: gpu::Texture,
-    convert: Arc<OnceLock<gpu::RenderPipeline>>,
+    convert: Arc<Conversions>,
 }
 
 impl Renderer {
@@ -118,10 +124,11 @@ impl Renderer {
                 .transform(mode.into(), None, 0, near, far);
         }
         let output = self.output.as_ref().context("描画先がありません")?;
-        let texture = output
-            .reduction
-            .as_ref()
-            .map_or(&output.target.resolved, |pass| &pass.output);
+        let texture = if let Some(scene) = &output.target.float_scene {
+            scene.result()
+        } else {
+            output.reduction.as_ref().map_or(&output.target.resolved, |pass| &pass.output)
+        };
         let image = self.link_image(texture.clone());
         if matte.is_some() {
             image.transform(2, None, 0, 0., 0.)
@@ -135,7 +142,7 @@ impl Renderer {
     }
 }
 
-fn pipeline(device: &gpu::Device) -> gpu::RenderPipeline {
+fn pipeline(device: &gpu::Device, format: gpu::TextureFormat) -> gpu::RenderPipeline {
     let shader = device.create_shader_module(gpu::include_wgsl!("link_output.wgsl"));
     let image = |binding| gpu::BindGroupLayoutEntry {
         binding,
@@ -181,8 +188,13 @@ fn pipeline(device: &gpu::Device) -> gpu::RenderPipeline {
         fragment: Some(gpu::FragmentState {
             module: &shader,
             entry_point: Some("finish"),
-            targets: &[Some(COLOR.into())],
-            compilation_options: Default::default(),
+            targets: &[Some(format.into())],
+            compilation_options: gpu::PipelineCompilationOptions {
+                constants: &std::collections::HashMap::from([
+                    ("float_color".to_owned(), f64::from(format == resolve::FLOAT_COLOR)),
+                ]),
+                ..Default::default()
+            },
         }),
         primitive: Default::default(),
         depth_stencil: None,
@@ -193,12 +205,12 @@ fn pipeline(device: &gpu::Device) -> gpu::RenderPipeline {
 }
 
 impl Image {
-    fn output(&self) -> Self {
+    fn output(&self, format: gpu::TextureFormat) -> Self {
         let texture = texture(
             &self.device,
             "Link result",
             self.texture.size(),
-            COLOR,
+            format,
             1,
             gpu::TextureUsages::RENDER_ATTACHMENT
                 | gpu::TextureUsages::COPY_SRC
@@ -224,8 +236,16 @@ impl Image {
             second.device == self.device && second.texture.size() == self.texture.size(),
             "合成する映像のサイズまたはデバイスが異なります"
         );
-        let out = self.output();
-        let pipe = self.convert.get_or_init(|| pipeline(&self.device));
+        // Only color operations on an FX input need the wider intermediate.
+        // Data passes and the image returned to the host stay byte-encoded.
+        let wide = self.texture.format() == resolve::FLOAT_COLOR && matches!(mode, 18..=20 | 26..=28);
+        let (format, cache) = if wide {
+            (resolve::FLOAT_COLOR, &self.convert.floating)
+        } else {
+            (COLOR, &self.convert.display)
+        };
+        let out = self.output(format);
+        let pipe = cache.get_or_init(|| pipeline(&self.device, format));
         let control = [mode, weight, near.to_bits(), far.to_bits()];
         let uniform = self
             .device
@@ -279,7 +299,7 @@ impl Image {
 
     // A consecutive cut may use exactly the same source scene and target.
     pub(crate) fn snapshot(&self) -> Self {
-        let out = self.output();
+        let out = self.output(self.texture.format());
         let mut encoder = self.device.create_command_encoder(&Default::default());
         encoder.copy_texture_to_texture(
             self.texture.as_image_copy(),
@@ -289,13 +309,39 @@ impl Image {
         self.queue.submit([encoder.finish()]);
         out
     }
+    #[cfg(feature="mme-runtime")]
+    pub(crate) fn fx_straight(&self)->Result<Self>{
+        self.transform(20,None,0,0.,0.)
+    }
+
+    #[cfg(feature="mme-runtime")]
+    pub(crate) fn fx_result(
+        &self,
+        coverage: &Self,
+        alpha: bool,
+        overlay: bool,
+        layout: crate::export::PixelLayout,
+    ) -> Result<Self> {
+        use crate::export::PixelLayout;
+        let mode = match layout {
+            PixelLayout::Float => {
+                ensure!(self.texture.format() == resolve::FLOAT_COLOR, "Expected a floating-point FX result");
+                if alpha { 27 + u32::from(overlay) } else { 26 }
+            }
+            PixelLayout::Straight if alpha => 24 + u32::from(overlay),
+            _ if alpha => 22 + u32::from(overlay),
+            _ => 21,
+        };
+        self.transform(mode, Some(coverage), 0, 0., 0.)
+    }
+
     pub(crate) fn dissolve(&self, prior: &Self, weight: f32) -> Result<Self> {
         self.transform(18, Some(prior), (weight * 256.).round() as u32, 0., 0.)
     }
     // The decoded background is an input asset. The rendered foreground
     // never goes back to the host for the premultiplied alpha operation.
     pub(crate) fn over(&self, bgr: &[u8]) -> Result<Self> {
-        let bg = self.output();
+        let bg = self.output(COLOR);
         let pixels: Vec<u8> = bgr
             .chunks_exact(3)
             .flat_map(|p| [p[0], p[1], p[2], 255])
@@ -311,4 +357,53 @@ impl Image {
         );
         self.transform(19, Some(&bg), 0, 0., 0.)
     }
+}
+
+#[cfg(all(test, feature = "mme-runtime"))]
+#[test]
+#[ignore = "requires a GPU"]
+fn fx_range_and_alpha() -> Result<()> {
+    use crate::export::PixelLayout;
+    use exr::prelude::f16;
+
+    // Same highlight at half coverage, at the faint edge of a dissolve,
+    // and below the last representable step in a transparent PNG.
+    let gpu = Renderer::new()?;
+    let black = gpu.link_fill((3, 1), gpu::Color::TRANSPARENT);
+    let src = black.output(resolve::FLOAT_COLOR);
+    let data: Vec<u16> = [0.5, 1.0 / 256.0, 1.0 / 1024.0].into_iter()
+        .flat_map(|a| [2.0 * a, 0.5 * a, 0.25 * a, a])
+        .map(|v| f16::from_f32(v).to_bits()).collect();
+    src.queue.write_texture(src.texture.as_image_copy(), bytemuck::cast_slice(&data),
+        Default::default(), src.texture.size());
+    let read = |image: &Image| -> Result<Vec<u8>> {
+        let n = if image.texture.format() == COLOR { 12 } else { 24 };
+        let buf = Output::staging_buffer(&image.device, n);
+        let mut enc = image.device.create_command_encoder(&Default::default());
+        enc.copy_texture_to_buffer(image.texture.as_image_copy(),
+            gpu::TexelCopyBufferInfo { buffer: &buf, layout: Default::default() },
+            image.texture.size());
+        let done = image.queue.submit([enc.finish()]);
+        let (tx, rx) = mpsc::channel();
+        buf.slice(..).map_async(gpu::MapMode::Read, move |r| { let _ = tx.send(r); });
+        image.device.poll(gpu::Maintain::WaitForSubmissionIndex(done));
+        rx.recv()??;
+        let result = buf.slice(..).get_mapped_range().to_vec();
+        buf.unmap();
+        Ok(result)
+    };
+    let linear = src.fx_straight()?;
+    let png = read(&linear.fx_result(&src, true, false, PixelLayout::Straight)?)?;
+    assert_eq!(&png[..3], &png[4..7]);
+    assert_eq!([png[0], png[2], png[3], png[7]], [64, 255, 128, 1]);
+    assert_eq!(&png[8..], &[0; 4]);
+    let exr = read(&linear.fx_result(&src, true, false, PixelLayout::Float)?)?;
+    let colors: Vec<_> = exr.chunks_exact(2)
+        .map(|p| f16::from_le_bytes([p[0], p[1]]).to_f32()).collect();
+    assert_eq!(&colors[8..], &[2., 0.5, 0.25, 1. / 1024.]);
+    let mixed = src.over(&[255; 9])?.dissolve(&black, 0.5)?;
+    let values = read(&mixed)?;
+    // ((2 * 0.5) + (1 - 0.5)) * 0.5 = 0.75, not 0.5.
+    assert_eq!(f16::from_le_bytes([values[0], values[1]]).to_f32(), 0.75);
+    Ok(())
 }

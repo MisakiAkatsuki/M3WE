@@ -50,6 +50,14 @@ node deploy/inventory.mjs
 
 インストーラーと `SHA256SUMS` は `app/target/release/bundle/windows` に生成されます。依存先を変えた場合は `node deploy/notices.mjs` で第三者ソフトウェアの表記を更新し、変更内容を確認します。ビルド時は `--check` で差異を検出します。
 
+### MME と Slang の同梱
+
+Windows の配布ビルドは `mme-runtime` を有効にします。`Prepare-MME.ps1` が [Slang 2026.24.2](https://github.com/shader-slang/slang/releases/tag/v2026.24.2) と [Microsoft.DXSDK.D3DX 9.29.952.8](https://www.nuget.org/packages/Microsoft.DXSDK.D3DX/9.29.952.8) を取得し、SHA-256 を照合します。既にある ZIP と NuGet パッケージを使う場合は、ビルド前にそれぞれ `M3WE_SLANG_ARCHIVE` と `M3WE_D3DX_ARCHIVE` に絶対パスを設定します。D3DX はビルド用のヘッダーとインポートライブラリだけを使います。
+
+- Windows の本体と同じ場所に `slangc.exe`、`slang-compiler.dll`、`slang-glsl-module.dll` があり、`Slang/` にライセンスと通知が入っていることを確認します。`./deploy/windows/Prepare-MME.ps1 -VerifyDirectory <展開先>` で全ファイルを公式 ZIP と照合できます。
+- Mac は [macOS の手順](macos.md) で Slang を準備します。更新用の書庫に本体・Finder 拡張・コンパイラー・通知がそろっていることも確認します。
+- 両 OS とも `M3WE_SLANGC` を外し、分離した配布版で信頼できる検証用作品を確認します。保存済みの FX が許可前に動かないこと、許可後の `--mme-check` で描画が反映されること、実行ファイルと同じ場所にキャッシュが増えないことを確認します。
+
 [Windows checks](../.github/workflows/check.yml) は main 向けの PR と main への変更で通常テストを実行します。同じリポジトリ内の PR と main では、別の Windows ランナーが本体をパッケージ化し、インストール、ファイル関連付け、作品の保存・再読込、削除を確認します。成果物の保存期間は 7 日です。テスト用ランナーのインストールスクリプトを普段の PC で実行しないでください。
 
 ## 本体の自動更新を準備する

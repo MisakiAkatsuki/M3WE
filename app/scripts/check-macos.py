@@ -6,6 +6,8 @@ import plistlib
 import subprocess
 import sys
 
+import slang_macos as slang
+
 account = pwd.getpwuid(os.getuid())
 private = {account.pw_dir, str(Path.home()), os.getcwd()}
 private.update(os.environ.get(name, '') for name in ('CARGO_HOME', 'RUSTUP_HOME', 'AE_SDK_EXAMPLES'))
@@ -21,6 +23,19 @@ for name in sys.argv[1:]:
     root = Path(name)
     if not root.exists():
         raise SystemExit('Missing product '+root.name)
+    # Also check the editor component staged for the per-user installer.
+    app = root if root.name == 'M3WE.app' else root / 'Applications/M3WE.app'
+    if app == root or app.exists():
+        if {p.name for p in (app / 'Contents/MacOS').iterdir()} != {'M3WE', 'slangc'}:
+            raise SystemExit('Expected only M3WE and slangc in Contents/MacOS. Use a clean build folder.')
+        slang.check_binary(app / slang.COMPILER)
+        texts = {}
+        for path in (app / slang.PREFIX).rglob('*'):
+            if path.is_symlink():
+                raise SystemExit('Unexpected link under Slang notices')
+            if path.is_file():
+                texts[path.relative_to(app).as_posix()] = path.read_bytes()
+        slang.check_notices(texts)
     binaries = 0
     files = list(root.rglob('*')) if root.is_dir() else [root]
     for file in files:

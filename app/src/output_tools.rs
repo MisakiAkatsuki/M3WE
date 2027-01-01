@@ -236,6 +236,8 @@ enum Value {
     Playback(bool),
     Toon { folder: Option<PathBuf>, auto: bool },
     Composite(std::sync::Arc<crate::compositing::Stack>),
+    #[cfg(feature="mme-runtime")]
+    SceneFx(Option<std::sync::Arc<crate::export::SceneFx>>),
     Look(crate::render::Look),
     Dxr(crate::render::DxrStyle),
     ShadowMode(crate::render::Shadows),
@@ -267,6 +269,8 @@ impl Value {
                 d.output.disable_auto_toon = !auto && folder.is_none();
             }
             Self::Composite(stack) => d.output.compositing = stack.clone(),
+            #[cfg(feature="mme-runtime")]
+            Self::SceneFx(effect) => d.output.scene_fx.clone_from(effect),
             Self::Look(look) => d.output.style.look = *look,
             Self::Dxr(style) => d.output.style.dxr = *style,
             Self::ShadowMode(mode) => d.output.style.shadows = *mode,
@@ -425,6 +429,10 @@ impl Document {
         let mut after = before.clone();
         edit(&mut after);
         self.change_output(Value::WorkBackground(Box::new(before)), Value::WorkBackground(Box::new(after)));
+    }
+    #[cfg(feature="mme-runtime")]
+    pub(crate) fn set_scene_fx(&mut self, next: Option<std::sync::Arc<crate::export::SceneFx>>) {
+        self.change_output(Value::SceneFx(self.output.scene_fx.clone()), Value::SceneFx(next));
     }
     pub(crate) fn set_compositing(&mut self, stack: std::sync::Arc<crate::compositing::Stack>) {
         self.change_output(Value::Composite(self.output.compositing.clone()), Value::Composite(stack));

@@ -64,7 +64,11 @@ impl Editor {
         let d=self.d();
         let at=if self.play.is_none(){d.frame as f32}else{self.last_frame};
         let values=if self.play.is_none()&&d.has_drafts(){d.property_values()}else{d.target.sample_values(&d.scene,at)};
+        // Orbit gestures send only a tick, including in a detached viewer.
+        let work=d.orbit.as_ref().filter(|_|!d.using_output(self.play.is_some()));
         json!({"tab":d.mcp_id.to_string(),"at":at,"values":values,
+            "workAxes":work.map(crate::camera_follow::work_axes),
+            "workLabel":work.map(|c|crate::camera_follow::work_projection_label(c,d.english_ui)),
             "audition":self.play.as_ref().and_then(|p| p.until.map(|end| [p.from as u32,end])),
             "rate":self.play.as_ref().and(self.rate.fps),
             "out":d.scene.rig.output_at(d.frame),"playing":self.play.is_some()||self.residency.play.is_some()})
@@ -156,6 +160,9 @@ impl Editor {
         json!({
             "v":self.serial, "tabs":tabs, "tab":d.mcp_id.to_string(), "startScreen":self.starter,
             "project":d.project_view(),
+            "sceneFx":d.output.scene_fx, "fxLive":self.has_scene_fx(), "fxInputs":self.fx_inputs(),
+            "fxSaved":d.path.as_deref().is_some_and(|p|crate::project::extension(p)=="m3we"),
+            "fxEngine":if cfg!(all(feature="mme-runtime",windows)){"windows"}else if cfg!(all(feature="mme-runtime",target_os="macos")){"metal"}else{""},
             "access":self.access.grant(), "renderAllowed":self.access.render_allowed(), "modelAdd":self.model_dialog(),
             "compositing":d.output.compositing, "compositeOpen":self.composite.open(d),
             "displayStats":self.prefs.overlay.show.unwrap_or(d.pmm_view.info),

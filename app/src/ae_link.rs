@@ -149,6 +149,10 @@ impl Project {
             }
             Box::new(Document::from_open(&path, scene, settings)?)
         };
+        #[cfg(feature="mme-runtime")]
+        if crate::project::extension(&path)=="m3we"{
+            crate::mme_portable::output::restore(&path,&mut doc)?;
+        }
         let default_id = if let Some(b) = &doc.book {
             if !b.meta.edit.cuts.is_empty() {
                 0
@@ -327,6 +331,8 @@ impl Worker {
             Ok((meta.modified()?, meta.len()))
         };
         let mut stamp = vec![stamp_of(&path)?];
+        #[cfg(feature="mme-runtime")]
+        if !mmd{stamp.push(crate::mme_portable::output::stamp(&path)?);}
         for m in &mut r.motions {
             ensure!(
                 m.path.is_absolute()

@@ -1,6 +1,6 @@
-//! Input is always premultiplied BGRA from the renderer. Resolve first, then
-//! unassociate once, only when the requested file format requires it.
-use super::Format;
+//! The renderer supplies associated BGRA. For FX, keep the straight result
+//! through the last conversion, including half-float values for EXR.
+use super::{Format, PixelLayout};
 use anyhow::{Result, ensure};
 use image::{ExtendedColorType as Color, ImageEncoder};
 use std::{
@@ -39,14 +39,24 @@ fn linear(p: u8, a: u8) -> f32 {
         return 0.;
     }
     let v = (p as f32 / a as f32).min(1.);
-    (if v <= 0.04045 {
+    linear_light(v) * (a as f32 / 255.)
+}
+fn linear_light(v: f32) -> f32 {
+    if v <= 0.04045 {
         v / 12.92
     } else {
         ((v + 0.055) / 1.055).powf(2.4)
-    }) * (a as f32 / 255.)
+    }
 }
 
-// The render target is BGRA8. All possible pairs fit in a 128 KiB table,
+pub(super) fn float_pixel(bytes: &[u8]) -> [f32; 4] {
+    std::array::from_fn(|c| {
+        let bits = u16::from_le_bytes([bytes[2 * c], bytes[2 * c + 1]]);
+        exr::prelude::f16::from_bits(bits).to_f32()
+    })
+}
+
+// For BGRA8 inputs, all possible pairs fit in a 128 KiB table,
 // including partially transparent edges and additive values above alpha.
 // Build it once using exactly the original linearization and half rounding.
 fn exr_channels() -> &'static [[exr::prelude::f16; 256]] {
@@ -64,15 +74,40 @@ pub(super) fn save(
     format: Format,
     w: u32,
     h: u32,
-    mut bgra: Vec<u8>,
+    bgra: Vec<u8>,
     matte: bool,
 ) -> Result<()> {
+    save_frame(path, format, w, h, bgra, matte, PixelLayout::Premultiplied)
+}
+
+pub(super) fn save_frame(
+    path: &Path,
+    format: Format,
+    w: u32,
+    h: u32,
+    mut bgra: Vec<u8>,
+    matte: bool,
+    layout: PixelLayout,
+) -> Result<()> {
+    let float = layout == PixelLayout::Float;
     ensure!(
-        !format.movie() && bgra.len() == w as usize * h as usize * 4,
+        !format.movie() && (!float || format == Format::Exr)
+            && bgra.len() == w as usize * h as usize * if float { 8 } else { 4 },
         "画像形式または画素数が不正です"
     );
     let mut file = BufWriter::new(File::create_new(path)?);
-    if format == Format::Exr {
+    if float {
+        use exr::prelude::{Encoding, Image, SpecificChannels, Vec2, WritableImage, f16};
+        let channels = SpecificChannels::rgba(|Vec2(x, y): Vec2<usize>| {
+            let offset = 8 * (x + y * w as usize);
+            let [r, g, b, a] = float_pixel(&bgra[offset..offset + 8]);
+            let associate = |v| f16::from_f32((linear_light(v) * a).clamp(-65504., 65504.));
+            (associate(r), associate(g), associate(b), f16::from_f32(a))
+        });
+        Image::from_encoded_channels((w as usize, h as usize), Encoding::UNCOMPRESSED, channels)
+            .write()
+            .to_buffered(&mut file)?;
+    } else if format == Format::Exr {
         use exr::prelude::{Encoding, Image, SpecificChannels, Vec2, WritableImage, f16};
         let table = exr_channels();
         let alpha: [f16; 256] = std::array::from_fn(|a| f16::from_f32(a as f32 / 255.));
@@ -97,7 +132,7 @@ pub(super) fn save(
                 let a = p[3] as u32;
                 if matte {
                     p[..3].fill(255)
-                } else if (1..255).contains(&a) {
+                } else if layout == PixelLayout::Premultiplied && (1..255).contains(&a) {
                     for c in &mut p[..3] {
                         *c = ((*c as u32 * 255 + a / 2) / a).min(255) as u8;
                     }

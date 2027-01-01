@@ -691,6 +691,18 @@ fn relocate_sources(doc: &mut Document, previous: &Path, current: &Path) -> Resu
     {
         *toon = candidate;
     }
+    // Rebase the path text only. Do not read any FX, include or directory on open.
+    if let Some(saved) = &mut job.scene_fx {
+        let stack = std::sync::Arc::make_mut(saved);
+        for fx in std::iter::once(&mut stack.first).chain(&mut stack.after) {
+            for file in [&mut fx.file, &mut fx.material, &mut fx.root] {
+                if Path::new(file).starts_with(previous)
+                    && let Some(path) = moved_path(previous, current, Path::new(file)) {
+                    *file = path.to_string_lossy().into_owned();
+                }
+            }
+        }
+    }
     // The PMM reference is only a location hint. Never probe its path or
     // hash its contents until the user explicitly selects a PMM for copying.
     if let Some(origin) = &mut doc.settings.pmm_view.origin {
@@ -1038,6 +1050,7 @@ impl SaveSnapshot {
         let job = &doc.settings.job;
         let has_sources = !doc.actors.is_empty()
             || doc.settings.editor_view.as_ref().is_some_and(|v|v.background.layer.is_some())
+            || job.scene_fx.is_some()
             || job.shared_toon.is_some()
             || job.audio.is_some()
             || job.plate.is_some()

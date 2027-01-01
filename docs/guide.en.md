@@ -114,11 +114,15 @@ With the MMD shortcuts, select bone keys and press `R` to open **Adjust bones**.
 3. Click repeatedly in the same spot to cycle through overlapping bones. To choose from a list of names, hold `Alt` on Windows or `Option` on Mac and click.
 4. Hold `Shift` and click a bone to add or remove it. To select several joints, start in an empty area and drag a box around them.
 
+Select a model and choose **Expressions → Morph thumbnails…** to preview each morph individually in the model’s rest pose. Click a thumbnail and switch between **Original** and **Strength 100%** to compare. For outfits or stages, try **Whole model** or **Current camera** under **View**. Double-click a thumbnail to select that morph for editing. Adjust its strength and record keys in the editor.
+
 To find a bone or morph by name, press `Ctrl+F` on Windows or `⌘F` on Mac. To select a group such as an arm or fingers, choose the model’s display group in the Scene panel and click **Select**.
 
 ### Adjust the view and pose
 
 Drag with the right mouse button to orbit and the middle button to pan. If you lose sight of the model, choose **View → Frame model**. Moving around in Work view leaves output camera keys unchanged.
+
+The **X, Y and Z** axes in the upper right of Work view follow the viewing angle. Click either end of X for a side view, Y for the top or bottom, or Z for the front or back. When looking straight down an axis, click its center label to flip to the opposite side.
 
 Select a joint, choose **Move** or **Rotate**, then drag an axis or ring to adjust the pose. Double-click an empty area of the background to switch between bone markers and transform handles while keeping the same selection.
 
@@ -247,6 +251,18 @@ Select a cut in the sequence and press `Ctrl+D` on Windows or `⌘D` on Mac to d
 - **To change the scene and keep the timing**, choose **Replace**. The cut keeps its duration, dissolve and effects. If the new scene is too short, M3WE holds the last frame for the remaining time.
 
 ## Add text and effects
+
+### Add an MME effect to a scene
+
+1. Open a scene. In the Scene panel, click **+ Add** next to **MME effects**.
+2. Select an `.fx` file or an `.x` file with a matching `.fx` file in the same folder. Keep the folder structure so the effect can find its images and other resources.
+3. Review the effect and its referenced files. Enable the trust checkbox only if you trust their source. Click **Preview** and switch between **Before** and **After**.
+4. Adjust **Scale** and **Opacity**. To layer effects, use **+ Add** under **Effect order** and move a selected effect with **Up** or **Down**.
+5. Click **Apply to scene** to use the effect in the editor and in movie exports.
+
+Saved effects start inactive when you reopen a project. Open **MME effects**, review the files, grant permission and click **Apply to scene** again. To use the effects in After Effects, save the project first, enable **Allow in After Effects on this computer**, apply, save again and reload the project in After Effects.
+
+M3WE bundles Slang on Windows and Mac. You can use effects without launching MMD or MME. Results may differ from MMD depending on the effect's settings and rendering commands.
 
 ### Add titles and subtitles
 

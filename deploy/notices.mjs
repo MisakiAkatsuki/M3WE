@@ -8,8 +8,8 @@ process.chdir(fileURLToPath(new URL('../app/',import.meta.url)))
 const read=file=>fs.readFileSync(file,'utf8').replaceAll('\r\n','\n')
 const fail=message=>{throw Error(message)}
 
-const dependencies=manifest=>execFileSync('cargo',['tree','--manifest-path',manifest,'--locked','--offline','--target','x86_64-pc-windows-msvc','-e','normal','--prefix','none','--format','{p}|{l}|{r}'],{encoding:'utf8'}).trim().split(/\r?\n/)
-const list=[...dependencies('Cargo.toml'),...dependencies('../plugins/explorer/Cargo.toml').slice(1)]
+const dependencies=(manifest,...args)=>execFileSync('cargo',['tree','--manifest-path',manifest,...args,'--locked','--offline','--target','x86_64-pc-windows-msvc','-e','normal','--prefix','none','--format','{p}|{l}|{r}'],{encoding:'utf8'}).trim().split(/\r?\n/)
+const list=[...dependencies('Cargo.toml','--features','mme-runtime'),...dependencies('../plugins/explorer/Cargo.toml').slice(1)]
 const cargo=path.join(process.env.CARGO_HOME??path.join(process.env.USERPROFILE,'.cargo'),'registry','src','index.crates.io-1949cf8c6b5b557f')
 const checksums=new Map()
 for(const dir of ['.','../plugins/explorer'])for(const section of read(path.join(dir,'Cargo.lock')).split('[[package]]').slice(1)){
@@ -118,6 +118,11 @@ const plain=[
   'Microsoft WebView2 static loader.',
   'It does not cover user media, Windows, the separately installed WebView2',
   'Runtime or stand-alone development tools.',
+  '',
+  'Slang 2026.24.2 (slangc.exe, slang-compiler.dll, slang-glsl-module.dll)',
+  'https://github.com/shader-slang/slang/releases/tag/v2026.24.2',
+  'See Slang/LICENSE, Slang/LICENSES and Slang/third-party-notices in the',
+  'installation directory for the complete license texts and acknowledgments.',
   '',
   'MPL 2.0 — Source code availability',
   'Source for the unmodified MPL-covered components is available directly',

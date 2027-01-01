@@ -22,7 +22,10 @@ To apply your edits to a copy of the original PMM 0002, choose **Export → MMD 
 
 1. Select the model in your scene and choose **Motion → Import motion (VMD)…** or **Motion → Import pose (VPD)…**.
 2. Check the target models and start frame. Choose **Overwrite** to replace keys at matching frames or **Keep existing** to preserve those keys.
-3. Review the resulting frame range and the number of overlaps, then click **Apply**. Unmatched bone and morph keys stay in the `.m3we` project. Choose **Motion → Assign motion…** to map them to the model.
+3. For a VMD with model motion, click **Play** or drag the slider to preview it on the target model. Click **Cancel** to skip this VMD without changing the project.
+4. Review the frame range and the number of overlaps. Click **Import** for a VMD or **Apply** for a VPD. Unmatched bone and morph keys stay in the `.m3we` project. Choose **Motion → Assign motion…** to map them to the model.
+
+The preview plays the VMD on one model without existing keys or physics. If you choose several targets, the preview uses the model selected in the scene when it is one of those targets. A VMD containing only camera or light keys has no model motion to preview.
 
 For VMD files, **Replace tracks** replaces the existing keys on the incoming tracks, including keys before and after the imported range. It uses the frame numbers in the file. To add motion partway through a scene, choose **Overwrite** or **Keep existing**.
 

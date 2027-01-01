@@ -104,6 +104,8 @@ pub(crate) struct Display {
     sampler: gpu::Sampler,
     frame: gpu::Buffer,
     monitor_frame:gpu::Buffer,
+    #[cfg(all(feature="mme-runtime",any(windows,target_os="macos")))]
+    fx_input:Option<(gpu::RenderPipeline,gpu::Buffer,gpu::Buffer,gpu::TextureFormat)>,
     images:[Option<Backdrop>;2],
     reference:[Option<Backdrop>;2],
     blank: Option<gpu::TextureView>,
@@ -192,6 +194,8 @@ fn preview_limits_preserve_aspect_and_never_upscale() {
 }
 
 pub(crate) struct View<'a>{
+    #[cfg(all(feature="mme-runtime",any(windows,target_os="macos")))]
+    pub fx:Option<(&'a crate::mme_portable::Live, &'a crate::motion::Scene, f32, Camera)>,
     pub color:DisplayColor,
     pub preview_hz:u32,
     #[cfg(windows)]
@@ -360,6 +364,8 @@ impl Display {
             #[cfg(target_os="macos")]
             color:None,
             surface,config,pipeline,bindings,sampler,frame,monitor_frame,blank:None,
+            #[cfg(all(feature="mme-runtime",any(windows,target_os="macos")))]
+            fx_input:None,
             images:[None,None],reference:[None,None],frames:0,latest_submit:None,pacing:None,
         })
     }
@@ -418,8 +424,13 @@ impl Display {
         }
         gpu.queue.write_buffer(uniform,0,bytemuck::bytes_of(&params));
         let source=|i:usize|layers[i].as_ref().map(|img|&img.view).unwrap_or(texture);
+        let layout=&self.bindings;
+        #[cfg(all(feature="mme-runtime",any(windows,target_os="macos")))]
+        let fx_layout=if params.color[1]==1 {self.fx_input.as_ref().map(|(p,..)|p.get_bind_group_layout(0))}else{None};
+        #[cfg(all(feature="mme-runtime",any(windows,target_os="macos")))]
+        let layout=fx_layout.as_ref().unwrap_or(layout);
         gpu.device.create_bind_group(&gpu::BindGroupDescriptor{
-            layout:&self.bindings,label:Some("Stage textures"),
+            layout,label:Some("Stage textures"),
             entries:&[
                 gpu::BindGroupEntry{binding:0,resource:gpu::BindingResource::TextureView(texture)},
                 gpu::BindGroupEntry{binding:1,resource:gpu::BindingResource::Sampler(&self.sampler)},
@@ -428,6 +439,28 @@ impl Display {
                 gpu::BindGroupEntry{binding:4,resource:gpu::BindingResource::TextureView(source(1))},
             ],
         })
+    }
+
+    #[cfg(all(feature="mme-runtime",any(windows,target_os="macos")))]
+    fn prepare_fx_input(&mut self,device:&gpu::Device,format:gpu::TextureFormat) {
+        if self.fx_input.as_ref().is_some_and(|state|state.3!=format){self.fx_input=None;}
+        self.fx_input.get_or_insert_with(||{
+            let shader=device.create_shader_module(gpu::ShaderModuleDescriptor{
+                label:Some("FX viewport input"),source:gpu::ShaderSource::Wgsl(include_str!("present.wgsl").into())
+            });
+            let pipeline=device.create_render_pipeline(&gpu::RenderPipelineDescriptor{
+                label:Some("Viewport to FX"),layout:None,
+                vertex:gpu::VertexState{module:&shader,entry_point:Some("vs"),buffers:&[],compilation_options:Default::default()},
+                fragment:Some(gpu::FragmentState{module:&shader,entry_point:Some("fs"),
+                    targets:&[Some(format.into())],compilation_options:Default::default()}),
+                primitive:Default::default(),depth_stencil:None,multisample:Default::default(),multiview:None,cache:None
+            });
+            let uniform=||device.create_buffer(&gpu::BufferDescriptor{
+                label:Some("FX composite"),size:size_of::<SurfaceInfo>() as u64,mapped_at_creation:false,
+                usage:gpu::BufferUsages::UNIFORM|gpu::BufferUsages::COPY_DST,
+            });
+            (pipeline,uniform(),uniform(),format)
+        });
     }
 
     pub(crate) fn draw(&mut self, gpu:&mut Renderer, r:Rect, size:(u32,u32),
@@ -495,16 +528,58 @@ impl Display {
             });
             (clear.clone(),false)
         }else{
-            let pass=gpu.submit_pass(poses,camera,size,1,feed_group.is_none(),wire,false,super::Destination::Preview,&mut graph)?;
+            #[cfg(all(feature="mme-runtime",any(windows,target_os="macos")))]
+            let clear=options.fx.map(|(fx,world,time,framed)|gpu.scene_clear.replace(fx.opaque_clear(world,poses,&framed,time)));
+            let pass=gpu.submit_pass(poses,camera,size,1,feed_group.is_none(),wire,false,super::Destination::Preview,&mut graph);
+            #[cfg(all(feature="mme-runtime",any(windows,target_os="macos")))]
+            if let Some(previous)=clear{gpu.scene_clear=previous;}
+            let pass=pass?;
             (gpu.output.as_ref().context("描画先がありません")?.target.resolved_view.clone(),pass.fix_alpha)
         };
         let params=SurfaceInfo::new(camera,&options,r,size,false,fix_alpha,srgb);
+        #[cfg(all(feature="mme-runtime",any(windows,target_os="macos")))]
+        let float_scene = options.fx.is_some() && gpu.fx_float_scene().is_some();
+        #[cfg(all(feature="mme-runtime",any(windows,target_os="macos")))]
+        if options.fx.is_some(){
+            self.prepare_fx_input(&gpu.device,if float_scene {super::resolve::FLOAT_COLOR}else{COLOR});
+        }
         let (job,layers)=match options.work_plate{
             Some(work)=>(work,&self.reference),
             None=>(options.job,&self.images),
         };
-        let group=self.bind(gpu,&source,params,&self.frame,job,size,layers);
         let mut enc=gpu.device.create_command_encoder(&gpu::CommandEncoderDescriptor{label:Some("Composite")});
+        #[cfg(all(feature="mme-runtime",any(windows,target_os="macos")))]
+        let fx_group=if let Some((fx,world,time,framed))=options.fx {
+            // Evaluate the FX in camera space. The surrounding work area
+            // must not enter its sampling domain, even on a tall viewport.
+            let mut input=params;
+            input.color[1]=1;
+            if !job.use_plate && let Some(rgba)=fx.scene_clear(world,poses,&framed,time) {
+                input.background=[rgba[0],rgba[1],rgba[2],1.];
+            }
+            let (pipeline,buffer,output_buffer,_)=self.fx_input.as_ref().context("FX input unavailable")?;
+            // Material passes draw into the target themselves. It may be HDR
+            // and must not be bound to the normal 8-bit viewport pipeline.
+            let viewport=fx.source(float_scene)?;
+            if let Some(view)=viewport {
+                let scene=if float_scene {gpu.fx_float_scene().unwrap_or(&source)}else{&source};
+                let textures=self.bind(gpu,scene,input,buffer,job,size,layers);
+                let mut pass=enc.begin_render_pass(&gpu::RenderPassDescriptor{
+                    label:Some("FX input"),color_attachments:&[Some(gpu::RenderPassColorAttachment{
+                        view, resolve_target:None,
+                        ops:gpu::Operations{load:gpu::LoadOp::Clear(gpu::Color::BLACK),store:gpu::StoreOp::Store},
+                    })],..Default::default()
+                });
+                pass.set_pipeline(pipeline);
+                pass.set_bind_group(0,&textures,&[]);
+                pass.draw(0..3,0..1);
+            }
+            let processed=fx.encode(gpu,&mut enc,viewport.filter(|_|float_scene),world,poses,&framed,camera,size,time)?;
+            let mut output=params;
+            output.color[1]=2;
+            Some(self.bind(gpu,&processed,output,output_buffer,job,size,layers))
+        } else {None};
+        let group=self.bind(gpu,&source,params,&self.frame,job,size,layers);
         let scene_done=stamp();
         let view=frame.texture.create_view(&Default::default());
         {
@@ -518,6 +593,14 @@ impl Display {
             pass.set_viewport(r.x as f32,r.y as f32,r.w as f32,r.h as f32,0.,1.);
             pass.set_bind_group(0,&group,&[]);
             pass.draw(0..3,0..1);
+            #[cfg(all(feature="mme-runtime",any(windows,target_os="macos")))]
+            if let Some(fx)=&fx_group {
+                let w=(r.w as f32*params.gate[0]).clamp(0.001,r.w as f32);
+                let h=(r.h as f32*params.gate[1]).clamp(0.001,r.h as f32);
+                pass.set_viewport(r.x as f32+(r.w as f32-w)*0.5,r.y as f32+(r.h as f32-h)*0.5,w,h,0.,1.);
+                pass.set_bind_group(0,fx,&[]);
+                pass.draw(0..3,0..1);
+            }
             if second.is_none() && let Some((Rect{x,y,w,h,..},group))=&feed_group{
                 pass.set_viewport(*x as f32,*y as f32,*w as f32,*h as f32,0.,1.);
                 pass.set_bind_group(0,group,&[]);
@@ -539,6 +622,8 @@ impl Display {
         }
         let encoded=stamp();
         gpu.queue.submit([enc.finish()]);
+        #[cfg(all(feature="mme-runtime",m3we_ui_check,any(windows,target_os="macos")))]
+        if let Some((fx,_,time,_))=options.fx {fx.verify_live(time.round() as u32)?;}
         let submitted=stamp();
         #[cfg(windows)]
         self.refresh.pace(mode==gpu::PresentMode::Mailbox && options.playing);

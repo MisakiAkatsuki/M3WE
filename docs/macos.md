@@ -2,15 +2,26 @@
 
 Apple シリコンを搭載した Mac と macOS 13 以降を対象にしています。本体は Metal で描画します。Windows の DXR は使えません。編集画面のキャプチャー機能は macOS 14.4 以降で利用でき、画面収録の許可が必要な場合があります。
 
+## MME の利用
+
+シーンに追加した MME エフェクトのシェーダー変換には、本体に同梱の Slang を使います。利用者が SDK をインストールしたり、環境変数を設定したりする必要はありません。信頼できる FX のみ実行してください。Windows 専用の Direct3D 9 モードは Mac では使えません。
+
 ## 本体をビルドする
 
-Xcode とコマンドラインツール、Rust（バージョンは [rust-toolchain.toml](../app/rust-toolchain.toml) を参照）、Node.js 24、npm、Python 3 を用意します。リポジトリのルートから次のコマンドを実行します。
+Xcode とコマンドラインツール、Rust（バージョンは [rust-toolchain.toml](../app/rust-toolchain.toml) を参照）、Node.js 24、npm、Python 3.10 以降、CMake（確認版 3.31.6）、Ninja（確認版 1.11.1）を用意します。リポジトリのルートから次のコマンドを実行します。
 
 ```sh
 cd app
 npm ci
+python3 scripts/slang_macos.py --fetch
 ./scripts/build-macos.sh
 ```
+
+初回のみ `--fetch` で [Slang 2026.24.2](https://github.com/shader-slang/slang/releases/tag/v2026.24.2) と固定した依存ソースを取得し、SHA-256 を照合します。公式 SDK の実行ファイルは macOS 26 以降向けなので、SDK からはライセンスと通知だけを使います。シェーダー変換に必要な `slangc` は macOS 13 向けに静的リンクしてビルドします。ビルドの並列数は CMake と Ninja の設定に従います。必要に応じて `CMAKE_BUILD_PARALLEL_LEVEL` で指定できます。
+
+M3WE は HLSL を入力に使います。アプリ内へのキャッシュ書き込みを防ぐため、展開した一時ソースの `source/slangc/main.cpp` で GLSL 入力の初期化を無効にします。変更内容はアプリ内の `Contents/Resources/Slang/M3WE-build.txt` に記載します。
+
+同じ入力で再ビルドする場合は `target/slang/archives` を残し、`--fetch` を外すとオフラインで準備できます。準備済みのコンパイラーは `build-macos.sh` が再利用します。本体と更新用アーカイブのどちらにも `Contents/MacOS/slangc` と `Contents/Resources/Slang/` の通知が必要です。配布前に `M3WE_SLANGC` を設定していない状態で、信頼できる検証用作品に対する `--mme-check` を実行し、アプリ内にファイルが増えていないことも確認してください。
 
 `app/target/release/bundle/macos/M3WE.app` が生成されます。本体と一緒に、MMD Link 用の `app/target/release/MMDFileHost` もビルドします。本体の起動にこの補助プログラムは不要です。本体、補助プログラム、AE プラグインには Apple シリコンのリンカーが自動で生成する匿名の署名だけを使います。Finder の拡張 2 本だけはサンドボックスのために Xcode の「ローカル実行用」の匿名の自動署名を使います。このビルドに開発者証明書や公証は使用しません。
 

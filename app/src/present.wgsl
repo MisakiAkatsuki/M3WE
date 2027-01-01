@@ -61,17 +61,21 @@ fn layer(uv:vec2f,coords:vec4f,img:texture_2d<f32>,opacity:f32)->vec4f{
     return textureSampleLevel(img,texSampler,st,0.)*opacity;
 }
 @fragment fn fs(v:Vertex) -> @location(0) vec4f {
-    let px=textureSample(source,texSampler,v.uv);
-    let alpha=select(px.a,max(px.a,max(max(px.r,px.g),px.b)),info.flags.y!=0u);
+    let uv=select(v.uv,(v.uv-vec2f(0.5))*info.gate.xy+vec2f(0.5),info.color.y==1u);
+    let px=textureSample(source,texSampler,uv);
+    if info.color.y==2u {return vec4f(displayColor(px.rgb,info.color.x,info.flags.x!=0u),1.);}
+    let alpha=saturate(select(px.a,max(px.a,max(max(px.r,px.g),px.b)),info.flags.y!=0u));
     var bg=info.bg.rgb;
     if info.plate.x>0. || info.plate.y>0. {
-        let a=layer(v.uv,info.primary,primary,info.plate.x);
-        let b=layer(v.uv,info.still,still,info.plate.y);
+        let a=layer(uv,info.primary,primary,info.plate.x);
+        let b=layer(uv,info.still,still,info.plate.y);
         let both=select(a+b*(1.-a.a),b+a*(1.-b.a),info.plate.z>0.);
         bg=both.rgb+bg*(1.-both.a);
     }
-    if info.flags.z!=0u {bg=plane(v.uv,bg);}
-    var col=clamp(px.rgb+bg*(1.-alpha),vec3f(0.),vec3f(1.));
+    if info.flags.z!=0u {bg=plane(uv,bg);}
+    let composed=px.rgb+bg*(1.-alpha);
+    if info.color.y==1u { return vec4f(composed,1.); }
+    var col=clamp(composed,vec3f(0.),vec3f(1.));
     if any(abs(2.*v.uv-vec2f(1.))>info.gate.xy) {
         let mask=select(vec3f(0.11),vec3f(0.89),info.flags.w!=0u);
         col=select(col*0.8,mask,info.gate.z>0.);

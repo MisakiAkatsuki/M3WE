@@ -11,6 +11,8 @@ import subprocess
 import sys
 import tarfile
 
+import slang_macos as slang
+
 
 def require(ok, message):
     if not ok:
@@ -35,6 +37,8 @@ def layout():
         executables.add(base + 'MacOS/' + name)
         if name != 'M3WE':
             expected.add(base + '_CodeSignature/CodeResources')
+    executables.add(slang.COMPILER)
+    expected.update(slang.NOTICES)
     expected.update(executables)
     return expected, executables
 
@@ -58,10 +62,11 @@ def check_contents(root, version, identifier):
             path = file.relative_to(root).as_posix()
             require(bool(mode & 0o111) == (path in executables), 'Unexpected executable mode')
             paths.add(path)
-    require(paths == expected, 'Use a clean M3WE.app build with both Finder extensions')
+    require(paths == expected, 'Use a clean M3WE.app build with Slang and both Finder extensions')
     for executable in executables:
         binary = root / executable
-        identity((binary.parents[1] / 'Info.plist').read_bytes(), binary.name, version, identifier)
+        if executable != slang.COMPILER:
+            identity((binary.parents[1] / 'Info.plist').read_bytes(), binary.name, version, identifier)
         with binary.open('rb') as file:
             require(file.read(8) == bytes.fromhex('cffaedfe0c000001'), 'Expected arm64')
     return sorted(expected)
@@ -87,9 +92,10 @@ def inspect_archive(filename, expected_hash):
     require(actual == expected_hash.lower(), 'Mac build SHA-256 does not match')
     expected, executables = layout()
     roles = {exe.rsplit('/', 2)[0] + '/Info.plist': exe.rsplit('/', 1)[1]
-             for exe in executables}
+             for exe in executables if exe != slang.COMPILER}
     notices = {'Contents/Resources/LICENSE': base.parent / 'LICENSE',
                'Contents/Resources/Artwork.md': base / 'assets/README.md'}
+    slang_texts = {}
     remaining = 512 * 1024**2
     with tarfile.open(filename, 'r|gz') as archive:
         for item in archive:
@@ -106,6 +112,9 @@ def inspect_archive(filename, expected_hash):
             if name in executables:
                 require(archive.extractfile(item).read(8) == bytes.fromhex('cffaedfe0c000001'),
                         'Expected arm64')
+            elif name in slang.NOTICES:
+                require(item.size <= 1024**2, 'Slang notice too large')
+                slang_texts[name] = archive.extractfile(item).read()
             elif name in roles or name in notices:
                 require(item.size <= 1024**2, 'Metadata too large')
                 data = archive.extractfile(item).read()
@@ -115,7 +124,8 @@ def inspect_archive(filename, expected_hash):
                     require(data.replace(b'\r\n', b'\n') == notices[name].read_bytes().replace(b'\r\n', b'\n'),
                             'License or artwork notice differs from this checkout')
     require(not expected, 'Incomplete application bundle')
-    print(f'Checked {filename.name} and both Finder extensions ({actual})')
+    slang.check_notices(slang_texts)
+    print(f'Checked {filename.name}, Slang and both Finder extensions ({actual})')
 
 
 def package(app, destination):

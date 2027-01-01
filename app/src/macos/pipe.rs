@@ -61,48 +61,49 @@ pub(super) fn listen() -> Result<Server> {
 struct Channel<'a> {
     stream: UnixStream,
     stop: &'a AtomicBool,
-    deadline: Instant,
+    deadline: Option<Instant>,
 }
 
 impl Channel<'_> {
     fn check(&self) -> Result<()> {
-        ensure!(!self.stop.load(Ordering::Acquire) && Instant::now() < self.deadline, TIMEOUT);
+        ensure!(!self.stop.load(Ordering::Acquire) && self.deadline.is_none_or(|end| Instant::now() < end), TIMEOUT);
         Ok(())
     }
-    fn transfer(&mut self, mut op: impl FnMut(&mut UnixStream) -> io::Result<usize>) -> Result<usize> {
+    fn transfer(&mut self, writing: bool, mut op: impl FnMut(&mut UnixStream) -> io::Result<usize>) -> Result<usize> {
+        let start = Instant::now();
         loop {
             self.check()?;
             match op(&mut self.stream) {
                 Ok(0) => bail!(TIMEOUT),
                 Ok(n) => return Ok(n),
                 Err(e) if matches!(e.kind(), io::ErrorKind::Interrupted |
-                    io::ErrorKind::TimedOut | io::ErrorKind::WouldBlock) => {}
+                    io::ErrorKind::TimedOut | io::ErrorKind::WouldBlock) => {
+                    if writing && self.deadline.is_none() {
+                        // The existing idle timeout applies only while writing
+                        // without progress, not during computation.
+                        ensure!(start.elapsed() < Duration::from_secs(12), TIMEOUT);
+                    }
+                }
                 Err(e) => return Err(e).context(TIMEOUT),
             }
         }
     }
     fn read(&mut self, mut buf: &mut [u8]) -> Result<()> {
         while !buf.is_empty() {
-            let count = self.transfer(|s| s.read(buf))?;
+            let count = self.transfer(false, |s| s.read(buf))?;
             buf = &mut buf[count..];
         }
         Ok(())
     }
     fn write(&mut self, mut buf: &[u8]) -> Result<()> {
         while !buf.is_empty() {
-            let count = self.transfer(|s| s.write(buf))?;
+            let count = self.transfer(true, |s| s.write(buf))?;
             buf = &buf[count..];
         }
         Ok(())
     }
     fn receive(&mut self, limit: usize) -> Result<Json> {
-        let mut header = [0; 4];
-        self.read(&mut header)?;
-        let len = u32::from_le_bytes(header) as usize;
-        ensure!((1..=limit).contains(&len), "MCP メッセージ長が不正です");
-        let mut data = vec![0; len];
-        self.read(&mut data)?;
-        Ok(parse(&data)?)
+        read_message(limit, |buf| self.read(buf))
     }
     fn send(&mut self, msg: &Json, limit: usize) -> Result<()> {
         let bytes = serde_json::to_vec(msg)?;
@@ -112,18 +113,29 @@ impl Channel<'_> {
     }
     fn handle(&mut self, tx: &mpsc::SyncSender<Call>, signal: &dyn Fn()) -> Result<()> {
         let payload = self.receive(REQUEST)?;
-        let (reply, rx) = mpsc::sync_channel(1);
-        tx.try_send(Call { payload, deadline: self.deadline, reply })
-            .map_err(|_| anyhow::anyhow!("要求を処理中です"))?;
-        signal();
-        loop {
-            self.check()?;
-            match rx.recv_timeout(Duration::from_millis(8)) {
-                Ok(result) => return self.send(&result, RESPONSE),
-                Err(mpsc::RecvTimeoutError::Timeout) => {}
-                Err(mpsc::RecvTimeoutError::Disconnected) => bail!(TIMEOUT),
+        let name = payload["name"].as_str().unwrap_or_default();
+        let reply_limit = reply_capacity(name);
+        let render = mme_response(name);
+        let deadline = if render { None } else { self.deadline };
+        let result = editor_reply(payload, tx, signal, deadline, || {
+            if !render { return self.check(); }
+            ensure!(!self.stop.load(Ordering::Acquire), TIMEOUT);
+            // No message bytes are consumed. EOF signals cancellation.
+            let mut b = 0u8;
+            // SAFETY: the socket is open for this call and b has room for one byte.
+            let n = unsafe { libc::recv(self.stream.as_raw_fd(),
+                std::ptr::addr_of_mut!(b).cast(), 1, libc::MSG_PEEK | libc::MSG_DONTWAIT) };
+            if n < 0 {
+                let error = io::Error::last_os_error();
+                if !matches!(error.kind(), io::ErrorKind::WouldBlock | io::ErrorKind::Interrupted) {
+                    return Err(error).context(TIMEOUT);
+                }
             }
-        }
+            ensure!(n != 0, TIMEOUT);
+            Ok(())
+        })?;
+        if render { self.deadline = None; }
+        self.send(&result, reply_limit)
     }
 }
 
@@ -133,7 +145,7 @@ pub(super) fn serve(server: Server, tx: mpsc::SyncSender<Call>,
         match server.listener.accept() {
             Ok((stream, _)) => {
                 if verify(&stream).is_ok() {
-                    let mut c = Channel { stream, stop: &stop, deadline: Instant::now() + Duration::from_secs(12) };
+                    let mut c = Channel { stream, stop: &stop, deadline: Some(Instant::now() + Duration::from_secs(12)) };
                     let _ = c.handle(&tx, signal.as_ref());
                 }
             }
@@ -146,13 +158,24 @@ pub(super) fn serve(server: Server, tx: mpsc::SyncSender<Call>,
     signal();
 }
 
-pub(super) fn invoke(name: &str, args: &Json) -> Result<Json> {
+fn request(name: &str, args: &Json) -> Result<UnixStream> {
     let stream = UnixStream::connect(endpoint()?).context(OFFLINE)?;
     verify(&stream)?;
     let mut c = Channel { stream, stop: &AtomicBool::new(false),
-                          deadline: Instant::now() + Duration::from_secs(15) };
+                          deadline: Some(Instant::now() + Duration::from_secs(15)) };
     c.send(&json!({"name":name, "args":args}), REQUEST)?;
-    let mut response = c.receive(RESPONSE)?;
+    Ok(c.stream)
+}
+
+#[cfg(test)]
+pub(super) fn pending_preview() -> Result<UnixStream> {
+    request("preview_mme", &json!({}))
+}
+
+pub(super) fn invoke(name: &str, args: &Json) -> Result<Json> {
+    let deadline = (!mme_response(name)).then(|| Instant::now() + Duration::from_secs(15));
+    let mut c = Channel {stream: request(name, args)?, stop: &AtomicBool::new(false), deadline};
+    let mut response = c.receive(reply_capacity(name))?;
     if let Some(msg) = response["error"].as_str() { bail!("{msg}"); }
     ensure!(response["result"].is_object(), TIMEOUT);
     Ok(response["result"].take())

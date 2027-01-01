@@ -2,7 +2,7 @@ import {commandKey} from './platform'
 import {navigation} from './store'
 import {useState,useMemo,useEffect,useRef,useId,useLayoutEffect} from 'react'
 import {Grip} from './Dock'
-import {pane,clock,t,send,equal} from './store'
+import {pane,clock,t,send,equal,fxDisabled,openFxEditor} from './store'
 import type {Workspace} from './store'
 import {SearchBox,Btn,NumberBox,Icon,Menu,Switch,divider} from './widgets'
 import type {SymbolName} from './widgets'
@@ -98,16 +98,32 @@ export function Scene({s}:{s:Workspace}){
   // All model rows may stay mounted for scrolling and keyboard search.
   // Selection on a frame, without a track change, leaves their DOM intact.
   const entries=useMemo(()=>rows.map((r,i)=>render(r,i,true)),[rows,current,typing,s.actor,s.target,!!s.events.active,s.handles.picked,!!s.dialogue,s.english])
+  const showFx=!!s.fxEngine&&s.project.active!==0
+  const fxCount=s.sceneFx?1+(s.sceneFx.after?.length??0):0
+  const addFx={label:t('MMEエフェクトを追加…','Add MME effect…'),disabled:fxDisabled(s),run:()=>openFxEditor(true)}
   return <section className="tree panel">
     <header className="heading"><Grip panel="scene"/>{t('シーン','Scene')}<span className="spring"/>
       <Menu className="scene-create" icon="plus" tip={t('シーンに追加','Add to scene')} items={[
-        ...addAssetItems(),importMotion(),
+        ...addAssetItems(),importMotion(),...(showFx?[addFx]:[]),
         '',...createItems(s)
       ]}>{t('追加','Add')}</Menu>
       <Btn tip={t('ファイルを開く  Ctrl＋O','Open file  Ctrl+O')} icon="open" onClick={()=>send('open')}/>
     </header>
     <div className="scene-wrap">
       {s.treeRows.slice(0,3).map((r,i)=>render(r,i))}
+      {showFx&&<div className="scene-fx">
+        <button type="button" id="scene-fx-edit" disabled={addFx.disabled} onClick={()=>openFxEditor()}
+          title={t('MMEエフェクトの設定と適用順','MME effect settings and order')}>
+          <Icon name="layers" size={15}/>
+          <span className="text">MME<span>{t('エフェクト',' effects')}</span></span>
+          {fxCount>0&&<span className="scene-fx-state" data-live={s.fxLive}>
+            {fxCount}{t('件','')} · {s.fxLive?t('適用中','On'):t('停止中','Off')}
+          </span>}
+        </button>
+        <Btn id="scene-fx-add" tip={addFx.label} disabled={addFx.disabled} icon="plus" size={13} onClick={addFx.run}>
+          <span>{t('追加','Add')}</span>
+        </Btn>
+      </div>}
       <div className="models-heading">
         <button className="subhead" aria-expanded={modelOpen} title={t('モデルとアクセサリ','Models & accessories')} onClick={()=>toggleModels(!modelOpen)}>
           <Icon name={modelOpen?'down':'right'} size={13}/><span className="text">{t('モデルとアクセサリ','Models & accessories')}</span>
@@ -132,11 +148,16 @@ export function Scene({s}:{s:Workspace}){
             <Btn disabled={!memberCount} tip={t('枠内の全ボーンを選択','Select all bones in this display frame')+'  ·  '+memberCount}
               onClick={()=>display(index,true)}>{t('枠内選択','Select')}</Btn>
           </div>}
+          <div className="morph-search">
           <SearchBox field={searchBox} label={t('ボーン・モーフを検索','Find a bone or morph')} value={q} change={search}
             suggestions={{id:listId,active:rows.length?rowId(current):undefined,
               move:step=>{if(!typing&&chosen<0)focusRow(step===1?0:rows.length-1)
                 else{const i=Math.min(rows.length-1,Math.max(0,current+step));if(typing)point(i);else focusRow(i)}}}}
             onEnter={rows[current]?()=>{focusRow(current);void send('choose',{target:rows[current].target})}:undefined}/>
+          {!!s.actors[s.actor].morphs&&<Btn icon="grid" className="open-morph-gallery" aria-haspopup="dialog"
+            disabled={!!s.library||!!s.shelf||s.compositeOpen} tip={t('モーフのサムネイル…','Morph thumbnails…')}
+            onClick={()=>pane.set('morph-gallery')}/>}
+          </div>
           <Switch options={[[ 'all',t('すべて','All')],['bone',t('ボーン','Bones')],['morph',t('モーフ','Morphs')],['keyed',t('キーあり','Keyed')]]} value={filter} change={value=>{set(value);point(null)}}/>
         </div>
         <div className="track-list" ref={part} id={listId} role="listbox" aria-multiselectable={!s.dialogue} aria-label={t('ボーンとモーフ','Bones and morphs')}

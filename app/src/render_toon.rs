@@ -12,6 +12,24 @@ pub(crate) enum ToonSource {
 }
 
 impl ToonSource {
+    #[cfg(feature = "mme-runtime")]
+    pub(crate) fn fx_ramp(&self, m: &crate::model::Material) -> (Option<PathBuf>, [u8; 4]) {
+        if m.neutral_toon {
+            return (None, [255; 4]);
+        }
+        let (shared, shadow) = self.fx_shadow(m.shared_toon);
+        (m.toon.clone().or(shared), shadow)
+    }
+
+    #[cfg(feature = "mme-runtime")]
+    pub(crate) fn fx_shadow(&self, slot: u8) -> (Option<PathBuf>, [u8; 4]) {
+        if slot >= 10 || *self == Self::Off {
+            return (None, [255; 4]);
+        }
+        let path = super::shared_path(self.folder(), slot).filter(|p| p.is_file());
+        (path, strip(slot).get_pixel(0, 31).0)
+    }
+
     pub(crate) fn new(dir: Option<PathBuf>, auto: bool) -> Self {
         match dir {
             Some(path) => Self::Directory(path),

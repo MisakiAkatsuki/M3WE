@@ -1,6 +1,6 @@
 //! Overlap image encoding with the next pose and GPU draw. Workers can write
 //! only to private pending files. The export thread alone publishes names.
-use super::{Format, Job, Pending, media_image};
+use super::{Format, Job, Pending, PixelLayout, media_image};
 use anyhow::{Context, Result};
 use std::{collections::VecDeque, sync::mpsc};
 
@@ -84,16 +84,19 @@ impl ImageQueue {
     }
 
     pub(super) fn start(&mut self, file: Pending, pixels: Vec<u8>, mask: bool) {
-        self.enqueue(file,pixels,mask,mask);
+        self.enqueue(file,pixels,mask,mask,PixelLayout::Premultiplied);
+    }
+    pub(super) fn start_color(&mut self, file: Pending, pixels: Vec<u8>, layout: PixelLayout) {
+        self.enqueue(file,pixels,false,false,layout);
     }
     pub(super) fn start_shadow(&mut self,file:Pending,pixels:Vec<u8>){
-        self.enqueue(file,pixels,true,false);
+        self.enqueue(file,pixels,true,false,PixelLayout::Premultiplied);
     }
-    fn enqueue(&mut self, file: Pending, pixels: Vec<u8>, mask: bool, white_alpha:bool) {
+    fn enqueue(&mut self, file: Pending, pixels: Vec<u8>, mask: bool, white_alpha:bool, layout: PixelLayout) {
         let format = if mask { Format::Png } else { self.format };
         let (w,h)=(self.width,self.height);
         self.encode(move ||{
-            media_image::save(&file.path,format,w,h,pixels,white_alpha)?;
+            media_image::save_frame(&file.path,format,w,h,pixels,white_alpha,layout)?;
             Ok((file,mask))
         });
     }

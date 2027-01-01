@@ -8,6 +8,9 @@ use anyhow::{Context, Result, ensure};
 
 use crate::{motion::Scene, render::Renderer, scene};
 
+#[cfg(feature="mme-runtime")]
+#[path = "fx_probe.rs"]
+pub(crate) mod fx_probe;
 #[path = "shadow_layers.rs"]
 mod shadow_layers;
 pub use shadow_layers::{ShadowOutput, ShadowPass};
@@ -69,9 +72,39 @@ pub enum MatteMode {
     Visible,
 }
 
+/// File references and numeric controls only. Projects and recovery files
+/// cannot grant permission to execute the shader.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct SceneFx {
+    // The primary layer stays flat for projects written by the single-effect editor.
+    #[serde(flatten)]
+    pub first: FxLayer,
+    #[serde(default, skip_serializing_if="Vec::is_empty")]
+    pub after: Vec<FxLayer>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct FxLayer {
+    pub file: String,
+    pub root: String,
+    pub material: String,
+    pub scale: f32,
+    pub opacity: f32,
+    pub params: String,
+    pub native: bool,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Job {
+    #[serde(default,skip_serializing_if="Option::is_none")]
+    pub scene_fx: Option<std::sync::Arc<SceneFx>>,
+    #[cfg(feature="mme-runtime")]
+    #[serde(skip)]
+    pub(crate) fx_access:crate::mme_portable::output::Access,
+    #[cfg(feature="mme-runtime")]
+    #[serde(skip)]
+    pub(crate) fx_cancel:crate::mme_portable::Cancellation,
     /// Optional, read-only sequence snapshot for playback and render workers.
     #[serde(skip)]
     pub(crate) reel: Option<std::sync::Arc<crate::assembly::Reel>>,
@@ -133,6 +166,11 @@ pub struct Job {
 impl Default for Job {
     fn default() -> Self {
         Self {
+            scene_fx: None,
+            #[cfg(feature="mme-runtime")]
+            fx_access: Default::default(),
+            #[cfg(feature="mme-runtime")]
+            fx_cancel: Default::default(),
             reel: None,
             omit_scene_audio: false,
             compositing: Default::default(),
@@ -454,7 +492,18 @@ impl Job {
     }
 }
 
+/// Frame layout at the encoder boundary. Renderer and host surfaces use
+/// associated BGRA8. Files can take straight BGRA8 or straight RGBA16F.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum PixelLayout {
+    Premultiplied,
+    Straight,
+    Float,
+}
+
 struct Surface {
+    #[cfg(feature="mme-runtime")]
+    fx:Option<crate::mme_portable::output::Output>,
     assembly: Option<Box<sequence_render::Pass>>,
     renderer: Option<Renderer>,
     clean: bool,
@@ -485,8 +534,14 @@ impl Surface {
         let (width, height) = job.size(s);
         job.compositing.validate(s.actors.len())?;
         let assembly=sequence_render::Pass::new(job);
-        if s.actors.is_empty() && job.compositing.is_empty() {
+        #[cfg(feature="mme-runtime")]
+        let use_fx=job.scene_fx.is_some() && !matches!(job.fx_access,crate::mme_portable::output::Access::Off);
+        #[cfg(not(feature="mme-runtime"))]
+        let use_fx=false;
+        if s.actors.is_empty() && job.compositing.is_empty() && !use_fx {
             return Ok(Self {
+                #[cfg(feature="mme-runtime")]
+                fx:None,
                 assembly,
                 renderer: None,
                 clean: false,
@@ -530,6 +585,8 @@ impl Surface {
             None
         };
         Ok(Self {
+            #[cfg(feature="mme-runtime")]
+            fx:if assembly.is_none() {crate::mme_portable::output::Output::new(s,job,&renderer,(width,height))?}else{None},
             assembly,
             renderer: Some(renderer),
             clean: job.shadow_mattes.clean && !job.shadow_mattes.layers(s).is_empty(),
@@ -568,6 +625,27 @@ impl Surface {
         })
     }
 
+    // Auxiliary maps and mattes use the original, unfiltered renderer.
+    fn file_layout(&self, _format: Format) -> PixelLayout {
+        #[cfg(feature="mme-runtime")]
+        if let Some(fx) = &self.fx {
+            return fx.file_layout(_format);
+        }
+        PixelLayout::Premultiplied
+    }
+    fn color(&mut self, s:&Scene, pose:&[scene::Pose], camera:&scene::Camera,
+             upload_pose:bool, time:f32)->Result<Vec<u8>> {
+        self.color_frame(s, pose, camera, upload_pose, time, PixelLayout::Premultiplied)
+    }
+    fn color_frame(&mut self, _s:&Scene, pose:&[scene::Pose], camera:&scene::Camera,
+                   upload_pose:bool, time:f32, _layout:PixelLayout)->Result<Vec<u8>> {
+        #[cfg(feature="mme-runtime")]
+        if self.fx.is_some(){
+            let output=self.fx_image(_s,pose,camera,time,_layout)?;
+            return self.fx.as_ref().unwrap().read(output)
+        }
+        self.render(pose,camera,None,upload_pose,time)
+    }
     fn render(
         &mut self,
         pose: &[scene::Pose],
@@ -801,7 +879,7 @@ pub fn write_cached(
     mut progress: impl FnMut(u32, u32) -> bool,
 ) -> Result<()> {
     write_observed(s, path, settings, cache, |n, total, event| match event {
-        progress::Event::Encoding(_) | progress::Event::Main | progress::Event::Finishing => true,
+        progress::Event::Encoding(..) | progress::Event::Main | progress::Event::Finishing => true,
         _ => progress(n, total),
     })
 }
@@ -911,6 +989,7 @@ pub(crate) fn write_observed(
         .transpose()?;
     let path = batch.as_ref().map_or(path, |b| b.output.as_path());
     let mut surface = Surface::new(s, &job)?;
+    let layout = surface.file_layout(job.format);
     if folder {
         fs::create_dir(path)?;
     }
@@ -1011,7 +1090,7 @@ pub(crate) fn write_observed(
             }
             surface.prepare_shot(s,&pose,at);
             let pixels = surface
-                .render(&pose, &cam, None, mattes.is_empty() && shadows.is_empty(), at)
+                .color_frame(s, &pose, &cam, mattes.is_empty() && shadows.is_empty(), at, layout)
                 .with_context(|| format!("{at:.3} F の描画に失敗しました"))?;
             if !passes.is_empty(){
                 let mut data=map_output::MapCache::default();
@@ -1032,7 +1111,7 @@ pub(crate) fn write_observed(
             }
             frames.recycle(pose);
             ensure!(
-                tick(n, count, Event::Encoding(&pixels)),
+                tick(n, count, Event::Encoding(&pixels, layout)),
                 "書き出しを中止しました"
             );
             if let Some(writer) = &mut avi {
@@ -1049,7 +1128,7 @@ pub(crate) fn write_observed(
             let sound = packet.as_deref();
             if let Some(writer) = &mut prores {
                 let mut pixels = pixels;
-                if job.format == Format::Prores4444 && job.transparent {
+                if job.format == Format::Prores4444 && job.transparent && layout == PixelLayout::Premultiplied {
                     straight_alpha(&mut pixels);
                 }
                 writer.push(n, &pixels, sound)?;
@@ -1063,16 +1142,17 @@ pub(crate) fn write_observed(
                 };
                 let pending = Pending::new(&dest, job.format.ext())?;
                 if let Some(queue) = &mut image_queue {
-                    queue.start(pending, pixels, false);
+                    queue.start_color(pending, pixels, layout);
                     continue;
                 }
-                media_image::save(
+                media_image::save_frame(
                     &pending.path,
                     job.format,
                     job.width,
                     job.height,
                     pixels,
                     false,
+                    layout,
                 )?;
                 pending.publish()?;
             }

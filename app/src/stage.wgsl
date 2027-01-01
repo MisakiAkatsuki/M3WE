@@ -42,6 +42,7 @@ struct Material {
 @group(0) @binding(1) var linear_repeat: sampler;
 @group(1) @binding(0) var<uniform> material: Material;
 @group(1) @binding(1) var paint: texture_2d<f32>;
+@group(1) @binding(2) var<uniform> stroke_origin: vec4f;
 @group(1) @binding(3) var sphere_map: texture_2d<f32>;
 @group(1) @binding(4) var toon: texture_2d<f32>;
 @group(2) @binding(0) var shadow_map: texture_depth_2d;
@@ -112,14 +113,15 @@ struct Surface {
 };
 
 @vertex fn model(v: Vertex, @builtin(instance_index) first:u32) -> Surface {
-    let cosine = saturate(dot(-camera.light_ray.xyz, v.normal));
+    let normal = select(v.normal, unit_normal(v.normal), camera.shadow_params.z < 0.5);
+    let cosine = saturate(dot(-camera.light_ray.xyz, normal));
     // MMD interpolates the reflection intensity between vertices, like the diffuse cosine.
     var highlight = 0.;
     if camera.shadow_params.z < 0.5 && material.specular.w > 0. && any(material.specular.rgb > vec3f(0.)) {
         let h = unit_normal(camera.eye.xyz - v.position) - camera.light_ray.xyz;
         highlight = pow(saturate(dot(unit_normal(v.normal), unit_normal(h))), material.specular.w);
     }
-    return Surface(camera.world_to_clip * vec4f(v.position, 1), v.position, v.normal, v.uv, v.opacity, v.extra_uv, cosine,
+    return Surface(camera.world_to_clip * vec4f(v.position, 1), v.position, normal, v.uv, v.opacity, v.extra_uv, cosine,
         select(0.,1.,v.lip_radius!=0.), v.occlusion, first, highlight);
 }
 
@@ -131,8 +133,28 @@ const shadows_disk = array<vec2f, 8>(
     vec2f(0.748, 0.310), vec2f(-0.748,-0.310),
     vec2f(-0.359, 0.866),vec2f(0.359,-0.866));
 
+// The light camera in MMD has a varying W. The receiver reads a filtered
+// depth, then evaluates one visibility value (not filtered comparisons).
+fn mmd_visibility(world: vec3f) -> f32 {
+    let clip=camera.world_to_shadow*vec4f(world,1.);
+    if clip.w<=0. || any(abs(clip.xy)>vec2f(clip.w)) {return 1.;}
+    let q=clip.xyz/clip.w;
+    let uv=q.xy*vec2f(.5,-.5)+.5;
+    let size=vec2i(textureDimensions(shadow_map));
+    let p=uv*vec2f(size)-.5;
+    let f=fract(p);
+    let a=clamp(vec2i(floor(p)),vec2i(0),size-1);
+    let b=clamp(vec2i(floor(p))+1,vec2i(0),size-1);
+    let top=mix(textureLoad(shadow_map,a,0),textureLoad(shadow_map,vec2i(b.x,a.y),0),f.x);
+    let bottom=mix(textureLoad(shadow_map,vec2i(a.x,b.y),0),textureLoad(shadow_map,b,0),f.x);
+    let gap=q.z-mix(top,bottom,f.y);
+    let contrast=select(1500.,8000.*uv.y,camera.shadow_params.x==2.);
+    return saturate(1.3-gap*contrast);
+}
+
 fn directional_light(world: vec3f, facing: f32) -> f32 {
     if camera.shadow_params.x < 0.5 { return 1.0; }
+    if (camera.sampling.y & 2u)!=0u {return mmd_visibility(world);}
     let p = (camera.world_to_shadow * vec4f(world, 1.0)).xyz;
     let edge = max(abs(p.x), abs(p.y));
     // A larger stage-only volume lets distant walls shade one another
@@ -486,9 +508,16 @@ fn shade_body(v:Surface,du:vec2f,dv:vec2f,n:vec3f,l:vec3f,d:f32,footprint_d:f32,
     let eye = normalize(camera.eye.xyz - v.position);
     let h = eye + l;
     let half_vector = h * inverseSqrt(max(dot(h,h),1e-12));
-    let visibility = select(1.0, key_visibility(ray,v.position,d), material.accessory.w>0.5);
+    let object_ss = (camera.sampling.y & 2u)!=0u && material.accessory.w>0.5;
+    // Reflection coordinates come from the transformed normal at each
+    // vertex. Renormalizing it here bends the highlights on long triangles.
+    let sphere_normal = select(n, v.normal, style<0.5);
+    var visibility = select(1.0, key_visibility(ray,v.position,d), material.accessory.w>0.5);
+    if object_ss && material.flags.w>0.5 {
+        visibility = min(visibility, saturate(3.*dot(v.normal,l)));
+    }
     var highlight = v.mmd_highlight;
-    if style > 0.5 {
+    if style > 0.5 || object_ss {
         highlight = pow(saturate(dot(n, half_vector)), max(0.00001, material.specular.w));
     }
     var shine = material.specular.rgb * highlight * visibility * camera.light_color.rgb * step(0.00001,material.specular.w);
@@ -504,7 +533,7 @@ fn shade_body(v:Surface,du:vec2f,dv:vec2f,n:vec3f,l:vec3f,d:f32,footprint_d:f32,
         }
         let direct = camera.light_color.rgb + fill + vec3f(shape);
         let color = material.ambient.rgb + material.diffuse.rgb * direct;
-        let base = apply_sphere(saturate(color) * texture_color,mode,n,v.extra_uv);
+        let base = apply_sphere(saturate(color) * texture_color,mode,sphere_normal,v.extra_uv);
         return surface_color(saturate(base + shine), alpha,ray);
     }
     let band = smoothstep(0.13-footprint_d,0.13+footprint_d,d);
@@ -512,9 +541,11 @@ fn shade_body(v:Surface,du:vec2f,dv:vec2f,n:vec3f,l:vec3f,d:f32,footprint_d:f32,
     var lit = mix(shade_color,vec3f(1),band);
     if material.flags.x>0.5 {
         let pad = 0.5 / f32(textureDimensions(toon).y);
-        let y = 0.5 - 0.5 * d;
-        lit = read_ramp(y,pad);
-        if 0.5 * footprint_d > pad {
+        let y = 0.5 - 0.5 * select(d, dot(v.normal,l), style<0.5);
+        // The self-shadow pass blends the lit surface with the dark end
+        // of the toon ramp once. A second ramp lookup would darken the rim.
+        lit = select(read_ramp(y,pad),vec3f(1.),object_ss);
+        if style>0.5 && 0.5 * footprint_d > pad {
             lit = 0.5 * lit + 0.25 * (read_ramp(y-footprint_d/3.0,pad)+read_ramp(y+footprint_d/3.0,pad));
         }
         // Filter colours, not ramp coordinates. Feeding fractional shadow
@@ -555,7 +586,7 @@ fn shade_body(v:Surface,du:vec2f,dv:vec2f,n:vec3f,l:vec3f,d:f32,footprint_d:f32,
     }
     diffuse += material.diffuse.rgb * texture_color * fill;
     diffuse *= 1.0 - 0.38 * saturate(v.occlusion);
-    diffuse = apply_sphere(diffuse,mode,n,v.extra_uv);
+    diffuse = apply_sphere(diffuse,mode,sphere_normal,v.extra_uv);
     return surface_color(saturate(diffuse + shine), alpha,ray);
 }
 
@@ -627,12 +658,20 @@ struct Silhouette {
 };
 
 @vertex fn cast_shadow(v: Vertex) -> Silhouette {
-    return Silhouette(camera.world_to_shadow * vec4f(v.position, 1.0), v.uv, v.opacity);
+    var p=camera.world_to_shadow*vec4f(v.position,1.);
+    if (camera.sampling.y & 2u)!=0u {
+        p+=vec4f(vec2f(1.,-1.)*p.w*camera.shadow_params.y,0.,0.);
+    }
+    return Silhouette(p,v.uv,v.opacity);
 }
 
 @fragment fn cutout(v: Silhouette) {
     let a = read_texel(v.uv).a * material.diffuse.a * v.opacity;
     if a < 0.45 { discard; }
+}
+
+@fragment fn mmd_cutout(v: Silhouette) {
+    if read_texel(v.uv).a * material.diffuse.a * v.opacity < 0.01 { discard; }
 }
 
 struct FarShadow {
@@ -655,6 +694,9 @@ struct FarShadow {
 // widths, use a footprint wide enough to cover a raster sample at a shallow
 // angle and compensate with opacity. Model widths retain the inverted hull.
 struct OutlineVertex { clip:vec4f, coverage:f32 };
+fn stroke_unit() -> f32 {
+    return select(camera.eye.w, distance(camera.eye.xyz, stroke_origin.xyz) * camera.ground_projection.x, stroke_origin.w>0.);
+}
 fn outline_vertex(v:Vertex,layer:u32)->OutlineVertex {
     let contour=layer==2u;
     let added_contour=contour && material.flags.z<0.;
@@ -675,7 +717,7 @@ fn outline_vertex(v:Vertex,layer:u32)->OutlineVertex {
     let face=material.outline.y>0.;
     let base_width=0.026;
     let world_width=select(base_width*style_scale*material.accessory.z,
-                           camera.eye.w*material.outline.w,material.outline.w>0.);
+                           stroke_unit()*material.outline.w,material.outline.w>0.);
     let model_width=world_width*min(edge_scale,100.);
     // The two sides of a closed mouth can be closer than a pixel. Preserve
     // the authored extrusion on lip morphs so the inner wall cannot poke
@@ -797,19 +839,18 @@ fn mmd_ground() -> bool {
 
 // Expand the posed silhouette before projecting along the light.
 // Use stencil to shade overlapping projections only once per pixel.
-@vertex fn project_ground(v: Vertex, @location(8) origin: vec4f) -> Silhouette {
+@vertex fn project_ground(v: Vertex) -> Silhouette {
     let ray = camera.light_ray.xyz;
     var pos = v.position;
     var height = 0.003;
     if mmd_ground() {
-        let unit = select(camera.eye.w, distance(camera.eye.xyz, origin.xyz) * camera.ground_projection.x, origin.w > 0.);
-        pos += v.normal * (unit * material.ground.x * clamp(v.edge_scale, 0., 100.));
+        pos += v.normal * (stroke_unit() * material.ground.x * clamp(v.edge_scale, 0., 100.));
         height = camera.ground_projection.y;
     }
     let projected = pos + ray * (pos.y / max(0.05, -ray.y));
     var clip = camera.world_to_clip * vec4f(projected.x, height, projected.z, 1);
-    if mmd_ground() {
-        // MMD's pixel centres lie half an output pixel to the right and down.
+    if mmd_ground() && (camera.sampling.y & 1u)==0u {
+        // Only add the half pixel here if the camera did not already do so.
         clip += vec4f(vec2f(1., -1.) * clip.w / camera.output_pixels.xy, 0., 0.);
     }
     return Silhouette(clip, v.uv, v.opacity);

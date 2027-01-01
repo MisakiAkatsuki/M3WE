@@ -64,6 +64,17 @@ pub(crate) fn work_rotation(i: usize) -> glam::Vec3 {
     glam::Vec3::new(x, y, 0.) * std::f32::consts::PI / 180.
 }
 
+/// World directions in the work camera's frame. Screen Y points down,
+/// and positive depth is the end closest to the viewer. No translation,
+/// focal length or projection scale belongs in the corner indicator.
+pub(crate) fn work_axes(work: &Camera) -> [[f32; 3]; 3] {
+    let view = crate::scene::rotate(-work.rotation).conjugate();
+    [Vec3::X, Vec3::Y, Vec3::Z].map(|axis| {
+        let v = view * axis;
+        [v.x, -v.y, -v.z]
+    })
+}
+
 pub(crate) fn work_projection_label(work: &Camera, en: bool) -> String {
     let projection = match (work.perspective, en) {
         (true, true) => "Perspective",

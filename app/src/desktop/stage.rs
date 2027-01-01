@@ -288,7 +288,15 @@ impl Editor {
         gpu.post.compare=if comp{self.composite.compare}else{Default::default()};
         gpu.post.picker=comp&&self.composite.picker;
         gpu.post.draft=self.composite.preview(d);
-        let gpu_mask=if !self.live.cpu_skin && !(d.fit_work_pending&&!playing) {
+        let fx_cpu=false;
+        #[cfg(all(feature="mme-runtime",any(windows,target_os="macos")))]
+        let fx=self.scene_effects.current(d,self.residency.key(d.mcp_id),gpu)
+            .filter(|_|!comp && !self.starter && !d.is_sequence());
+        #[cfg(all(feature="mme-runtime",any(windows,target_os="macos")))]
+        if let Some(program)=fx {program.viewer_tick(f,playing);}
+        #[cfg(all(feature="mme-runtime",any(windows,target_os="macos")))]
+        let fx_cpu=fx_cpu || fx.is_some_and(|program|program.uses_mesh());
+        let gpu_mask=if !fx_cpu && !self.live.cpu_skin && !(d.fit_work_pending&&!playing) {
             gpu.deformation_plan()
         }else{Vec::new()};
         let geometry=self.residency.key(d.mcp_id);
@@ -425,6 +433,8 @@ impl Editor {
         wire.light_surface = wire.lines_only() && r.light;
         gpu.prepare_wire(&d.scene.actors,&poses,wire)?;
         let extra=crate::render::present::View{
+            #[cfg(all(feature="mme-runtime",any(windows,target_os="macos")))]
+            fx:fx.map(|program|(program,&d.scene,f,framed)),
             work_plate:custom_background.then(||self.work_preview.layout()),
             preview_hz:d.preview_hz,
             color:self.prefs.display_color,

@@ -4,6 +4,30 @@ use super::*;
 
 const FORMAT: gpu::TextureFormat = gpu::TextureFormat::Rgba32Float;
 pub(super) const ACTOR_IDS: u32 = 6;
+// An overlay needs a depth attachment, not the exportable depth image.
+// Its occluders are the objects drawn before it in the color pass.
+pub(super) const FX_DEPTH: u32 = u32::MAX;
+
+#[cfg(all(feature="mme-runtime",any(windows,target_os="macos")))]
+pub(super) struct MonitorDepth {
+    pub view: gpu::TextureView,
+    pub depth: gpu::TextureView,
+    pub pipelines: Pipelines,
+}
+#[cfg(all(feature="mme-runtime",any(windows,target_os="macos")))]
+impl MonitorDepth {
+    pub fn new(src: &PipelineSource, size: gpu::Extent3d) -> Self {
+        let attachment = |label, format| {
+            texture(&src.device, label, size, format, 1, gpu::TextureUsages::RENDER_ATTACHMENT)
+                .create_view(&Default::default())
+        };
+        Self {
+            view: attachment("MME capture", COLOR),
+            depth: attachment("MME capture depth", DEPTH),
+            pipelines: surface_pipelines(src, COLOR, 1, DEPTH),
+        }
+    }
+}
 
 #[test]
 #[ignore = "requires a GPU adapter"]
@@ -90,6 +114,10 @@ pub(super) struct Pipelines {
 #[derive(Clone, Copy, PartialEq)]
 enum Layer { Body, Ink, Coverage, Interior }
 pub(super) fn pipelines(src: &PipelineSource, format: gpu::TextureFormat, samples: u32) -> Pipelines {
+    let depth = if samples > 1 || format == FORMAT { DEPTH } else { gpu::TextureFormat::Depth32Float };
+    surface_pipelines(src, format, samples, depth)
+}
+fn surface_pipelines(src: &PipelineSource, format: gpu::TextureFormat, samples: u32, depth: gpu::TextureFormat) -> Pipelines {
     let d = &src.device;
     let pipeline = |cull_mode, bias, layer| {
         let interior = layer == Layer::Interior;
@@ -132,7 +160,7 @@ pub(super) fn pipelines(src: &PipelineSource, format: gpu::TextureFormat, sample
                 ..Default::default()
             },
             depth_stencil: Some(gpu::DepthStencilState {
-                format: if samples > 1 || format == FORMAT { DEPTH } else { gpu::TextureFormat::Depth32Float },
+                format: depth,
                 depth_write_enabled: !coverage,
                 // A coplanar back face must not replace the visible front.
                 depth_compare: if interior { gpu::CompareFunction::Less } else { gpu::CompareFunction::LessEqual },
@@ -239,7 +267,7 @@ impl Renderer {
                     depth_ops: Some(gpu::Operations {
                         load: gpu::LoadOp::Clear(1.),
                         // The composite reads this same depth surface, directly on the GPU.
-                        store: if kind==ACTOR_IDS {gpu::StoreOp::Store} else {gpu::StoreOp::Discard},
+                        store: if kind==ACTOR_IDS || kind==FX_DEPTH {gpu::StoreOp::Store} else {gpu::StoreOp::Discard},
                     }),
                     stencil_ops: (kind != ACTOR_IDS).then_some(gpu::Operations {
                         load: gpu::LoadOp::Clear(0),
@@ -278,9 +306,14 @@ impl Renderer {
             for &layer in layers {
                 for &i in &self.draw_indices {
                     let mesh = &self.meshes[i];
-                    // Additive light volumes do not occlude the stage in the beauty
-                    // pass. Treating them as surfaces would hide the actors in Z.
-                    if poses[i].opacity <= 0. || mesh.parts.is_empty() || mesh.surface.additive {
+                    // Keep lights out of data exports. MMD additive accessories
+                    // do participate in the depth test for later object FX.
+                    let skip = if kind == FX_DEPTH {
+                        mesh.fx_owner || (mesh.surface.additive && !(mesh.mmd_lighting && mesh.accessory))
+                    } else {
+                        mesh.surface.additive
+                    };
+                    if poses[i].opacity <= 0. || mesh.parts.is_empty() || skip {
                         continue;
                     }
                     mesh.bind_vertices(&mut pass);
@@ -302,7 +335,8 @@ impl Renderer {
                         } else {
                             bases[i] + part.slot as u32
                         };
-                        let id = (kind << 24) | slot;
+                        let channel = if kind == FX_DEPTH { 2 } else { kind };
+                        let id = (channel << 24) | slot;
                         let group = match &part.screen {
                             Some(screen)
                                 if self.style.screen_mode == 0
@@ -367,6 +401,22 @@ impl Renderer {
             &maps.pipelines,
         )?;
         Ok((encoder, maps.color.clone()))
+    }
+    #[cfg(all(feature="mme-runtime",any(windows,target_os="macos")))]
+    pub(crate) fn fx_framed_depth(&mut self, poses:&[Pose],w:u32,h:u32,
+        camera:&crate::scene::Camera,wide:&crate::scene::Camera,size:(u32,u32))->Result<gpu::TextureView>{
+        // Reuse the skinned vertices, but project depth into the same camera
+        // gate as the accessory. Restore the work projection before any
+        // subsequent pick or surface pass uses this frame's uniform.
+        let (encoder,_)=self.map_texture(poses,w,h,FX_DEPTH)?;
+        let frame=&self.output.as_ref().context("FX depth")?.target.frame_buffer;
+        let offset=std::mem::offset_of!(super::Frame,world_to_clip) as u64;
+        let projection=super::fx_projection(super::fx_camera_matrix(camera,camera.aspect),w,h);
+        let restore=super::camera_matrix(wide,size.0 as f32/size.1 as f32);
+        self.queue.write_buffer(frame,offset,bytemuck::bytes_of(&projection.to_cols_array()));
+        self.queue.submit([encoder.finish()]);
+        self.queue.write_buffer(frame,offset,bytemuck::bytes_of(&restore.to_cols_array()));
+        Ok(self.maps.as_ref().unwrap().depth.clone())
     }
     pub(crate) fn surface_map(&mut self, poses: &[Pose], w: u32, h: u32, kind: u32) -> Result<Vec<[f32; 4]>> {
         let (mut encoder, color) = self.map_texture(poses, w, h, kind)?;

@@ -8,6 +8,7 @@ import {PendingKeys} from './PendingKeys'
 import {createRoot} from 'react-dom/client'
 import {createPortal} from 'react-dom'
 import {toolDialog} from './Panel'
+import {MorphGallery} from './MorphGallery'
 import {usePlatformMenu} from './platformMenu'
 import {Guide,openHelp} from './Guide'
 import {LinkDiagnostics} from './LinkDiagnostics'
@@ -26,7 +27,7 @@ import {useState,useEffect,useLayoutEffect,useRef,useMemo} from 'react'
 import {TrackpadPanel,trackpadItem} from './TrackpadPanel'
 import {Preferences} from './Preferences'
 import {Panels,Detached,LayoutMenu,LayoutList,detached,enlarged,zoomPanel} from './Dock'
-import {equal,panelLabel,selectedMode,audition,doc,scratch,alertMsg,textCopy,navigate,send,boot,t,device,clock,clamp,pane,previewLabel,previewRates} from './store'
+import {equal,panelLabel,selectedMode,audition,doc,scratch,alertMsg,textCopy,navigate,send,boot,t,device,clock,clamp,pane,previewLabel,previewRates,fxDisabled,openFxEditor} from './store'
 import type {Workspace} from './store'
 import {Icon,Btn,CommandStrip,Menu,divider} from './widgets'
 import {endAtCursor} from './SceneEnd'
@@ -54,6 +55,7 @@ import {Backdrop,WorkBackdrop,openWorkBackground} from './Backdrop'
 import {Quality,looks,displayColors,isQualityPage} from './Quality'
 import {GroundPanel} from './Ground'
 import {Output,RenderStatus,openOutput} from './Output'
+import {FxEditor} from './FxEditor'
 import {Motion,Staged,transfer} from './Motion'
 import type {Mode} from './Timeline'
 import {MediaProvider} from './Media'
@@ -86,6 +88,7 @@ function statusMenus(s:Workspace,change:(m:Mode)=>void,timelineLarge:boolean,mod
     ...(['system','japanese','english'] as const).map((lang,i)=>({label:[t('OSの言語','System language'),'日本語','English'][i],checked:s.prefs.language===lang,run:()=>set(s.prefs.theme,lang)}))
   ]
   const renderCommand:Entry={label:t('レンダリング…','Render…'),keywords:'動画 レンダリング 書き出し MP4 MOV AVI ProRes render export movie video',icon:'movie',shortcut:'Ctrl+M',run:()=>openOutput('movie')}
+  const fx:Entry={label:t('MMEエフェクト…','MME effects…'),keywords:'MME FX シェーダー shader',disabled:fxDisabled(s),run:()=>openFxEditor()}
   const modes=['Always','Playback','Trace','Off']
   const editing=mode==='list'||mode==='graph'
   const morphsDisabled=!!s.dialogue||s.compositeOpen||!!s.actors[s.actor]?.accessory||!s.actors[s.actor]?.morphs
@@ -186,6 +189,7 @@ function statusMenus(s:Workspace,change:(m:Mode)=>void,timelineLarge:boolean,mod
       ...assets,
       t('カメラを追加','Add camera'),...cameraItems(),
       t('ライトを追加','Add light'),...lightItems(s),
+      ...(s.fxEngine?[fx,'']:[]),
       t('出力の背景','Output background'),
       {label:t('背景画像・動画を開く…','Open background…'),run:()=>send('background',{command:{kind:'open',still:false}})},
       {label:t('画像を追加…','Add overlay image…'),run:()=>send('background',{command:{kind:'open',still:true}})},
@@ -214,6 +218,8 @@ function statusMenus(s:Workspace,change:(m:Mode)=>void,timelineLarge:boolean,mod
     [t('表情','Expressions'),sceneOnly([
       {label:t('口パクを編集','Edit lip sync'),alternateLabel:t('Edit lip sync','口パクを編集'),
         keywords:'リップシンク セリフ 表情編集 lipsync dialogue',run:()=>change('expression')},
+      {label:t('モーフのサムネイル…','Morph thumbnails…'),icon:'grid',keywords:'一覧 画像 表情 衣装 ステージ preview gallery',
+        disabled:morphsDisabled||!!s.library||!!s.shelf,run:()=>pane.set('morph-gallery')},
       {label:t('モーフを調整','Edit morphs'),keywords:'モーフ 表情 morph expression',disabled:!!s.dialogue||!s.actors[s.actor]?.morphs,run:showMorphs},
       '',
       {label:t('全表情を登録','Key all morphs'),keywords:'全モーフ 全表情登録 record all expressions',shortcut:s.prefs.mmdKeys?'H':undefined,disabled:morphsDisabled,run:()=>allMorphs('record')},
@@ -278,6 +284,7 @@ function statusMenus(s:Workspace,change:(m:Mode)=>void,timelineLarge:boolean,mod
       renderCommand,
       {label:t('画像連番…','Image sequence…'),run:()=>openOutput('sequence')},
       {label:t('静止画…','Still image…'),run:()=>openOutput('still')},
+      ...sceneOnly(s.fxEngine?[fx]:[]),
       '',
       {label:t('画像をコピー','Copy frame'),shortcut:'Shift+F12',run:()=>send('capture',{method:'copy'})},
       {label:t('PNG保存…','Save PNG…'),run:()=>send('capture',{method:'png'})},
@@ -603,7 +610,11 @@ function Editor({s}:{s:Workspace}){
       <span className="text">{s.compositeOpen?t('コンポジット　レイヤー ','Compositing · Layers ')+s.compositing.layers.length:
         assembling?<>{s.project.name}　{t('シーン数 ','Scenes ')}{s.project.scenes.length}　{t('カット数 ','Cuts ')}{s.project.cuts.length}</>:
         <>{s.actors[s.actor]?.name}　{s.dialogue?t('セリフ ','Phrases ')+s.dialogue.tracks.length:(s.events.rows.find(r=>JSON.stringify(r.target)===JSON.stringify(s.events.active))?.name??s.title)+'　'+t('選択','Selected')+' '+s.events.count}</>}</span>
-      <span className="spring"/><button className="preview-info text" title={s.quality.profile!=='srgb'?t('色の確認','Preview color space'):t('描画方式とGPUの設定','Renderer and GPU settings')}
+      <span className="spring"/>
+      {s.sceneFx&&s.fxEngine&&!assembling&&!detached&&<button className="preview-info text" id="fx-live"
+        disabled={fxDisabled(s)} title={s.sceneFx.file} onClick={()=>openFxEditor()}>
+        {s.fxLive?t('MME 適用中','MME on'):t('MME 停止中','MME off')}</button>}
+      <button className="preview-info text" title={s.quality.profile!=='srgb'?t('色の確認','Preview color space'):t('描画方式とGPUの設定','Renderer and GPU settings')}
         onClick={()=>pane.set(s.quality.profile!=='srgb'?'quality':'quality-gpu')}>{s.quality.profile!=='srgb'&&displayColors[s.quality.profile]+' · '}{s.info?.gpu||gpu||t('画質','Quality')}</button></footer>
     {guide}{find&&<CommandSearch entries={commands} close={()=>search(false)}/>}
   </main>
@@ -615,6 +626,7 @@ function Application(){
     {tool?.startsWith('work-background')&&s.project.active!==0&&!s.dialogue&&!s.compositeOpen&&
       <WorkBackdrop s={s} key={s.tab} initial={tool==='work-background-pick'?'pick':tool==='work-background-solid'?'solid':undefined}/>}
     {tool==='updates'&&<UpdatePanel/>}
+    {(tool==='mme-fx'||tool==='mme-add')&&s.fxEngine&&<FxEditor s={s} adding={tool==='mme-add'} key={s.tab+':'+s.project.active}/>}
     {tool==='link-diagnostics'&&<LinkDiagnostics/>}
     {tool==='system-info'&&<SystemInfo s={s}/>}
     {tool==='layouts'&&<LayoutList s={s}/>}
@@ -626,6 +638,7 @@ function Application(){
     {tool==='vmd-review'&&<VmdExport s={s}/>}
     {tool==='pending-keys'&&<PendingKeys s={s} key={s.tab}/>}
     {tool==='color-inspector'&&<ColorInspector s={s} key={s.tab+':'+s.quality.profile}/>}
+    {tool==='morph-gallery'&&<MorphGallery s={s}/>}
     {tool==='batch'&&<Batch s={s} key={s.tab+s.actor}/>}
     {tool==='collect-assets'&&<CollectAssets s={s} key={s.tab}/>}
     {tool?.startsWith('output-')&&<Output key={s.tab+':'+s.project.active} s={s} tool={tool}/>}

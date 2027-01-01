@@ -6,6 +6,7 @@ import {rm} from 'node:fs/promises'
 import {tmpdir} from 'node:os'
 import {join,resolve,dirname,basename} from 'node:path'
 import assert from 'node:assert/strict'
+import {motionFixture} from './motion-fixture.mjs'
 import {fileURLToPath} from 'node:url'
 
 const cwd=fileURLToPath(new URL('..',import.meta.url))
@@ -38,6 +39,7 @@ for(const [language,theme] of [['japanese',1],['english',2]]){
   try{
     mkdirSync(profile,{recursive:true})
     writeFileSync(join(profile,'desk.json'),JSON.stringify({language,theme}))
+    motionFixture(path)
     run('--blank',scene)
     const bytes=readFileSync(scene)
     run('--windowed',scene)

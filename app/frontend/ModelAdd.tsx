@@ -6,11 +6,12 @@ import './model-add.css'
 
 export type Candidates={
   id:number,token:number,index:number,project:string|null,files:string[],
-  ready:boolean,solo:boolean,blocked:string|null
+  ready:boolean,done:number|null,failed:boolean,solo:boolean,blocked:string|null
 }
 type Card={
   image?:string,name?:string,thumbs?:(string|null)[],bones?:number,morphs?:number,
-  vertices?:number,comment?:string,notice?:string,warning?:string,error?:string
+  vertices?:number,comment?:string,notice?:string,warning?:string,error?:string,
+  done?:number|null,total?:number
 }
 
 export function ModelAdd({data,tab}:{data:Candidates,tab:string}){
@@ -35,8 +36,12 @@ export function ModelAdd({data,tab}:{data:Candidates,tab:string}){
       card=>{if(active)receive({token,card})},
       e=>{if(active)receive({token,card:{error:String(e)}})})
     return ()=>{active=false}
-  },[tab,token,ready])
+  },[tab,token,ready,data.done,data.failed])
   const canAdd=!!card&&!card.error&&!data.blocked&&!pending
+  const loading=!card?.error&&!card?.warning&&(card?.done==null||card.done!==card.total)
+  const phase=card?.done===card?.total?'complete':card?.done?'textures':'geometry'
+  const stage=!card?t('モデルを読み込み中…','Loading model…'):
+    card.done==null?t('形状を描画中…','Drawing geometry…'):t('テクスチャ','Textures')
   async function finish(apply:boolean){
     if(pending||apply&&!canAdd)return
     wait(true)
@@ -86,17 +91,21 @@ export function ModelAdd({data,tab}:{data:Candidates,tab:string}){
         <Btn icon="open" tip={t('別のPMX・PMDファイルを選択','Choose other PMX or PMD files')} disabled={pending}
           onClick={()=>choose()}>{t('ファイルを選択…','Choose files…')}</Btn>
       </section>
-      <section className="model-overview" aria-busy={!card}>
-        <div className="model-preview" aria-live="polite">
-          {!card?<span>{t('プレビューを準備中…','Preparing preview…')}</span>:
-            card.image?<img alt={card.name||file} src={card.image}/>:
-            <span className="model-error">{card.error||t('プレビューを表示できません','Preview unavailable')} {card.warning}</span>}
+      <section className="model-overview">
+        <div className="model-preview" aria-busy={loading}>
+          {card?.image?<img alt={card.name||file} src={card.image} data-phase={phase}/>:
+            loading?<span>{stage}</span>:
+            <span className="model-error">{card?.error||t('プレビューを表示できません','Preview unavailable')} {card?.warning}</span>}
         </div>
         <div className="model-info-head">
           <strong className="text" title={card?.name}>{card?.name||file}</strong><span className="spring"/>
-          <span className="text" title={file}>{file}</span>
+          {loading?<div className="model-load" role="status">
+            {card?.done!=null&&<span>{stage}　{card.done} / {card.total}</span>}
+            <progress aria-label={stage} value={card?.done??undefined} max={card?.total||undefined}/>
+          </div>:<span className="text" title={file}>{file}</span>}
         </div>
         <div className="model-comment" tabIndex={0} key={token}>
+          {card?.image&&card.warning&&<div role="alert">{card.warning}</div>}
           {card?.notice&&<div role="alert">{card.notice}</div>}
           <b>{t('モデルのコメント','Model comments')}</b>
           <p>{card?.comment||(card&&!card.error?t('コメントはありません','No comments'):'')}</p>

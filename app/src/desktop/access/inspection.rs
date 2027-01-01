@@ -135,12 +135,34 @@ pub(super) fn prepare(
     e: &Editor,
     name: &str,
     args: &Value,
-) -> Result<impl FnOnce() -> Result<Value> + Send + 'static + use<>> {
+    _cancelled: &std::sync::Arc<std::sync::atomic::AtomicBool>,
+) -> Result<Box<dyn FnOnce() -> Result<Value> + Send + 'static>> {
     let start = Instant::now();
     let d = e.d();
     let shared = e.access.inspection.0.clone();
     let mut report = with_context(d, json!({"pendingCount":d.draft_count()}));
     ensure!(shared.try_lock().is_ok(), "前の確認が終わってから再試行してください");
+    #[cfg(feature="mme-runtime")]
+    if matches!(name,"inspect_mme"|"preview_mme"){
+        use crate::export::fx_probe::{Input,Probe};
+        let mut input=Input::capture(d,active(d))?;
+        e.scene_effects.authorize(&mut input.job);
+        input.job.fx_cancel = crate::mme_portable::Cancellation::new(_cancelled);
+        let render=name=="preview_mme";
+        let request=args.clone();
+        let work:Work=Box::new(move |_|{
+            let mut result=if render {
+                crate::mme_portable::check::preview(&mut Probe::new(input),&request)
+                    .map_err(|_|anyhow::anyhow!("FXの実行許可、参照素材とフレームを確認してください"))?
+            } else { input.info() };
+            result["revision"]=report["revision"].take();
+            Ok(result)
+        });
+        return Ok(Box::new(move ||{
+            let mut saved=shared.try_lock().map_err(|_|anyhow::anyhow!("前の確認が終わってから再試行してください"))?;
+            work(&mut saved)
+        }));
+    }
     let work: Work = if name == "inspect_project" {
         let assets = Assets::capture(d);
         let pending: Vec<_> = d
@@ -163,6 +185,8 @@ pub(super) fn prepare(
         let task = Task::parse(d, name, args)?;
         let frames = frame_list(d, args)?;
         let mut job = d.committed_output().clone();
+        #[cfg(feature="mme-runtime")]
+        e.scene_effects.authorize(&mut job);
         job.physics = d.physics.clone();
         job.physics.mode = crate::physics::Mode::Off;
         job.simulate_still = false;
@@ -249,11 +273,11 @@ pub(super) fn prepare(
             Ok(report)
         })
     };
-    Ok(move || {
+    Ok(Box::new(move || {
         let mut slot =
             shared.try_lock().map_err(|_| anyhow::anyhow!("前の確認が終わってから再試行してください"))?;
         work(&mut slot)
-    })
+    }))
 }
 
 fn levels(image: &RgbaImage, limit: u8) -> Value {

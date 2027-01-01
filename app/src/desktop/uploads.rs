@@ -14,6 +14,8 @@ pub(super) enum Ready {
 #[derive(Default)]
 pub(super) struct Residency {
     epochs:BTreeMap<u64,u64>,
+    // One handoff to the corresponding edit, never a persistent path cache.
+    staged:Option<(Key,Arc<crate::render::ModelImages>)>,
     pub(super) starting:bool,
     pub(super) opening:bool,
     uploading:Option<Key>,
@@ -25,6 +27,9 @@ pub(super) struct Residency {
     pub play:Option<(u64,Option<(u32,u32)>)>,
 }
 impl Residency {
+    pub(super) fn stage_images(&mut self,id:u64,images:Option<Arc<crate::render::ModelImages>>){
+        self.staged=images.map(|set|(self.key(id),set));
+    }
     pub fn key(&self,id:u64)->Key{(id,self.epochs.get(&id).copied().unwrap_or(0))}
     pub fn available(&self)->bool{!self.starting&&!self.opening&&self.uploading.is_none()}
     pub fn reset_display(&mut self,start:Instant){
@@ -71,7 +76,10 @@ impl Editor {
             "pending":state.play.is_some()})
     }
     pub(super) fn invalidate_preview(&mut self,id:u64,closing:bool) {
+        #[cfg(all(feature="mme-runtime",any(windows,target_os="macos")))]
+        self.scene_effects.forget(id);
         let state=&mut self.residency;
+        if state.staged.as_ref().is_some_and(|((tab,_),_)|*tab==id){state.staged=None;}
         if closing {state.epochs.remove(&id);self.render_dirs.remove(&id);}
         else {*state.epochs.entry(id).or_default()+=1;}
         if let Some(g)=self.gpu.as_mut(){g.forget_tab(id);}
@@ -128,10 +136,11 @@ impl Editor {
         let models=d.scene.actors.iter().map(|a|&a.model).collect::<Vec<_>>();
         startup::mark("upload-start");
         let worker=gpu.tab_uploader(&models);
+        let images=state.staged.take().and_then(|(target,set)|(target==key).then_some(set));
         let models=models.iter().map(|m|m.preview_copy()).collect::<Vec<_>>();
         let tx=self.tx.clone();
         std::thread::Builder::new().name("M3WE model transfer".into()).spawn(move||{
-            let result=safely(||worker.prepare(&models.iter().collect::<Vec<_>>(),toon).map(Box::new));
+            let result=safely(||worker.with_images(images).prepare(&models.iter().collect::<Vec<_>>(),toon).map(Box::new));
             startup::mark("upload-finish");
             let _=tx.send(Mail::Preview(Ready::Scene(key,result)));
         })?;
@@ -193,6 +202,8 @@ impl Editor {
         Ok(())
     }
     pub(super) fn preview_presented(&mut self) {
+        #[cfg(m3we_ui_check)]
+        super::editor_check::model_presented(self);
         if let Some(start)=self.residency.start.take(){
             self.residency.elapsed=Some(start.elapsed().as_secs_f64()*1000.);
             startup::mark("preview");

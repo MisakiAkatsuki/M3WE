@@ -22,11 +22,16 @@ try {
     Invoke-Checked cargo @('fetch','--locked','--manifest-path','../plugins/explorer/Cargo.toml','--target','x86_64-pc-windows-msvc')
     Invoke-Checked node @('../deploy/notices.mjs','--check')
     & "$PSScriptRoot/Build-Rust.ps1" -Product Explorer
-    & "$PSScriptRoot/Build-Rust.ps1" -Product M3WE
-    $argsList=@($cli,'bundle','--ci','--bundles','nsis')
+    $mme=& "$PSScriptRoot/Prepare-MME.ps1"
+    $priorSdk=$env:M3WE_D3DX9
+    try {
+        $env:M3WE_D3DX9=$mme.Sdk
+        & "$PSScriptRoot/Build-Rust.ps1" -Product M3WE
+    } finally { $env:M3WE_D3DX9=$priorSdk }
+    $argsList=@($cli,'bundle','--ci','--bundles','nsis','--features','mme-runtime')
     # Use a distinct filename on upgrades while the previous short-lived
     # Explorer host can still have the old module mapped.
-    $bundle=@{resources=@{'target/release/m3we_explorer.dll'="M3WEExplorer-$version.dll"}}
+    $bundle=@{resources=$mme.Resources+@{'target/release/m3we_explorer.dll'="M3WEExplorer-$version.dll"}}
     if ($Mode -eq 'Candidate') { $bundle.createUpdaterArtifacts=$false }
     $config=@{bundle=$bundle} | ConvertTo-Json -Depth 5 -Compress
     [IO.File]::WriteAllText($override,$config,[Text.Encoding]::ASCII)

@@ -29,7 +29,7 @@ pub(crate) struct State {
     capture_plate: [[f32; 4]; 3],
     images: [Option<Backdrop>; 2],
     kernel: OnceLock<Kernel>,
-    depth_filter: OnceLock<Kernel>,
+    float_kernel: OnceLock<Kernel>,
     id_pipeline: OnceLock<maps::Pipelines>,
     mask_resolve: OnceLock<MaskResolve>,
 }
@@ -43,7 +43,7 @@ struct Stamp {
 const MASK: gpu::TextureFormat = gpu::TextureFormat::Rgba8Unorm;
 // Near the focal plane the contribution can be much smaller than one byte.
 // Preserve the ratio between weighted RGB and alpha until the final pass.
-const WEIGHTED: gpu::TextureFormat = gpu::TextureFormat::Rgba16Float;
+const WEIGHTED: gpu::TextureFormat = resolve::FLOAT_COLOR;
 struct IdMap {
     texture: gpu::Texture,
     view: gpu::TextureView,
@@ -154,8 +154,9 @@ impl Targets {
         }
     }
     fn color<'a>(&'a self, r: &Renderer, out: &'a Output, i: usize) -> &'a gpu::TextureView {
+        let wide = out.target.float_scene.as_ref();
         if i == 3 {
-            return &out.target.resolved_view;
+            return wide.map_or(&out.target.resolved_view, |s| &s.color);
         }
         let slot = match i { 4=>&self.blur, 5=>&self.branch, 6=>&self.camera, _=>&self.colors[i] };
         slot.get_or_init(|| {
@@ -163,7 +164,7 @@ impl Targets {
                 &r.device,
                 "Adjustment",
                 out.extent,
-                COLOR,
+                if wide.is_some() { resolve::FLOAT_COLOR } else { COLOR },
                 1,
                 gpu::TextureUsages::TEXTURE_BINDING | gpu::TextureUsages::RENDER_ATTACHMENT,
             )
@@ -260,7 +261,12 @@ impl Kernel {
                 module: &shader,
                 entry_point: Some("fs"),
                 targets: &[Some(format.into())],
-                compilation_options: Default::default(),
+                compilation_options: gpu::PipelineCompilationOptions {
+                    constants: &std::collections::HashMap::from([
+                        ("float_color".to_owned(), f64::from(format == resolve::FLOAT_COLOR)),
+                    ]),
+                    ..Default::default()
+                },
             }),
             primitive: Default::default(),
             depth_stencil: None,
@@ -365,6 +371,13 @@ impl Kernel {
 }
 
 impl State {
+    fn color_kernel(&self, r: &Renderer, out: &Output) -> &Kernel {
+        if out.target.float_scene.is_some() {
+            self.float_kernel.get_or_init(|| Kernel::with_format(&r.device, resolve::FLOAT_COLOR))
+        } else {
+            self.kernel.get_or_init(|| Kernel::new(&r.device))
+        }
+    }
     pub(super) fn second_view(&self,readback:bool)->Option<(Camera,f32)> {
         if !readback && self.monitor {self.monitor_alternate} else {self.alternate}
     }
@@ -373,7 +386,7 @@ impl State {
     // render target and can reuse the same depth, shadows and resident pose.
     pub(super) fn blend_views(&self,r:&Renderer,out:&Output,enc:&mut gpu::CommandEncoder,weight:f32){
         let t=out.post.get_or_init(Targets::empty);
-        let kernel=self.kernel.get_or_init(||Kernel::new(&r.device));
+        let kernel = self.color_kernel(r, out);
         let view=|n|t.color(r,out,n);
         if weight<0. {
             kernel.draw(&r.device,enc,view(6),[view(3);4],Params::default(),None);
@@ -545,7 +558,7 @@ impl State {
         if !gallery && !enabled && !mask && !(analysis && self.background.is_some()) {
             return Ok(());
         }
-        let kernel = self.kernel.get_or_init(|| Kernel::new(&r.device));
+        let kernel = self.color_kernel(r, out);
         if mask && !analysis {
             kernel.draw(
                 &r.device,
@@ -600,7 +613,7 @@ impl State {
                 (&thumbnail.image, view(current), 22, fix && current == 3),
                 (&thumbnail.matte, ids, if geometry.is_some() { 22 } else { 23 }, false),
             ] {
-                kernel.draw(&r.device, enc, dst, [src; 4], Params {
+                self.kernel.get_or_init(|| Kernel::new(&r.device)).draw(&r.device, enc, dst, [src; 4], Params {
                     task: [operation, 0, 0, fix_alpha as i32],
                     screen: [0., 0., gw, gh], ..Default::default()
                 }, None);
@@ -688,13 +701,15 @@ impl State {
                     && radius * h as f32 * gh >= 3920. * 0.45 && values[1] > 0.
                 {
                     let [near, temp] = t.near_focus(r, out);
+                    // These contain normalized depth weights, never scene color.
+                    let mask_kernel = self.kernel.get_or_init(|| Kernel::new(&r.device));
                     let mut footprint = params;
                     footprint.task[0] = 18;
-                    kernel.draw_depth(&r.device, enc, near, [a; 4], footprint, None, depth);
+                    mask_kernel.draw_depth(&r.device, enc, near, [a; 4], footprint, None, depth);
                     footprint.task[0] = 19;
-                    kernel.draw(&r.device, enc, temp, [near; 4], footprint, None);
+                    mask_kernel.draw(&r.device, enc, temp, [near; 4], footprint, None);
                     footprint.task[0] = 20;
-                    kernel.draw(&r.device, enc, near, [temp; 4], footprint, None);
+                    mask_kernel.draw(&r.device, enc, near, [temp; 4], footprint, None);
                     params.bg[2] = 1.;
                     near
                 } else {
@@ -706,7 +721,7 @@ impl State {
                     // Only depth-weighted images need extra precision. Ordinary blurs
                     // can reuse the free destination, and glow needs no mask pass.
                     let (filter, masked, intermediate) = if is_blur && e.depth_map {
-                        let filter = self.depth_filter.get_or_init(|| Kernel::with_format(&r.device, WEIGHTED));
+                        let filter = self.float_kernel.get_or_init(|| Kernel::with_format(&r.device, WEIGHTED));
                         let [masked, intermediate] = t.weighted(r, out);
                         (filter, masked, intermediate)
                     } else {

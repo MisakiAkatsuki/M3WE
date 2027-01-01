@@ -1,6 +1,6 @@
 //! Small snapshots shared by the exporter and the editor. Neither the
 //! high-resolution pixels nor a queue of old previews cross this boundary.
-use super::{Job, MatteMode, Scene};
+use super::{Job, MatteMode, PixelLayout, Scene};
 use image::RgbaImage;
 use std::{
     sync::{
@@ -18,7 +18,7 @@ pub(crate) enum Event<'a> {
     Shadow(usize),
     Map(usize),
     Main,
-    Encoding(&'a [u8]),
+    Encoding(&'a [u8], PixelLayout),
     Finishing,
     Complete,
 }
@@ -90,7 +90,7 @@ impl Feed {
 // BGRA in, BGRA out. Sample four points in each output pixel's footprint
 // instead of traversing a full 4K/8K frame. Composite premultiplied alpha on
 // the checker only in this independent thumbnail, never in encoder input.
-fn thumbnail(src: &[u8], (width, height): (u32, u32)) -> RgbaImage {
+fn thumbnail(src: &[u8], (width, height): (u32, u32), layout: PixelLayout) -> RgbaImage {
     let ratio = (440. / width as f64).min(248. / height as f64).min(1.);
     let w = ((width as f64 * ratio).round() as u32).max(1);
     let h = ((height as f64 * ratio).round() as u32).max(1);
@@ -98,17 +98,28 @@ fn thumbnail(src: &[u8], (width, height): (u32, u32)) -> RgbaImage {
     let pair =
         |i: u32, n: u32, extent: u32| [1, 3].map(|q| (((4 * i + q) * n) / (4 * extent)) as usize);
     let horizontal = (0..w).map(|x| pair(x, width, w)).collect::<Vec<_>>();
-    let stride = width as usize * 4;
+    // Convert only the thumbnail taps, never an entire floating-point frame.
+    let sample = |index: usize| -> [u8; 4] {
+        if layout == PixelLayout::Float {
+            let [r, g, b, a] = super::media_image::float_pixel(&src[8 * index..][..8]);
+            return [b * a, g * a, r * a, a].map(|c| (c * 255.).round() as u8);
+        }
+        let mut p: [u8; 4] = src[4 * index..][..4].try_into().unwrap();
+        if layout == PixelLayout::Straight {
+            let a = u16::from(p[3]);
+            for c in &mut p[..3] {
+                *c = ((u16::from(*c) * a + 127) / 255) as u8;
+            }
+        }
+        p
+    };
+    let stride = width as usize;
     for (y, row) in picture.rows_mut().enumerate() {
         let [top, bottom] = pair(y as u32, height, h).map(|i| i * stride);
         for (x, (pixel, &[left, right])) in row.zip(&horizontal).enumerate() {
+            let taps = [top + left, top + right, bottom + left, bottom + right].map(sample);
             let average = |c: usize| -> u16 {
-                (u16::from(src[top + 4 * left + c])
-                    + u16::from(src[top + 4 * right + c])
-                    + u16::from(src[bottom + 4 * left + c])
-                    + u16::from(src[bottom + 4 * right + c])
-                    + 2)
-                    / 4
+                (taps.iter().map(|p| u16::from(p[c])).sum::<u16>() + 2) / 4
             };
             let gray = if (x / 10 + y / 10) % 2 == 0 { 106 } else { 133 };
             let checker = (gray * (255 - average(3)) + 127) / 255;
@@ -163,9 +174,9 @@ impl<'a> Reporter<'a> {
             Event::Shadow(done) => (Stage::Main,done),
             Event::Main => (Stage::Main, self.mattes-self.job.maps.passes.len()),
             Event::Map(i) => (Stage::Main,self.mattes-self.job.maps.passes.len()+i+1),
-            Event::Encoding(src) => {
+            Event::Encoding(src, layout) => {
                 if self.feed.visible() && (n + 1 == count || Instant::now() >= self.next_picture) {
-                    let pixels = thumbnail(src, self.job.size(self.scene));
+                    let pixels = thumbnail(src, self.job.size(self.scene), layout);
                     picture = Some(Thumbnail { frame, pixels });
                     self.next_picture = Instant::now() + Duration::from_millis(300);
                 }
@@ -237,21 +248,21 @@ mod tests {
         r.publish(0, count, Event::Matte(0, 0));
         assert_eq!(feed.poll().0.stage, Stage::Matte(1));
         let pixels = [37, 20, 81, 255].repeat(640 * 360);
-        r.publish(0, count, Event::Encoding(&pixels));
+        r.publish(0, count, Event::Encoding(&pixels, PixelLayout::Premultiplied));
         let first = feed.poll().1.unwrap();
         assert_eq!(first.pixels.dimensions(), (440, 248));
         assert_eq!(first.pixels.get_pixel(0, 0).0, [37, 20, 81, 255]);
         assert_eq!(first.frame, 35.);
         r.next_picture = Instant::now() + Duration::from_secs(60);
-        r.publish(1, count, Event::Encoding(&pixels));
+        r.publish(1, count, Event::Encoding(&pixels, PixelLayout::Premultiplied));
         assert!(feed.poll().1.is_none());
         feed.set_visible(false);
         r.next_picture = Instant::now();
-        r.publish(2, count, Event::Encoding(&pixels));
+        r.publish(2, count, Event::Encoding(&pixels, PixelLayout::Premultiplied));
         assert!(feed.poll().1.is_none());
         feed.set_visible(true);
         r.next_picture = Instant::now() + Duration::from_secs(60);
-        r.publish(3, count, Event::Encoding(&pixels));
+        r.publish(3, count, Event::Encoding(&pixels, PixelLayout::Premultiplied));
         r.publish(count, count, Event::Finishing);
         let (state, picture) = feed.poll();
         assert_eq!(picture.unwrap().frame, 36.5);

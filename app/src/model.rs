@@ -657,7 +657,27 @@ impl Default for Material {
     }
 }
 
+#[test]
+fn mmd_accessory_shadow_marker_is_not_an_opacity_cutoff() {
+    let mut mat = Material::default();
+    for alpha in [0.3, 0.58, 0.979, 0.98, 0.981, 1.] {
+        mat.diffuse.w = alpha;
+        for cast in [false, true] {
+            mat.cast_shadow = cast;
+            assert_eq!(mat.casts_mmd_shadow(true), alpha != 0.98);
+            assert_eq!(mat.casts_mmd_shadow(false), cast);
+        }
+    }
+}
+
 impl Material {
+    // PMD and X use the authored 0.98 opacity as an opt-out from ZPlot.
+    // Test it before multiplying by animated opacity or texture alpha.
+    // PMX has its own shadow bits, independent of the opacity value.
+    pub(crate) fn casts_mmd_shadow(&self, accessory: bool) -> bool {
+        if accessory { self.diffuse.w != 0.98 } else { self.cast_shadow }
+    }
+
     // PMD and MMD's X accessories can combine two image names in one field.
     // Resolve each independently so a missing reflection never hides the paint.
     fn load_mmd_maps(&mut self, root: &Path, names: &str) {
@@ -917,20 +937,10 @@ pub struct Ik {
 }
 
 pub(crate) fn pmd_digest(bytes: &[u8]) -> Option<[u8; 32]> {
-    #[cfg(windows)]
-    {
-        use windows::Win32::Security::Cryptography::{BCRYPT_SHA256_ALG_HANDLE, BCryptHash};
-        let mut digest = [0u8; 32];
-        // PMD input is bounded by MAX_BYTES; both slices remain valid for
-        // the duration of this synchronous one-shot CNG operation.
-        let status = unsafe { BCryptHash(BCRYPT_SHA256_ALG_HANDLE, None, bytes, &mut digest) };
-        (status.0 >= 0).then_some(digest)
-    }
-    #[cfg(not(windows))]
-    {
-        use sha2::Digest;
-        Some(sha2::Sha256::digest(bytes).into())
-    }
+    // A single Windows BCryptHash call has a 32-bit byte count. Use the
+    // same slice-based implementation for every source and platform.
+    use sha2::Digest;
+    Some(sha2::Sha256::digest(bytes).into())
 }
 
 pub fn load(path: &Path) -> Result<Model> {
@@ -1170,6 +1180,7 @@ impl Binary<'_> {
                 edge,
                 count,
                 double_sided: diffuse.w < 1.,
+                cast_shadow: diffuse.w != 0.98,
                 ..Default::default()
             };
             material.load_mmd_maps(root, &paths);
@@ -2416,8 +2427,8 @@ impl<'a> XParser<'a> {
             double_sided: true,
             ..Material::default()
         };
-        // Translucent .x panels and light cones can receive a shadow but
-        // must not cast an opaque silhouette into the stage depth map.
+        // Opaque-caster policy for soft shadows. MMD's ZPlot instead uses
+        // the keyed accessory switch and tests opacity at each pixel.
         m.cast_shadow = m.diffuse.w >= 0.999;
         loop {
             let key = self.next()?;

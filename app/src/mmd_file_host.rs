@@ -20,6 +20,10 @@ mod gaze;
 #[cfg_attr(target_os = "macos", path = "macos/clipboard.rs")]
 mod frame_clipboard;
 mod frame_png;
+#[cfg(feature="mme-runtime")]
+mod mme_portable;
+#[cfg(feature="mme-runtime")]
+use frame_png::save_png;
 mod graph;
 mod language;
 mod lip;

@@ -16,7 +16,9 @@ type RecordingChoice={id:Target|'Shadow'|'Gravity',label:string,active:boolean,o
 export type Clip={index:number,id:string,name:string,actor:number,start:number,end:number,gain:number,muted:boolean,layer:boolean,
   blend:{head:number,tail:number,smooth:boolean},
   text:string,linked:boolean,lanes:{target:Target,name:string,keys:number[]}[]}
-export type Tick={tab:string,at:number,audition?:[number,number]|null,playing:boolean,values:number[],out?:number,rate?:number|null}
+export type ViewDirection=[number,number,number]
+export type Tick={tab:string,at:number,audition?:[number,number]|null,playing:boolean,values:number[],out?:number,rate?:number|null,
+  workAxes?:[ViewDirection,ViewDirection,ViewDirection]|null,workLabel?:string|null}
 export type AxisKey={f:number,v:number[],curves:number[][]|null}
 export type Actor={index:number,pmd:boolean,name:string,accessory:boolean,hidden:boolean,vertices:number,bones:number,morphs:number,materials:number}
 export type Tab={id:string,name:string,dirty:boolean,parked?:string[]}
@@ -32,12 +34,13 @@ export type ExportProgress={id:number,frame:number,number:number,percent:number,
 export type SampleDevice={gpu:string,backend:string,samples:number,mipmaps:boolean}
 export type RenderImage={tab:string,frame:number,img:string,devices:SampleDevice[],reference?:string,delta?:number}
 export type Layer={name:string,x:number,y:number,visible:boolean,scale:number,opacity:number,cover:boolean,flip:boolean,movie:boolean}
+export type FxLayer={file:string,root:string,material:string,native:boolean,scale:number,opacity:number,params:string}
 export type Workspace={
   project:import('./Sequence').Project,
   compositing:import('./compositeModel').Stack,compositeOpen:boolean,
   // View of the same lane data used by the scene tree. A selection-only
   // response changes the timeline highlights, not model names or key counts.
-  treeRows:Pick<Track,'target'|'kind'|'name'|'frames'>[],
+  treeRows:Pick<Track,'target'|'kind'|'name'|'frames'|'group'>[],
   object:import("./Objects").Info|null,
   correction:import('./Adjust').Layers,
   version:string,forces:import("./Physics").Dynamics,
@@ -46,7 +49,8 @@ export type Workspace={
   replacement:import('./Management').Review|null,
   modelAdd:import('./ModelAdd').Candidates|null,
   pmd:import('./Pmd').Draft|null,
-  savedPng:boolean,
+  sceneFx:(FxLayer & {after?:FxLayer[]})|null,fxLive:boolean,fxInputs?:number,fxSaved:boolean,
+  savedPng:boolean,fxEngine:''|'windows'|'metal',
   v:number, basis?:number|null, tabs:Tab[], tab:string, flags:{pmmCopy:'missing'|'rig'|'structure'|'ready',undo:boolean,redo:boolean,paste:boolean,manual:boolean,morphReset:boolean,pending:number,register:boolean},startScreen:boolean,
   diagnosticMode?:'clips'|'graph'|null,
   selectionOnly?:boolean,selectedCount?:number,
@@ -125,6 +129,21 @@ export const doc=atom<Workspace|null>(null)
 export const overlay=atom<import('./Handles').GuideData|null>(null)
 export const bakeStatus=atom<{id:string,frame:number}|null>(null)
 export const pane=atom<string|null>(null)
+export function fxDisabled(s:Workspace){
+  return !s.fxEngine||s.project.active===0||s.compositeOpen||!!s.dialogue||!!s.output.active
+}
+export function openFxEditor(add=false){
+  const s=doc.get()
+  if(!s||fxDisabled(s))return
+  // File selection and permission to run an FX stay in the main window.
+  if(panelLabel!=='main'){
+    void emitTo('main','open-fx-editor',{tab:s.tab,scene:s.project.active,add})
+    return
+  }
+  if(pane.get())return
+  if(clock.get().playing)void send('play')
+  pane.set(add?'mme-add':'mme-fx')
+}
 export const vmdReview=atom<import('./VmdExport').VmdOptions|null>(null)
 pane.listen(()=>{if(pane.get()!=='vmd-review')vmdReview.set(null)})
 export const delivery=atom<ExportProgress|null>(null)
@@ -327,6 +346,10 @@ export async function boot(){
       listen<string>('panel-ready',({payload:label})=>{
         if(panelLabel!=='main'||!label.startsWith('panel-'))return
         for(const [key,ch] of views)void emitTo(label,'panel-choice',{source:panelLabel,key,value:ch.read()})
+      }),
+      listen<{tab:string,scene:number,add:boolean}>('open-fx-editor',({payload:e})=>{
+        const s=doc.get()
+        if(panelLabel==='main'&&s&&e.tab===s.tab&&e.scene===s.project.active)openFxEditor(e.add===true)
       }),
       listen<Workspace>('workspace',e=>update(e.payload)),
       listen<import('./Handles').GuideData|null>('handles',e=>overlay.set(e.payload)),

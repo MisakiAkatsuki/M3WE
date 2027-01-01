@@ -1,19 +1,30 @@
 //! Stage PMX/PMD files outside the document. The accepted actor is exactly
 //! the one rendered in the chooser, even if the source changed in the meantime.
 use super::*;
-use crate::{motion::{Actor,CameraKey},project};
+use crate::{motion::{Actor,CameraKey},project,render::ModelImages};
 use std::collections::VecDeque;
 
 struct Card {
     actor: Box<Actor>,
-    image: Option<String>,
-    thumb: Option<String>,
+    images: Arc<ModelImages>,
+    picture: Option<Picture>,
     warning: Option<String>,
+}
+
+struct Picture {
+    image: String,
+    thumb: String,
+    done: usize,
+}
+
+enum Update {
+    Parsed(Result<Card>),
+    Preview(Result<Picture>),
 }
 
 pub(super) struct Ready {
     token: u64,
-    result: Result<Card>,
+    update: Update,
 }
 
 struct Request {
@@ -41,35 +52,70 @@ impl Session {
     }
 }
 
-fn render(doc:&mut Document,stop:&AtomicBool)->Result<(String,String)> {
-    let camera=crate::viewport::initial_work_camera(&crate::scene::pose(&doc.scene,0.),doc,16./9.)
+fn render(actor:Actor, images:&Arc<ModelImages>, stop:&AtomicBool, show:impl Fn(Picture))->Result<()> {
+    let mut doc=Document::new_blank();
+    doc.scene.actors.push(actor);
+    let mut job=crate::export::Job {width:960,height:540,transparent:true,..Default::default()};
+    job.resolve_toon(None,&doc.scene.actors);
+    job.check(&doc.scene)?;
+    let pose=doc.cache.pose(&doc.scene,0.,job.version,&job.physics,false,job.simulate_still);
+    let camera=crate::viewport::initial_work_camera(&pose,&doc,16./9.)
         .context("表示できる頂点がありません")?;
     doc.scene.camera.push(CameraKey {
         target:camera.target, rotation:camera.rotation, distance:camera.distance, fov:camera.fov,
         perspective:true, curves:[crate::scene::LINE;6], ..Default::default()
     });
-    let mut job=crate::export::Job {width:960,height:540,transparent:true,..Default::default()};
-    job.resolve_toon(None,&doc.scene.actors);
-    let frame=crate::export::preview_layer(&doc.scene,&job,&mut doc.cache,0,None,None,None,
-        |_|!stop.load(Ordering::Relaxed))?;
-    Ok((output::image_url(&frame.pixels,960,false)?,output::image_url(&frame.pixels,128,false)?))
+    let mut view=crate::scene::view_with_pose(&doc.scene,0.,&pose);
+    view.aspect=job.width as f32/job.height as f32;
+    if stop.load(Ordering::Relaxed){return Ok(())}
+    let mut gpu=Renderer::new()?;
+    if stop.load(Ordering::Relaxed){return Ok(())}
+    gpu.style=job.style;
+    gpu.style.transparent=true;
+    gpu.style.mipmaps=job.mipmaps;
+    gpu.capture_aspect=Some(view.aspect);
+    gpu.shared_toon=job.toon_source();
+    let models=[&doc.scene.actors[0].model];
+    gpu.upload_geometry(&models)?;
+    let draw=|gpu:&mut Renderer,done:usize|->Result<()> {
+        if stop.load(Ordering::Relaxed){return Ok(())}
+        let bytes=gpu.draw(&pose,&view,job.width,job.height)?;
+        if stop.load(Ordering::Relaxed){return Ok(())}
+        let pixels=image::RgbaImage::from_raw(job.width,job.height,bytes)
+            .context("プレビューの画素数が一致しません")?;
+        show(Picture{image:output::image_url(&pixels,960,false)?,thumb:output::image_url(&pixels,128,false)?,done});
+        Ok(())
+    };
+    draw(&mut gpu,0)?;
+    if images.len()>0&&!stop.load(Ordering::Relaxed){
+        gpu.paint_model(&models,images,stop,draw)?;
+    }
+    Ok(())
 }
 
-fn load_card(path:&Path,stop:&AtomicBool)->Result<Card>{
+fn parse(path:&Path)->Result<Actor>{
     let path=project::local(path,false)?;
     ensure!(matches!(project::extension(&path).as_str(),"pmx"|"pmd"),"PMXまたはPMDファイルを選択してください");
     let mut actor=project::open_model(&path)?;
     actor.model.actor_guid=Some(project::guid()?);
-    ensure!(!stop.load(Ordering::Relaxed),"読み込みを中止しました");
-    let mut doc=Document::new_blank();
-    doc.scene.actors.push(actor);
-    let result=render(&mut doc,stop);
-    let actor=Box::new(doc.scene.actors.pop().unwrap());
-    // A renderer failure should not prevent importing an otherwise valid file.
-    Ok(match result {
-        Ok((image,thumb))=>Card{actor,image:Some(image),thumb:Some(thumb),warning:None},
-        Err(error)=>Card{actor,image:None,thumb:None,warning:Some(format!("{error:#}"))},
-    })
+    Ok(actor)
+}
+
+fn load_card(path:&Path,stop:&AtomicBool,send:impl Fn(Update)){
+    let actor=match super::uploads::safely(||parse(path)){
+        Ok(actor)=>actor,
+        Err(e)=>{send(Update::Parsed(Err(e)));return}
+    };
+    if stop.load(Ordering::Relaxed){return}
+    let images=ModelImages::for_model(&actor.model);
+    // The accepted actor must be available even if drawing has not started
+    // or a GPU error prevents the preview from ever completing.
+    let card=Card{actor:Box::new(actor.clone()),images:images.clone(),picture:None,warning:None};
+    send(Update::Parsed(Ok(card)));
+    if !stop.load(Ordering::Relaxed)
+        &&let Err(e)=super::uploads::safely(||render(actor,&images,stop,|frame|send(Update::Preview(Ok(frame))))){
+        send(Update::Preview(Err(e)));
+    }
 }
 
 impl Editor {
@@ -126,8 +172,9 @@ impl Editor {
         let cancelled=stop.clone();
         let tx=self.tx.clone();
         std::thread::Builder::new().name("M3WE model preview".into()).spawn(move||{
-            let result=load_card(&path,&cancelled);
-            if !cancelled.load(Ordering::Relaxed){let _=tx.send(Mail::ModelCard(Ready{token,result}));}
+            load_card(&path,&cancelled,|update|{
+                if !cancelled.load(Ordering::Relaxed){let _=tx.send(Mail::ModelCard(Ready{token,update}));}
+            });
         })?;
         let p=self.models.queue.front_mut().unwrap();
         p.stop.store(true,Ordering::Relaxed);
@@ -140,8 +187,19 @@ impl Editor {
 
     pub(super) fn receive_model_card(&mut self,ready:Ready){
         if let Some(p)=self.models.queue.front_mut().filter(|p|p.token==ready.token){
-            if let Ok(card)=&ready.result{p.thumbnails[p.index]=card.thumb.clone();}
-            p.result=Some(ready.result);
+            match ready.update{
+                Update::Parsed(result)=>p.result=Some(result),
+                Update::Preview(result)=>{
+                    let Some(Ok(card))=&mut p.result else{return};
+                    match result{
+                        Ok(picture)=>{
+                            p.thumbnails[p.index]=Some(picture.thumb.clone());
+                            card.picture=Some(picture);
+                        }
+                        Err(e)=>card.warning=Some(format!("{e:#}")),
+                    }
+                }
+            }
             self.send_state();
         }
     }
@@ -159,8 +217,11 @@ impl Editor {
             _ if !available=>Some(if en{"This scene has reached its limit for models and accessories."}else{"このシーンのモデルとアクセサリの合計数が上限に達しました。"}),
             _=>None
         };
+        let card=p.result.as_ref().and_then(|r|r.as_ref().ok());
         Some(json!({"id":p.batch.ticket,"token":p.token,"index":p.index,"project":dest.map(|d|d.ui_title()),
             "solo":solo,"blocked":blocked,"ready":p.result.is_some(),
+            "done":card.and_then(|c|c.picture.as_ref().map(|p|p.done)),
+            "failed":card.is_some_and(|c|c.warning.is_some()),
             "files":p.paths.iter().map(|path|path.file_name().unwrap_or_default().to_string_lossy()).collect::<Vec<_>>()}))
     }
 
@@ -178,7 +239,8 @@ impl Editor {
             &m.english_comment
         }else{&m.comment};
         Ok(json!({"name":m.label(en),"comment":comment.trim(),"notice":m.import_notice(en),
-            "image":card.image,"warning":card.warning.clone().map(|text|feedback::display(text,en)),"thumbs":p.thumbnails,
+            "image":card.picture.as_ref().map(|f|&f.image),"done":card.picture.as_ref().map(|f|f.done),
+            "total":card.images.len(),"warning":card.warning.clone().map(|text|feedback::display(text,en)),"thumbs":p.thumbnails,
             "bones":m.bones.len(),"morphs":m.morphs.len(),"vertices":m.vertices.len()}))
     }
 
@@ -196,7 +258,7 @@ impl Editor {
             let card=p.result.take().unwrap()?;
             let solo=solo && !self.expression && !self.composite.open(self.d()) && self.d().mcp_id==p.batch.tab;
             let batch=p.batch;
-            self.loaded(batch,Ok(assets::Item::Model(card.actor,solo)));
+            self.loaded(batch,Ok(assets::Item::Model(card.actor,solo,Some(card.images))));
         }else{
             // In a batch such as model + VMD, never redirect its tail to the old selection.
             self.loading.remove(&ticket);

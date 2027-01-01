@@ -22,11 +22,16 @@ use wgpu::{self as gpu, util::DeviceExt};
 mod triangle;
 #[path = "render_mip.rs"]
 mod mip;
+#[path = "render_staging.rs"]
+mod staging;
+pub(crate) use staging::ModelImages;
 #[path = "render_toon.rs"]
 mod toon;
 pub(crate) use toon::ToonSource;
 #[path = "render_resolve.rs"]
 mod resolve;
+#[cfg(feature="mme-runtime")]
+pub(crate) use resolve::FxResolve;
 #[path = "present.rs"]
 pub(crate) mod present;
 #[path = "skin.rs"]
@@ -59,7 +64,7 @@ const CONTOUR_BIAS: gpu::DepthBiasState = gpu::DepthBiasState {
 };
 const SAMPLES: u32 = 4;
 const SHADOW_FORMAT: gpu::TextureFormat = gpu::TextureFormat::Depth32Float;
-const SHADOW_SIZE: u32 = 2048;
+pub(crate) const SHADOW_SIZE: u32 = 2048;
 const FLOOR_MAP_SIZE: u32 = 320;
 const FLOOR_FORMAT: gpu::TextureFormat = gpu::TextureFormat::Rg16Float;
 
@@ -269,8 +274,9 @@ fn mmd_ground_uses_the_authored_edge_when_paint_and_outlines_are_hidden() -> Res
     gpu.upload(&[model])?;
     let uploader = gpu.uploader();
     let clear = uploader.paint(image::RgbaImage::new(1, 1));
-    for part in &mut gpu.meshes[0].parts {
-        part.material = uploader.bind_material(&part.constants, &clear, &clear, &clear, None).0;
+    let mesh = &mut gpu.meshes[0];
+    for part in &mut mesh.parts {
+        part.material = uploader.bind_material(&part.constants, &mesh.stroke_origin, &clear, &clear, &clear, None).0;
     }
     let camera = Camera { target: Vec3::Y * 6., rotation: Vec3::X * -0.28, ..Default::default() };
     let shadow = |gpu: &mut Renderer, poses: &[Pose], width| -> Result<Vec<u8>> {
@@ -327,8 +333,9 @@ fn soft_ground_tracks_material_and_texture_alpha() -> Result<()> {
     assert!(faded > 0 && faded < solid / 2, "solid={solid}, faded={faded}");
     let uploader = renderer.uploader();
     let clear = uploader.paint(image::RgbaImage::new(1, 1));
-    for part in &mut renderer.meshes[0].parts {
-        part.material = uploader.bind_material(&part.constants, &clear, &clear, &clear, None).0;
+    let mesh = &mut renderer.meshes[0];
+    for part in &mut mesh.parts {
+        part.material = uploader.bind_material(&part.constants, &mesh.stroke_origin, &clear, &clear, &clear, None).0;
     }
     poses[0].x_transform = None;
     assert_eq!(contribution(&mut renderer, &poses)?, 0);
@@ -850,20 +857,77 @@ struct Frame {
     ground_projection: [f32; 2],
 }
 
-const VIEW_NEAR: f32 = 0.1;
-const VIEW_FAR: f32 = 10000.;
+pub(crate) const VIEW_NEAR: f32 = 0.1;
+pub(crate) const VIEW_FAR: f32 = 10000.;
+
+// D3D9 samples at integer pixel centers. Apply this only at rasterization:
+// FX projection matrices and coordinates for texture lookup stay unshifted.
+fn fx_projection(vp: Mat4, width: u32, height: u32) -> Mat4 {
+    Mat4::from_translation(Vec3::new(1. / width as f32, -1. / height as f32, 0.)) * vp
+}
 
 /// Use the exact output projection for frame and bone bounds checks.
 pub(crate) fn camera_matrix(camera:&Camera, aspect:f32)->Mat4 {
     Mat4::from_cols_array_2d(&Frame::new(camera,aspect,1).world_to_clip)
 }
+// MMD clips its camera at 1 and 100000. Keep this distinct from the
+// editor camera: effects reconstruct view-space distance from z/w.
+pub(crate) fn fx_camera_projection(camera: &Camera, aspect: f32) -> Mat4 {
+    let (near, far) = (1., 100_000.);
+    if camera.perspective {
+        Mat4::perspective_lh(camera.fov.clamp(0.1, 179.).to_radians(), aspect, near, far)
+    } else {
+        let h = camera.distance.abs().max(0.1) * camera.half_height_ratio(aspect);
+        let w = h * aspect;
+        Mat4::orthographic_lh(-w, w, -h, h, near, far)
+    }
+}
+pub(crate) fn fx_camera_matrix(camera: &Camera, aspect: f32) -> Mat4 {
+    let r = -camera.rotation;
+    let orbit = Quat::from_euler(EulerRot::YXZ, r.y, r.x, r.z);
+    let forward = orbit * Vec3::Z;
+    let eye = camera.target + forward * camera.distance;
+    fx_camera_projection(camera, aspect) * Mat4::look_to_lh(eye, forward, orbit * Vec3::Y)
+}
+
+// The MME Light view looks along the raw light vector from a point
+// behind the camera. The camera forward axis is "up" in that view.
+// Both self-shadow modes use a trapezoid, with w increasing along y.
+// The coefficients follow captures of VIEW and PROJECTION in MMD 9.32.
+pub(crate) fn fx_light_matrices(camera: &Camera) -> (Mat4, Mat4) {
+    let r = -camera.rotation;
+    let orbit = Quat::from_euler(EulerRot::YXZ, r.y, r.x, r.z);
+    let forward = orbit * Vec3::Z;
+    let eye = camera.target + forward * camera.distance;
+    let raw = if camera.light.length_squared() > 1.0e-12 { camera.light } else { Vec3::NEG_Y };
+    let ray = raw.normalize();
+    let up = if ray.cross(forward).length_squared() > 1.0e-8 { forward } else { orbit * Vec3::Y };
+    let view = Mat4::look_to_lh(eye - 50. * raw, ray, up);
+    let d = camera.shadow_distance.clamp(1.0e-6, 0.1);
+    let (x, w) = if camera.shadow_mode == 2 { (3. * d, 3. * d) } else { (2. * d, d) };
+    let projection = Mat4::from_cols_array(&[
+        x, 0., 0., 0.,
+        0., x, 0.5 * w, w,
+        0., 0., 0.15 * d, 0.,
+        0., -1., 0., 1.,
+    ]);
+    (view, projection)
+}
+#[cfg(all(feature = "mme-runtime", windows))]
+pub(crate) fn fx_shadow_matrix(camera: &Camera, _aspect: f32) -> ([f32; 16], u32) {
+    let (view, projection) = fx_light_matrices(camera);
+    ((projection * view).to_cols_array(), SHADOW_SIZE)
+}
 // A fit to the silhouette of a cylindrical mesh in MMD 9.32 across camera
-// angles. This gives world units per stroke, not pixels. The camera's orbit
-// distance sets the extrusion even when the mesh moves away from its target.
-fn mmd_edge_unit(camera: &Camera) -> f32 {
+// angles. Use the orbit distance when no model reference joint is available.
+pub(crate) fn mmd_edge_unit(camera: &Camera) -> f32 {
     let degrees = camera.fov.clamp(0.1, 179.);
     let per_distance = 0.000046 + degrees * (0.0000265 + degrees * 0.000000008);
     camera.distance.abs().max(VIEW_NEAR) * per_distance
+}
+
+pub(crate) fn mmd_stroke_per_distance(camera: &Camera) -> f32 {
+    0.000046 + 0.0000269 * camera.fov.clamp(0.1, 179.)
 }
 
 #[test]
@@ -940,7 +1004,7 @@ impl Frame {
             ray_window: [1., 1., 0., 0.],
             sampling: [0; 2],
             // Measured independently of the visible strokes in MMD 9.32.
-            ground_projection: [0.000046 + 0.0000269 * camera.fov.clamp(0.1, 179.), 0.1],
+            ground_projection: [mmd_stroke_per_distance(camera), 0.1],
         }
     }
 
@@ -1055,6 +1119,7 @@ struct Part {
     has_lip_morph: bool,
     face_depth: f32,
     cast_shadow: bool,
+    mmd_cast_shadow: bool,
     edge: bool,
     source_double_sided: bool,
     double_sided: bool,
@@ -1158,7 +1223,7 @@ impl Screens {
 enum StagePass {
     Inner,
     Feed,
-    Main { wire: WireView, coverage: bool },
+    Main { wire: WireView, coverage: bool, additive: bool },
 }
 
 struct Mesh {
@@ -1175,6 +1240,8 @@ struct Mesh {
     has_screen: bool,
     material_override: bool,
     mmd_lighting: bool,
+    fx_owner: bool,
+    accessory_shadow_off: bool,
     x_upload: Option<((Vec3, Quat, f32), f32)>,
     vertices: Vec<Vertex>,
     original_uv: Vec<SurfaceVertex>,
@@ -1185,8 +1252,8 @@ struct Mesh {
     wire: Option<gpu::Buffer>,
     parts: Vec<Part>,
     ground_shadow: bool,
-    ground_origin: gpu::Buffer,
-    last_ground_origin: [f32; 4],
+    stroke_origin: gpu::Buffer,
+    last_stroke_origin: [f32; 4],
     ground_patch: Option<GroundPatch>,
 }
 
@@ -1205,6 +1272,9 @@ struct MultisampleViews {
 }
 
 struct Target {
+    float_scene: Option<resolve::FloatScene>,
+    #[cfg(all(feature="mme-runtime",any(windows,target_os="macos")))]
+    monitor_depth: std::sync::OnceLock<maps::MonitorDepth>,
     frame_buffer: gpu::Buffer,
     frame_group: gpu::BindGroup,
     msaa: Option<MultisampleViews>,
@@ -1334,6 +1404,8 @@ pub(crate) struct Uploader {
     material_layout: gpu::BindGroupLayout,
     sampler: gpu::Sampler,
     settings: UploadSettings,
+    staged: Option<Arc<ModelImages>>,
+    defer_images: bool,
 }
 
 pub(crate) struct Uploaded {
@@ -1366,6 +1438,7 @@ struct PaintPart {
     mesh: usize,
     part: usize,
     constants: gpu::Buffer,
+    stroke_origin: gpu::Buffer,
     source: Option<PathBuf>,
     sphere: Option<PathBuf>,
     toon: Option<PathBuf>,
@@ -1385,6 +1458,7 @@ struct ToonPart {
     part: usize,
     index: u8,
     constants: gpu::Buffer,
+    stroke_origin: gpu::Buffer,
     source: Option<PaintImage>,
     sphere: gpu::TextureView,
     monitor: bool,
@@ -1487,6 +1561,10 @@ impl MipmapRequest {
             }
         }
         ensure!(!next.paints.overflow, "テクスチャがメモリに収まりません");
+        self.bind(next)
+    }
+
+    fn bind(&self, mut next: SceneTextures) -> Result<ToonUpdate> {
         let loaded = |path: &PathBuf| next.images.get(path).is_some_and(Option::is_some);
         let image = |path: &Option<PathBuf>| {
             paint_view(path.as_ref().and_then(|p| next.images.get(p)?.as_ref()), &next.white)
@@ -1502,6 +1580,7 @@ impl MipmapRequest {
             let ramp_view = paint_view(toon.as_ref(), &next.white);
             let (material, screen) = self.uploader.bind_material(
                 &p.constants,
+                &p.stroke_origin,
                 image(&p.source),
                 image(&p.sphere),
                 ramp_view,
@@ -1562,6 +1641,7 @@ impl ToonRequest {
             };
             let (material, screen) = self.uploader.bind_material(
                 &p.constants,
+                &p.stroke_origin,
                 paint_view(p.source.as_ref(), &next.white),
                 &p.sphere,
                 paint_view(toon.as_ref(), &next.white),
@@ -2194,6 +2274,15 @@ impl ShadowCasters {
         }
     }
 }
+/// The first MME scene draw can feed a display target, a linear target or
+/// a float target. Resolve in the requested domain before any post passes.
+pub(crate) struct SceneInput {
+    pub clear: gpu::Color,
+    #[cfg(all(feature="mme-runtime",any(windows,target_os="macos")))]
+    pub overlays: Vec<crate::mme_portable::MonitorDraw>,
+    pub display_msaa: bool,
+    pub floating: bool,
+}
 pub struct Renderer {
     instance: gpu::Instance,
     adapter: gpu::Adapter,
@@ -2202,12 +2291,15 @@ pub struct Renderer {
     pub(crate) device_time: std::time::Duration,
     pub(crate) backend: gpu::Backend,
     pub(crate) gpu_reduction: bool,
-    link_pipeline: Arc<std::sync::OnceLock<gpu::RenderPipeline>>,
+    link_pipeline: Arc<link::Conversions>,
     skin: Option<skin::Pipeline>,
     pub(crate) graph_counts:graph::Counts,
     hardware:dxr::State,
     pub(crate) adapter_name: String,
     pub style: Style,
+    // Only for the main color render. The link, matte and overlay stages
+    // must not clear to a postprocess target's color on a later request.
+    pub(crate) scene_clear: Option<SceneInput>,
     /// Unique files resolved by the last successful model upload.
     pub(crate) texture_counts: (usize, usize),
     /// Output aspect of the offscreen camera feed. The live viewport uses
@@ -2271,6 +2363,7 @@ struct StagePipelines {
     shadow: gpu::RenderPipeline,
     ray_floor: gpu::RenderPipeline,
     caster: gpu::RenderPipeline,
+    mmd_caster: gpu::RenderPipeline,
     far_caster: gpu::RenderPipeline,
 }
 
@@ -2282,17 +2375,15 @@ struct PipelineSource {
     cast_layout: gpu::PipelineLayout,
     shader: gpu::ShaderModule,
     edge_resolve: std::sync::OnceLock<gpu::RenderPipeline>,
+    float_pipelines: [std::sync::OnceLock<StagePipelines>; 2],
 }
 
 impl PipelineSource {
     fn build(&self, samples: u32) -> StagePipelines {
+        self.build_for(samples, COLOR)
+    }
+    fn build_for(&self, samples: u32, format: gpu::TextureFormat) -> StagePipelines {
         let Self { device, layout, cast_layout, shader, .. } = self;
-        let [positions, surfaces, occlusion] = Vertex::LAYOUT;
-        let ground_layout = [positions, surfaces, occlusion, gpu::VertexBufferLayout {
-            array_stride: size_of::<[f32; 4]>() as u64,
-            step_mode: gpu::VertexStepMode::Instance,
-            attributes: &gpu::vertex_attr_array![8 => Float32x4],
-        }];
         let pipeline = |vs: &str, fs: &str, cull_mode, marked: bool, additive: bool| {
             let ground = marked && !additive;
             let depth_only = matches!(vs, "cast_shadow" | "cast_distant");
@@ -2301,7 +2392,7 @@ impl PipelineSource {
                 blend.color.dst_factor = gpu::BlendFactor::One;
             }
             let targets = [Some(gpu::ColorTargetState {
-                format: COLOR,
+                format,
                 blend: Some(blend),
                 write_mask: gpu::ColorWrites::ALL,
             })];
@@ -2342,7 +2433,6 @@ impl PipelineSource {
                     entry_point: Some(vs),
                     buffers: match vs {
                         "atlas_vertex" => &[],
-                        "project_ground" => &ground_layout,
                         _ => &Vertex::LAYOUT,
                     },
                     compilation_options: Default::default(),
@@ -2374,7 +2464,7 @@ impl PipelineSource {
                         gpu::CompareFunction::LessEqual
                     },
                     stencil,
-                    bias: if depth_only {
+                    bias: if depth_only && fs != "mmd_cutout" {
                         gpu::DepthBiasState {
                             constant: 2,
                             slope_scale: 1.35,
@@ -2409,14 +2499,15 @@ impl PipelineSource {
             ("project_ground", "shade_ground", None, true, false),
             ("atlas_vertex", "ray_floor", None, true, false),
             ("cast_shadow", "cutout", Some(gpu::Face::Back), false, false),
+            ("cast_shadow", "mmd_cutout", Some(gpu::Face::Back), false, false),
             ("cast_distant", "cutout_distant", Some(gpu::Face::Back), false, false),
         ];
         let [solid, two_sided, additive, additive_inward, additive_open, wireframe, ink, ink_contour,
-            shadow, ray_floor, caster, far_caster]: [_; 12] = specs.into_par_iter()
+            shadow, ray_floor, caster, mmd_caster, far_caster]: [_; 13] = specs.into_par_iter()
             .map(|(vs,fs,cull,mark,add)| pipeline(vs,fs,cull,mark,add))
             .collect::<Vec<_>>().try_into().expect("one pipeline per pass");
         StagePipelines { solid, two_sided, additive, additive_inward, additive_open,
-            wireframe, ink, ink_contour, shadow, ray_floor, caster, far_caster }
+            wireframe, ink, ink_contour, shadow, ray_floor, caster, mmd_caster, far_caster }
     }
 }
 
@@ -2460,6 +2551,7 @@ struct ModernGround {
     cast: gpu::RenderPipeline,
     blur: [gpu::RenderPipeline; 4],
     draw: gpu::RenderPipeline,
+    float_draw: gpu::RenderPipeline,
     scratch: gpu::TextureView,
     depth: gpu::TextureView,
 }
@@ -2549,7 +2641,7 @@ impl ModernGround {
             bind_group_layouts: &[frame, material, &layout],
             push_constant_ranges: &[],
         });
-        let pipeline = |vs: &str, fs: &str| {
+        let pipeline = |vs: &str, fs: &str, format: gpu::TextureFormat| {
             let cast = vs == "floor_blocker";
             let draw = vs == "floor_quad";
             device.create_render_pipeline(&gpu::RenderPipelineDescriptor {
@@ -2565,7 +2657,7 @@ impl ModernGround {
                     module: shader,
                     entry_point: Some(fs),
                     targets: &[Some(gpu::ColorTargetState {
-                        format: if draw { COLOR } else { FLOOR_FORMAT },
+                        format,
                         blend: draw.then_some(gpu::BlendState::ALPHA_BLENDING),
                         write_mask: gpu::ColorWrites::ALL,
                     })],
@@ -2588,15 +2680,16 @@ impl ModernGround {
             })
         };
         Self {
-            cast: pipeline("floor_blocker", "floor_weights"),
+            cast: pipeline("floor_blocker", "floor_weights", FLOOR_FORMAT),
             blur: [
                 "floor_first_x",
                 "floor_first_z",
                 "floor_second_x",
                 "floor_second_z",
             ]
-            .map(|fs| pipeline("floor_filter", fs)),
-            draw: pipeline("floor_quad", "floor_soft"),
+            .map(|fs| pipeline("floor_filter", fs, FLOOR_FORMAT)),
+            draw: pipeline("floor_quad", "floor_soft", COLOR),
+            float_draw: pipeline("floor_quad", "floor_soft", resolve::FLOAT_COLOR),
             scratch: ground_texture(device, false),
             depth: ground_texture(device, true),
             layout,
@@ -2876,6 +2969,7 @@ impl Target {
         (msaa, depth.create_view(&Default::default()))
     }
     fn change_samples(&mut self, device: &gpu::Device, samples: u32) {
+        self.float_scene = None;
         // Retain resolved_view. The stage screen refers to it from material
         // bind groups, including the inner screen on the second camera pass.
         (self.msaa, self.depth) = Self::attachments(device, self.resolved.size(), samples);
@@ -2926,6 +3020,9 @@ impl Target {
             Usage::RENDER_ATTACHMENT | usage,
         );
         Self {
+            float_scene: None,
+            #[cfg(all(feature="mme-runtime",any(windows,target_os="macos")))]
+            monitor_depth: Default::default(),
             frame_buffer,
             frame_group,
             msaa,
@@ -3171,8 +3268,13 @@ impl Renderer {
     }
 
     pub(crate) fn reload_request(&self, models: &[&Model]) -> Option<MipmapRequest> {
+        self.live_filter?;
+        self.binding_request(models)
+    }
+
+    fn binding_request(&self, models: &[&Model]) -> Option<MipmapRequest> {
         let base = self.textures.as_ref()?;
-        if self.live_filter.is_none() || models.len() != self.meshes.len()
+        if models.len() != self.meshes.len()
             || base.shared_toon != self.shared_toon || base.settings != self.upload_settings()
         {
             return None;
@@ -3188,6 +3290,7 @@ impl Renderer {
                     mesh,
                     part,
                     constants: current.constants.clone(),
+                    stroke_origin: gpu.stroke_origin.clone(),
                     source: mat.texture.clone(),
                     sphere: mat.sphere.clone(),
                     white_toon_fallback: mat.white_toon_fallback(),
@@ -3225,6 +3328,57 @@ impl Renderer {
         [adapter.driver, adapter.driver_info].into_iter()
             .filter(|s| !s.trim().is_empty()).collect::<Vec<_>>().join(" ")
     }
+    #[cfg(feature = "mme-runtime")]
+    pub(crate) fn fx_surface(&self, index: usize) -> Option<(SurfaceOptions, bool)> {
+        self.meshes.get(index).map(|mesh| (mesh.surface, mesh.ground_shadow))
+    }
+    #[cfg(feature = "mme-runtime")]
+    pub(crate) fn fx_screen(&self) -> Option<(&gpu::Device, &gpu::TextureView)> {
+        let screen = self.screen.as_ref()?;
+        (matches!(self.style.screen_mode, 1 | 2) || self.style.screen_mode == 3 && screen.movie)
+            .then_some((&self.device, &screen.feed.resolved_view))
+    }
+    /// The D3D9 command-line host owns a different device. Read only the
+    /// resolved live feed; never treat its virtual name as a disk asset.
+    #[cfg(all(windows, feature = "mme-runtime"))]
+    pub(crate) fn fx_monitor_bgra(&self) -> Result<Option<(u32, u32, Vec<u8>)>> {
+        if self.fx_screen().is_none() {
+            return Ok(None);
+        }
+        let source = &self.screen.as_ref().context("モニターを取得できません")?.feed.resolved;
+        let extent = source.size();
+        let pitch = (extent.width * 4).next_multiple_of(gpu::COPY_BYTES_PER_ROW_ALIGNMENT);
+        let staging = Output::staging_buffer(&self.device, u64::from(pitch) * u64::from(extent.height));
+        let mut encoder = self.device.create_command_encoder(&Default::default());
+        encoder.copy_texture_to_buffer(
+            source.as_image_copy(),
+            gpu::TexelCopyBufferInfo {
+                buffer: &staging,
+                layout: gpu::TexelCopyBufferLayout {
+                    offset: 0,
+                    bytes_per_row: Some(pitch),
+                    rows_per_image: None,
+                },
+            },
+            extent,
+        );
+        let job = SubmittedFrame {
+            rendered: self.queue.submit([encoder.finish()]),
+            extent,
+            pitch,
+            fix_alpha: false,
+        };
+        Ok(Some((extent.width, extent.height, job.read(&self.device, &staging, None)?)))
+    }
+    #[cfg(feature = "mme-runtime")]
+    pub(crate) fn fx_float_scene(&self) -> Option<&gpu::TextureView> {
+        self.output.as_ref()?.target.float_scene.as_ref().map(resolve::FloatScene::view)
+    }
+    #[cfg(feature = "mme-runtime")]
+    pub(crate) fn fx_context(&self) -> (gpu::Device, gpu::Queue) {
+        (self.device.clone(), self.queue.clone())
+    }
+
     pub fn new() -> Result<Self> {
         Self::create(None, PreviewDevice::Automatic)
     }
@@ -3276,6 +3430,37 @@ impl Renderer {
         #[cfg(target_os = "macos")]
         {
             descriptor.required_features |= gpu::Features::SHADER_PRIMITIVE_INDEX;
+        }
+        #[cfg(feature = "mme-runtime")]
+        {
+            // Request the limits of this adapter. WebGPU's portable defaults can
+            // reject supported FX resources before the driver sees them.
+            let supported = adapter.limits();
+            let limits = &mut descriptor.required_limits;
+            limits.max_texture_dimension_1d = supported.max_texture_dimension_1d;
+            limits.max_texture_dimension_2d = supported.max_texture_dimension_2d;
+            limits.max_texture_dimension_3d = supported.max_texture_dimension_3d;
+            limits.max_texture_array_layers = supported.max_texture_array_layers;
+            limits.max_uniform_buffer_binding_size = supported.max_uniform_buffer_binding_size;
+            limits.max_buffer_size = supported.max_buffer_size;
+            limits.max_bindings_per_bind_group = supported.max_bindings_per_bind_group;
+            limits.max_sampled_textures_per_shader_stage = supported.max_sampled_textures_per_shader_stage;
+            limits.max_samplers_per_shader_stage = supported.max_samplers_per_shader_stage;
+            limits.max_vertex_attributes = supported.max_vertex_attributes;
+            limits.max_inter_stage_shader_components = supported.max_inter_stage_shader_components;
+            descriptor.required_features |= adapter.features() & (gpu::Features::FLOAT32_FILTERABLE
+                | gpu::Features::DEPTH32FLOAT_STENCIL8
+                | gpu::Features::POLYGON_MODE_LINE | gpu::Features::POLYGON_MODE_POINT);
+            // Only opt into non-WebGPU blending when all FP32 attachment
+            // widths can be blended. This applies to preview and export.
+            use gpu::TextureFormat::{R32Float, Rg32Float, Rgba32Float};
+            let formats = gpu::Features::TEXTURE_ADAPTER_SPECIFIC_FORMAT_FEATURES;
+            if adapter.features().contains(formats)
+                && [R32Float, Rg32Float, Rgba32Float].iter().all(|&f|
+                    adapter.get_texture_format_features(f).flags.contains(gpu::TextureFormatFeatureFlags::BLENDABLE))
+            {
+                descriptor.required_features |= formats;
+            }
         }
         if preview.is_some() { descriptor.memory_hints = gpu::MemoryHints::MemoryUsage; }
         let (device, queue) = match reuse {
@@ -3331,6 +3516,7 @@ impl Renderer {
             entries: &[
                 uniform,
                 sampled(1),
+                gpu::BindGroupLayoutEntry { binding: 2, visibility: gpu::ShaderStages::VERTEX, ..uniform },
                 sampled(3),
                 sampled(4),
             ],
@@ -3387,6 +3573,7 @@ impl Renderer {
             triangle_layout: triangle::Layout::new(&device, &frame_layout, &material_layout, &shadow_layout),
             device: device.clone(), layout, cast_layout, shader: shader.clone(),
             edge_resolve: Default::default(),
+            float_pipelines: Default::default(),
         });
         crate::desktop::startup::mark("shader-ready");
         let (pipelines, skin) = rayon::join(
@@ -3415,6 +3602,7 @@ impl Renderer {
             skin,
             adapter_name: info.name,
             style: Style::default(),
+            scene_clear: None,
             texture_counts: (0, 0),
             capture_aspect: None,
             surfaces: vec![],
@@ -3488,6 +3676,8 @@ impl Renderer {
             material_layout: self.material_layout.clone(),
             sampler: self.sampler.clone(),
             settings: self.upload_settings(),
+            staged: None,
+            defer_images: false,
         }
     }
 
@@ -3623,6 +3813,7 @@ impl Renderer {
                     part,
                     index: mat.shared_toon,
                     constants: current.constants.clone(),
+                    stroke_origin: gpu.stroke_origin.clone(),
                     source: current.paint.clone(),
                     sphere: image(&mat.sphere).unwrap_or_else(|| base.white.clone()),
                     monitor: current.screen.is_some(),
@@ -3727,6 +3918,7 @@ impl Uploader {
     fn bind_material(
         &self,
         constants: &gpu::Buffer,
+        stroke_origin: &gpu::Buffer,
         source: &gpu::TextureView,
         sphere: &gpu::TextureView,
         toon: &gpu::TextureView,
@@ -3740,6 +3932,10 @@ impl Uploader {
                     gpu::BindGroupEntry {
                         binding: 0,
                         resource: constants.as_entire_binding(),
+                    },
+                    gpu::BindGroupEntry {
+                        binding: 2,
+                        resource: stroke_origin.as_entire_binding(),
                     },
                     gpu::BindGroupEntry {
                         binding: 1,
@@ -3765,7 +3961,11 @@ impl Uploader {
         (material, screen)
     }
 
-    fn paint(&self, mut rgba: image::RgbaImage) -> gpu::TextureView {
+    fn paint(&self, rgba: image::RgbaImage) -> gpu::TextureView {
+        self.paint_pixels(&rgba)
+    }
+
+    fn paint_pixels(&self, rgba: &image::RgbaImage) -> gpu::TextureView {
         let (width, height) = rgba.dimensions();
         let size = gpu::Extent3d {
             width,
@@ -3798,10 +3998,11 @@ impl Uploader {
             size,
         );
         if levels > 1 {
+            let mut rgba = std::borrow::Cow::Borrowed(rgba);
             for mip_level in 1..levels {
                 let width = (width >> mip_level).max(1);
                 let height = (height >> mip_level).max(1);
-                rgba = mip::next(&rgba);
+                rgba = std::borrow::Cow::Owned(mip::next(&rgba));
                 self.queue.write_texture(
                     gpu::TexelCopyTextureInfo {
                         mip_level,
@@ -3830,39 +4031,30 @@ impl Uploader {
         remaining: &mut usize,
         mut index: Option<&mut PaintIndex>,
     ) -> Option<PaintImage> {
-        use std::io::{Cursor, Read};
+        use std::borrow::Cow;
         // After the first overflow, count remaining paths without attempting
         // more full-size uploads. The incomplete batch is never installed.
         if index.as_ref().is_some_and(|p| p.overflow) { return None; }
-        let max = self.device.limits().max_texture_dimension_2d.min(8192);
+        if self.defer_images && index.is_some() { return None; }
+        let max = self.paint_limit();
         // Resolve again on reload so a replacement file cannot silently
         // redirect the previously approved local texture path.
-        let path = crate::project::local(path, false).ok()?;
+        let local = crate::project::local(path, false).ok()?;
         let limit = if index.is_some() { IMAGE_BUDGET } else { (*remaining).min(IMAGE_BUDGET) } as u64;
-        let reader = image::ImageReader::open(&path).ok()?.with_guessed_format().ok()?;
-        let mut key = None;
-        // Hash and decode the same bounded snapshot. Large files still stream
-        // through the original decoder, and switchable toon folders retain
-        // independent ownership so replacing one can reclaim its full cost.
-        let mut rgba = if let Some(paints) = index.as_deref()
-            && let Some(format) = reader.format()
-            && let Ok(meta) = std::fs::metadata(&path)
-            && meta.len() <= 32 << 20
-        {
-            let mut data = Vec::with_capacity(meta.len() as usize);
-            reader.into_inner().take(meta.len() + 1).read_to_end(&mut data).ok()?;
-            if data.len() as u64 != meta.len() { return None; }
-            key = crate::model::pmd_digest(&data).map(|digest| (format, digest));
-            if let Some(existing) = key.and_then(|k| paints.by_content.get(&k)) {
-                return Some(existing.clone());
-            }
-            crate::export::decode_rgba(image::ImageReader::with_format(Cursor::new(data), format), max, limit)
-        } else {
-            crate::export::decode_rgba(reader, max, limit)
-        }.ok()?;
+        let ready = self.staged.as_ref().filter(|_| index.is_some())
+            .and_then(|set| set.get(path, &local, max));
+        let source = if ready.is_none() { Some(staging::Source::open(&local, index.is_some())?) } else { None };
+        let key = ready.map(|p| p.key).unwrap_or_else(|| source.as_ref().and_then(|s|s.key));
+        if let Some(existing) = key.and_then(|k| index.as_deref()?.by_content.get(&k)) {
+            return Some(existing.clone());
+        }
+        let mut rgba = match ready {
+            Some(p) => Cow::Borrowed(&p.pixels),
+            None => Cow::Owned(source?.decode(max, limit)?),
+        };
         if let Some(paints) = index.as_deref_mut() {
             while rgba.as_raw().len() > paints.max_bytes {
-                rgba = mip::next(&rgba);
+                rgba = Cow::Owned(mip::next(&rgba));
             }
             if rgba.as_raw().len() > *remaining {
                 paints.overflow = true;
@@ -3870,8 +4062,11 @@ impl Uploader {
             }
         }
         *remaining = remaining.checked_sub(rgba.as_raw().len())?;
-        let has_alpha = rgba.as_raw().chunks_exact(4).any(|pixel| pixel[3] != 255);
-        let paint = PaintImage { view: self.paint(rgba), has_alpha };
+        let has_alpha = match (&rgba, ready) {
+            (Cow::Borrowed(_), Some(p)) => p.has_alpha,
+            _ => staging::has_alpha(&rgba),
+        };
+        let paint = PaintImage { view: self.paint_pixels(&rgba), has_alpha };
         if let (Some(key), Some(paints)) = (key, index) {
             paints.by_content.insert(key, paint.clone());
         }
@@ -4015,6 +4210,12 @@ impl Uploader {
             let mut parts = Vec::with_capacity(model.materials.len());
             let mut on_floor = Vec::new();
             let mut first = 0u32;
+            let stroke_origin = self.device.create_buffer(&gpu::BufferDescriptor {
+                label: Some("Model outline and ground shadow origin"),
+                size: size_of::<[f32; 4]>() as u64,
+                usage: gpu::BufferUsages::UNIFORM | gpu::BufferUsages::COPY_DST,
+                mapped_at_creation: false,
+            });
             for (slot, mat) in model.materials.iter().enumerate() {
                 let end = first.checked_add(mat.count).context("面の数が多すぎます")?;
                 ensure!(
@@ -4045,7 +4246,12 @@ impl Uploader {
                                     height,
                                     depth_or_array_layers: 1,
                                 },
-                                gpu::TextureUsages::TEXTURE_BINDING | gpu::TextureUsages::COPY_DST,
+                                gpu::TextureUsages::TEXTURE_BINDING | gpu::TextureUsages::COPY_DST
+                                    | if cfg!(all(windows, feature="mme-runtime")) {
+                                        gpu::TextureUsages::COPY_SRC
+                                    } else {
+                                        gpu::TextureUsages::empty()
+                                    },
                                 self.settings.samples,
                             )
                         };
@@ -4115,6 +4321,7 @@ impl Uploader {
                     });
                 let (material, monitor_bindings) = self.bind_material(
                     &constants,
+                    &stroke_origin,
                     paint_view(source.as_ref(), &white),
                     paint_view(sphere.as_ref(), &white),
                     paint_view(toon.as_ref(), &white),
@@ -4158,6 +4365,7 @@ impl Uploader {
                     has_lip_morph,
                     face_depth: if has_lip_morph { mark_face(model, indices, &eyes, &mut original_uv) } else { 0. },
                     cast_shadow: mat.cast_shadow,
+                    mmd_cast_shadow: mat.casts_mmd_shadow(accessory),
                     indices: range,
                     material,
                     paint: source,
@@ -4214,6 +4422,8 @@ impl Uploader {
                 has_screen: parts.iter().any(|p| p.screen.is_some()),
                 material_override: true,
                 mmd_lighting: false,
+                fx_owner: false,
+                accessory_shadow_off: false,
                 x_upload: None,
                 original_uv,
                 surface_buffer,
@@ -4224,13 +4434,8 @@ impl Uploader {
                 indices,
                 parts,
                 ground_shadow,
-                ground_origin: self.device.create_buffer(&gpu::BufferDescriptor {
-                    label: Some("Ground shadow origin"),
-                    size: size_of::<[f32; 4]>() as u64,
-                    usage: gpu::BufferUsages::VERTEX | gpu::BufferUsages::COPY_DST,
-                    mapped_at_creation: false,
-                }),
-                last_ground_origin: [0.; 4],
+                stroke_origin,
+                last_stroke_origin: [0.; 4],
                 ground_patch: None,
             });
         }
@@ -4667,6 +4872,33 @@ impl Renderer {
                 scale,
             )?);
         }
+        // Keep the same working format through both camera views, grading,
+        // plate composition and reduction. Invalidate typed scratch surfaces
+        // only when the scene input switches precision.
+        let output = self.output.as_mut().unwrap();
+        let wide = self.scene_clear.as_ref().is_some_and(|input| input.floating)
+            && self.matte.is_none() && self.shadow_channels.is_none() && wire.mode == WireMode::Off;
+        if wide != output.target.float_scene.is_some() {
+            output.post.take();
+            output.target.float_scene = wide.then(||
+                resolve::FloatScene::new(&self.device, extent, self.samples, scale));
+        }
+        #[cfg(all(feature="mme-runtime",any(windows,target_os="macos")))]
+        if let Some(screen) = &mut self.screen {
+            // A direct object pass and its enclosing scene must agree on
+            // the target format, even for recursive monitor captures.
+            let wide = self.scene_clear.as_ref().is_some_and(|s| {
+                s.overlays.iter().any(|p| p.supported && p.floating())
+            });
+            for dest in [&mut screen.inner, &mut screen.feed] {
+                if wide {
+                    dest.float_scene.get_or_insert_with(|| resolve::FloatScene::new(
+                        &self.device, dest.resolved.size(), self.samples, 1));
+                } else {
+                    dest.float_scene = None;
+                }
+            }
+        }
         let output = self.output.as_ref().unwrap();
         let mut camera = *camera;
         if self.style.shadows != Shadows::Soft {
@@ -4694,7 +4926,7 @@ impl Renderer {
             };
             // The camera-centred map misses far walls and rigging. Use
             // the stage-only map in both modes, never on the performers.
-            let distant = active
+            let distant = active && !(self.style.look == Look::Mmd && self.style.shadows == Shadows::Scene)
                 && self
                     .meshes
                     .iter()
@@ -4709,6 +4941,21 @@ impl Renderer {
         let mut frame = Frame::new(camera, width as f32 / height as f32, self.shadows.size);
         let size = [width, height];
         frame.set_raster(size, self.post.output_pixels(size, readback), self.samples);
+        if self.scene_clear.is_some() {
+            let vp = fx_camera_matrix(camera, width as f32 / height as f32);
+            frame.world_to_clip = fx_projection(vp, width, height).to_cols_array_2d();
+        } else if self.style.look == Look::Mmd && !self.style.requires_dxr() {
+            let vp = Mat4::from_cols_array_2d(&frame.world_to_clip);
+            frame.world_to_clip = fx_projection(vp, width, height).to_cols_array_2d();
+        }
+        frame.sampling[1] = u32::from(self.scene_clear.is_some() ||
+            (self.style.look == Look::Mmd && !self.style.requires_dxr()));
+        if self.style.look == Look::Mmd && self.style.shadows == Shadows::Scene && camera.shadow_mode != 0 {
+            let (view, projection) = fx_light_matrices(camera);
+            frame.world_to_shadow = (projection * view).to_cols_array_2d();
+            frame.shadow_params[1] = 1. / self.shadows.size as f32;
+            frame.sampling[1] |= 2;
+        }
         frame.sampling[0] = u32::from(self.live_filter == Some(LiveFilter::BaseLevel));
         frame.right[3] = (self.style.ground_brightness * 0.5).clamp(0., 1.);
         frame.up[3] = self.style.ground_opacity.clamp(0., 1.);
@@ -4730,6 +4977,14 @@ impl Renderer {
         { 1. } else { 0. };
         let mut needs_screen = false;
         for (index, (mesh, pose)) in self.meshes.iter_mut().zip(poses).enumerate() {
+            // An accessory with a material FX is drawn by its effect, not
+            // again as the original, untransformed carrier geometry.
+            #[cfg(all(feature="mme-runtime",any(windows,target_os="macos")))]
+            {
+                mesh.fx_owner = self.scene_clear.as_ref().is_some_and(|input| {
+                    input.overlays.iter().any(|draw| draw.owner == Some(index))
+                });
+            }
             if pose.opacity <= 0.0 || mesh.parts.is_empty() {
                 continue;
             }
@@ -4758,21 +5013,24 @@ impl Renderer {
             // Static materials need no CPU remapping per frame. Retain one
             // reset after a material morph returns to its neutral state.
             let mmd_lighting = self.style.look == Look::Mmd;
-            if mmd_lighting && !mesh.accessory && mesh.ground_shadow {
+            if mmd_lighting && !mesh.accessory {
                 // MMD 9.32 uses the second joint by index, independent of its
                 // name. Keep it per actor so camera moves never rewrite materials.
                 let origin = pose.joints.get(1).filter(|p| p.is_finite())
                     .map_or([0.; 4], |p| p.extend(1.).to_array());
-                if origin != mesh.last_ground_origin {
-                    self.queue.write_buffer(&mesh.ground_origin, 0, bytemuck::bytes_of(&origin));
-                    mesh.last_ground_origin = origin;
+                if origin != mesh.last_stroke_origin {
+                    self.queue.write_buffer(&mesh.stroke_origin, 0, bytemuck::bytes_of(&origin));
+                    mesh.last_stroke_origin = origin;
                 }
             }
+            let accessory_shadow_off = mesh.accessory && mmd_lighting && !pose.cast;
             if mesh.surface != surface || mesh.mmd_lighting != mmd_lighting
+                || mesh.accessory_shadow_off != accessory_shadow_off
                 || mesh.material_override || !pose.materials.is_empty()
             {
                 mesh.surface = surface;
                 mesh.mmd_lighting = mmd_lighting;
+                mesh.accessory_shadow_off = accessory_shadow_off;
                 mesh.material_override = !pose.materials.is_empty();
                 for part in &mut mesh.parts {
                     // X files can put different artwork on two coincident faces.
@@ -4796,6 +5054,7 @@ impl Renderer {
                         data[9..12].copy_from_slice(&original[9..12]);
                     }
                     mesh.surface.adjust(&mut data, part, mesh.edge_unit, mmd_lighting);
+                    if accessory_shadow_off { data[3][3] = 0.; }
                     if part.active != data {
                         if part.cast_ground
                             && (part.active[0][3] != data[0][3] || part.active[8][1] != data[8][1])
@@ -4861,9 +5120,10 @@ impl Renderer {
         }
         let encode = prepare.map(|_| std::time::Instant::now());
         let mut encoder = self.device.create_command_encoder(&Default::default());
-        let fix_alpha = self.matte.is_none() && self.shadow_channels.is_none()
+        let additive = self.matte.is_none() && self.shadow_channels.is_none()
             && self.style.transparent
             && self.meshes.iter().any(|m| m.surface.additive);
+        let fix_alpha = additive && !wide;
         let shadows=self.style.shadows==Shadows::Dxr;
         let reflection=self.style.dxr.enabled() && self.shadow_channels.is_none();
         let floor=shadows && self.style.ground && frame.up[3]>0.;
@@ -4966,14 +5226,18 @@ impl Renderer {
                             timestamp_writes: None,
                             occlusion_query_set: None,
                         });
-                        pass.set_pipeline(if far { &self.pipelines.far_caster } else { &self.pipelines.caster });
+                        let mmd_depth = frame.sampling[1] & 2 != 0;
+                        let alpha_test = if mmd_depth { 0.01 } else { 0.45 };
+                        pass.set_pipeline(if far { &self.pipelines.far_caster }
+                            else if mmd_depth { &self.pipelines.mmd_caster }
+                            else { &self.pipelines.caster });
                         pass.set_bind_group(0, &output.target.frame_group, &[]);
                         for &index in &self.draw_indices {
                             let (mesh, pose) = (&self.meshes[index], &poses[index]);
-                            if !self.shadow_casters.includes(index,mesh) || (far && !mesh.accessory)
+                            if mesh.fx_owner || !self.shadow_casters.includes(index,mesh) || (far && !mesh.accessory)
                                 || !pose.cast
                                 || mesh.surface.additive
-                                || pose.opacity < 0.45
+                                || pose.opacity < alpha_test
                                 || mesh.parts.is_empty()
                             {
                                 continue;
@@ -4981,7 +5245,11 @@ impl Renderer {
                             mesh.bind_vertices(&mut pass);
                             pass.set_index_buffer(mesh.indices.slice(..), gpu::IndexFormat::Uint32);
                             for part in &mesh.parts {
-                                if !part.cast_shadow || part.active[0][3] < 0.45 || part.screen.is_some() {
+                                // X has no per-material shadow bit. In MMD the accessory
+                                // switch enables ZPlot; the pixel shader then tests alpha.
+                                // Other styles can keep their opaque-caster policy.
+                                let cast = if mmd_depth { part.mmd_cast_shadow } else { part.cast_shadow };
+                                if !cast || part.active[0][3] < alpha_test || part.screen.is_some() {
                                     continue;
                                 }
                                 pass.set_bind_group(1, &part.material, &[]);
@@ -5012,15 +5280,44 @@ impl Renderer {
                     let raster = [size.width, size.height];
                     capture.set_raster(raster, self.post.output_pixels(raster, true), self.samples);
                     capture.sampling = frame.sampling;
+                    if frame.sampling[1] & 1 != 0 {
+                        let projection = if self.scene_clear.is_some() {
+                            fx_camera_matrix(&monitor, aspect)
+                        } else {
+                            Mat4::from_cols_array_2d(&capture.world_to_clip)
+                        };
+                        capture.world_to_clip = fx_projection(projection, size.width, size.height)
+                            .to_cols_array_2d();
+                    }
+                    capture.world_to_shadow = frame.world_to_shadow;
+                    capture.shadow_params[1] = frame.shadow_params[1];
                     capture.right[3] = frame.right[3];
                     capture.up[3] = frame.up[3];
                     capture.shadow_params[2..].copy_from_slice(&frame.shadow_params[2..]);
                     capture.share_rays(&frame);
                     self.encode_stage(&mut encoder, poses, output, &capture, stage);
+                    #[cfg(all(feature="mme-runtime",any(windows,target_os="macos")))]
+                    if let Some(input) = self.scene_clear.as_ref()
+                        && input.overlays.iter().any(|draw| draw.supported)
+                    {
+                        let d = output.monitor_depth.get_or_init(||
+                            maps::MonitorDepth::new(&self.pipeline_source, size));
+                        self.encode_map(&mut encoder, &output.frame_group, poses, maps::FX_DEPTH,
+                            &d.view, &d.depth, &d.pipelines)?;
+                        let capture_texture = output.float_scene.as_ref()
+                            .map_or(&output.resolved, |s| &s.texture);
+                        for draw in input.overlays.iter().filter(|draw| draw.supported) {
+                            draw.draw(self, &mut encoder, capture_texture, &d.depth, poses,
+                                &monitor, aspect)?;
+                        }
+                        if let Some(s) = &output.float_scene {
+                            s.encode(&mut encoder, Some(&output.resolved_view));
+                        }
+                    }
                 }
                 Node::View => {
                     self.encode_stage(
-                        &mut encoder, poses, &output.target, &frame, StagePass::Main { wire, coverage },
+                        &mut encoder, poses, &output.target, &frame, StagePass::Main { wire, coverage, additive },
                     );
                     if self.matte.is_none() && self.shadow_channels.is_none() && !wire.lines_only() {
                         self.post.encode(self,output,poses,camera,&mut encoder,readback,fix_alpha)?;
@@ -5028,6 +5325,16 @@ impl Renderer {
                             self.post.blend_views(self,output,&mut encoder,weight);
                         }
                     }
+                    if let Some(scene) = &output.target.float_scene
+                        && shot != Some(-1.)
+                    {
+                        let display = (destination != Destination::Shared)
+                            .then_some(&output.target.resolved_view);
+                        scene.encode(&mut encoder, display);
+                    }
+                }
+                Node::Resolve if wide && destination == Destination::Shared => {
+                    // The FX input already has a floating-point reduction.
                 }
                 Node::Resolve => output.reduction.as_ref().context("縮小先がありません")?
                     .encode(&mut encoder, scale, fix_alpha),
@@ -5063,7 +5370,22 @@ impl Renderer {
             .write_buffer(&output.frame_buffer, 0, bytemuck::bytes_of(frame));
         // Supersampled jobs have their own resolve. Masks and wireframes
         // retain exact per-pixel coverage and discrete selection colours.
-        let fine_edges = output.msaa.as_ref().filter(|_| {
+        let float_scene = output.float_scene.as_ref();
+        let pipelines = if float_scene.is_some() {
+            self.pipeline_source.float_pipelines[usize::from(self.samples > 1)]
+                .get_or_init(|| self.pipeline_source.build_for(self.samples, resolve::FLOAT_COLOR))
+        } else {
+            self.pipelines.as_ref()
+        };
+        let resolved = float_scene.map_or(&output.resolved_view, |s| &s.color);
+        let additive_coverage = float_scene
+            .filter(|_| matches!(stage, StagePass::Main { additive: true, .. }))
+            .map(|s| s.additive(&self.device));
+        let samples = match float_scene {
+            Some(s) => s.msaa.as_ref(),
+            None => output.msaa.as_ref().map(|a| &a.color),
+        };
+        let fine_edges = output.msaa.as_ref().filter(|_| float_scene.is_none()).filter(|_| {
             matches!(stage, StagePass::Main { wire, .. } if wire.mode == WireMode::Off)
                 && self.matte.is_none()
                 && self.shadow_channels.is_none()
@@ -5077,8 +5399,8 @@ impl Renderer {
                     StagePass::Main { .. } => "Stage",
                 }),
                 color_attachments: &[Some(gpu::RenderPassColorAttachment {
-                    view: output.msaa.as_ref().map_or(&output.resolved_view, |s| &s.color),
-                    resolve_target: output.msaa.as_ref().filter(|_| fine_edges.is_none()).map(|_| &output.resolved_view),
+                    view: additive_coverage.map_or(samples.unwrap_or(resolved), |a| &a.view),
+                    resolve_target: samples.filter(|_| fine_edges.is_none() && additive_coverage.is_none()).map(|_| resolved),
                     ops: gpu::Operations {
                         load: gpu::LoadOp::Clear(
                             if self.matte.is_some() || self.shadow_channels.is_some()
@@ -5086,14 +5408,15 @@ impl Renderer {
                             {
                                 gpu::Color::TRANSPARENT
                             } else if matches!(stage, StagePass::Main { coverage: true, .. }) {
-                                // Keep the normal white RGB clear. This pass blends RGB with
-                                // source alpha only, so coverage can share the unused alpha byte.
-                                gpu::Color { a: 0., ..gpu::Color::WHITE }
+                                // Keep the configured RGB clear. Coverage uses the alpha byte.
+                                gpu::Color { a: 0., ..self.scene_clear.as_ref().map_or(gpu::Color::WHITE, |s| s.clear) }
+                            } else if matches!(stage, StagePass::Main { .. }) {
+                                self.scene_clear.as_ref().map_or(gpu::Color::WHITE, |s| s.clear)
                             } else {
                                 gpu::Color::WHITE
                             },
                         ),
-                        store: if output.msaa.is_some() && fine_edges.is_none() {
+                        store: if output.msaa.is_some() && fine_edges.is_none() && additive_coverage.is_none() {
                             gpu::StoreOp::Discard
                         } else {
                             gpu::StoreOp::Store
@@ -5153,7 +5476,7 @@ impl Renderer {
                     // independently of the number of casters and lights.
                     if frame.light_count[1]&4!=0
                         && let Some(part)=self.meshes.iter().find_map(|m|m.parts.first()) {
-                        pass.set_pipeline(&self.pipelines.ray_floor);
+                        pass.set_pipeline(&pipelines.ray_floor);
                         pass.set_bind_group(1,&part.material,&[]);
                         pass.draw(0..3,0..1);
                     }
@@ -5164,12 +5487,12 @@ impl Renderer {
                 }
                 for &index in &self.draw_indices {
                     let (mesh, pose) = (&self.meshes[index], &poses[index]);
-                    // Only the main image composites additive light volumes.
-                    // A screen and its reflection must see the same capture
-                    // in the viewport as they do in an exported frame.
+                    if mesh.fx_owner { continue; }
+                    // In MMD the on-stage screen sees the same additive
+                    // lights as the output camera.
                     let additive = mesh.surface.additive
                         && self.matte.is_none()
-                        && matches!(stage, StagePass::Main { .. });
+                        && (mesh.mmd_lighting || matches!(stage, StagePass::Main { .. }));
                     if !matches!(layer, Layer::Outline)
                         && additive != matches!(layer, Layer::Additive)
                     {
@@ -5197,7 +5520,7 @@ impl Renderer {
                         && let Some(floor) = &self.floor
                         && let Some(patch) = mesh.ground_patch.as_ref().filter(|p| p.visible)
                     {
-                        pass.set_pipeline(&floor.draw);
+                        pass.set_pipeline(if float_scene.is_some() { &floor.float_draw } else { &floor.draw });
                         pass.set_bind_group(1, &patch.sample_mask, &[]);
                         pass.draw(0..6, 0..1);
                         continue;
@@ -5209,9 +5532,6 @@ impl Renderer {
                     }
                     mesh.bind_vertices(&mut pass);
                     pass.set_index_buffer(mesh.indices.slice(..), gpu::IndexFormat::Uint32);
-                    if matches!(layer, Layer::Shadow) {
-                        pass.set_vertex_buffer(3, mesh.ground_origin.slice(..));
-                    }
                     let mmd_ground = matches!(layer, Layer::Shadow) && mesh.mmd_lighting
                         && !mesh.accessory && self.style.shadows != Shadows::Soft;
                     for part in &mesh.parts {
@@ -5245,32 +5565,34 @@ impl Renderer {
                         let pipeline = match layer {
                             Layer::Shadow if part.screen.is_some()
                                 || (part.translucent && (mesh.accessory || !mesh.mmd_lighting)) => continue,
-                            Layer::Shadow => &self.pipelines.shadow,
+                            Layer::Shadow => &pipelines.shadow,
                             Layer::Outline if part.active[3][2] != 0. && part.active[7][3] > 0. => {
-                                &self.pipelines.ink
+                                &pipelines.ink
                             }
                             Layer::Outline => continue,
-                            Layer::Additive if part.inward_winding && reference < 255 => {
+                            // MMD uses the authored face winding even for additive X
+                            // meshes. Reversing a cone samples its opposite UVs.
+                            Layer::Additive if !mesh.mmd_lighting && part.inward_winding && reference < 255 => {
                                 // Draw the outside first. When the viewer looks
                                 // into the opening, the rear surface is visible
                                 // only where the first draw did not contribute.
                                 reference += 1;
                                 pass.set_stencil_reference(reference);
-                                pass.set_pipeline(&self.pipelines.additive_inward);
+                                pass.set_pipeline(&pipelines.additive_inward);
                                 pass.set_bind_group(1, material, &[]);
                                 pass.draw_indexed(part.indices.clone(), 0, first..first + 1);
-                                &self.pipelines.additive_open
+                                &pipelines.additive_open
                             }
-                            Layer::Additive => &self.pipelines.additive,
+                            Layer::Additive => &pipelines.additive,
                             Layer::Solid | Layer::Translucent => {
                                 let transparent = part.translucent || pose.opacity < 1.0;
                                 if transparent != matches!(layer, Layer::Translucent) {
                                     continue;
                                 }
                                 if part.double_sided {
-                                    &self.pipelines.two_sided
+                                    &pipelines.two_sided
                                 } else {
-                                    &self.pipelines.solid
+                                    &pipelines.solid
                                 }
                             }
                         };
@@ -5282,7 +5604,7 @@ impl Renderer {
                                 pass.draw_indexed(part.indices.clone(), 0, 0..count);
                             }
                             if part.needs_contour(pose.opacity) {
-                                pass.set_pipeline(&self.pipelines.ink_contour);
+                                pass.set_pipeline(&pipelines.ink_contour);
                                 pass.draw_indexed(part.indices.clone(), 0, 2..3);
                             }
                         } else {
@@ -5294,7 +5616,7 @@ impl Renderer {
             if wire.mode != WireMode::Off {
                 // The first wire fragment wins a sample, giving the active
                 // model priority and preventing dense shared edges darkening.
-                pass.set_pipeline(&self.pipelines.wireframe);
+                pass.set_pipeline(&pipelines.wireframe);
                 let selected = std::iter::once(wire.selected).filter(|&i| i < poses.len());
                 let others = self
                     .draw_indices
@@ -5326,10 +5648,14 @@ impl Renderer {
                 }
             }
         }
-        if let Some(msaa) = fine_edges {
+        if let Some(blend) = additive_coverage {
+            blend.encode(encoder, resolved);
+        } else if let Some(msaa) = fine_edges {
             resolve::fine_edges(&self.device, encoder, &self.pipeline_source.edge_resolve,
                                 msaa, &output.resolved_view,
-                                !self.style.transparent && matches!(stage, StagePass::Main { coverage: true, .. }));
+                                !self.style.transparent && matches!(stage, StagePass::Main { coverage: true, .. }),
+                                self.scene_clear.as_ref().map_or(self.style.look == Look::Mmd, |s| s.display_msaa)
+                                    && !self.style.transparent && self.matte.is_none());
         }
     }
 }

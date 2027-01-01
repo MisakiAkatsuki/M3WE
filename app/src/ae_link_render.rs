@@ -1,5 +1,7 @@
 use super::*;
 use crate::compositing::Stack;
+#[cfg(feature = "mme-runtime")]
+use crate::export::PixelLayout;
 use crate::render::{Renderer, Shadows, link::Image};
 
 pub(super) enum Frame {
@@ -22,6 +24,20 @@ impl Frame {
 }
 
 impl Surface {
+    #[cfg(feature="mme-runtime")]
+    pub(in crate::export) fn fx_image(&mut self,s:&crate::motion::Scene,poses:&[scene::Pose],camera:&scene::Camera,time:f32,layout:PixelLayout)->Result<Image>{
+        let clear=self.fx.as_ref().context("MME unavailable")?.opaque_clear(s,poses,camera,time);
+        let gpu=self.renderer.as_mut().context("MME device")?;
+        let previous=gpu.scene_clear.replace(clear);
+        let input=self.linked(poses,camera,time,None,None,None);
+        self.renderer.as_mut().context("MME device")?.scene_clear=previous;
+        let input=input?.device()?;
+        let mut view=*camera;
+        view.aspect=self.width as f32/self.height as f32;
+        let gpu=self.renderer.as_mut().context("MME device")?;
+        self.fx.as_ref().context("MME unavailable")?.apply(gpu,s,poses,&view,time,input,layout)
+    }
+
     // Mirror the final-output path, including scene plates and camera
     // transitions, while keeping the final color texture on the device.
     fn linked(
@@ -85,6 +101,8 @@ struct Key {
     transparent: bool,
     draft: bool,
     with_post: bool,
+    #[cfg(feature="mme-runtime")]
+    with_fx:bool,
     blank_gpu: bool,
 }
 
@@ -134,6 +152,14 @@ fn prepared<'a>(
     if r.bypass || r.pass >= 2 {
         job.compositing = Default::default();
     }
+    #[cfg(feature="mme-runtime")]
+    if r.bypass || r.pass>=2 || r.adjustment!=0 || d.is_sequence(){
+        job.fx_access=Default::default();
+    }
+    #[cfg(feature="mme-runtime")]
+    let fx_enabled=job.scene_fx.is_some() && !matches!(job.fx_access,crate::mme_portable::output::Access::Off);
+    #[cfg(not(feature="mme-runtime"))]
+    let fx_enabled=false;
     let key = Key {
         scene: id,
         size: (r.w, r.h),
@@ -141,7 +167,9 @@ fn prepared<'a>(
         transparent: r.alpha,
         draft: r.quality == 1,
         with_post: !job.compositing.is_empty(),
-        blank_gpu: r.gpu.is_some() && d.scene.actors.is_empty() && job.compositing.is_empty(),
+        #[cfg(feature="mme-runtime")]
+        with_fx:fx_enabled,
+        blank_gpu: r.gpu.is_some() && d.scene.actors.is_empty() && job.compositing.is_empty() && !fx_enabled,
     };
     job.compositing.validate(d.scene.actors.len())?;
     let slot = if let Some(n) = slots.iter().position(|s| s.key == key) {
@@ -266,6 +294,13 @@ fn draw(
             3 => Some((target, MatteMode::Visible)),
             _ => None,
         };
+        #[cfg(feature="mme-runtime")]
+        if matte.is_none() && output.fx.is_some(){
+            if r.gpu.is_some(){
+                return output.fx_image(s,&pose,&camera,time,PixelLayout::Premultiplied).map(Frame::Device)
+            }
+            return output.color(s,&pose,&camera,true,time).map(Frame::Host)
+        }
         if r.gpu.is_some() {
             return output.linked(&pose, &camera, time, matte, None, None);
         }

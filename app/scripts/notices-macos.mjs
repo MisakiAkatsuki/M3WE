@@ -9,7 +9,7 @@ import assert from 'node:assert/strict'
 process.chdir(fileURLToPath(new URL('../',import.meta.url)))
 const read=path=>readFileSync(path,'utf8').replaceAll('\r\n','\n').trim()
 const target='aarch64-apple-darwin'
-const cargo=(cmd,...args)=>execFileSync('cargo',[cmd,'--offline','--locked','--features','mmd-io',...args],
+const cargo=(cmd,...args)=>execFileSync('cargo',[cmd,'--offline','--locked','--features','mmd-io,mme-runtime',...args],
   {encoding:'utf8',maxBuffer:32*1024*1024})
 const used=new Set(cargo('tree','--target',target,'-e','normal','--prefix','none','--format','{p}')
   .trim().split(/\r?\n/).slice(1).map(row=>row.split(' ').slice(0,2).join(' ')))
@@ -62,4 +62,6 @@ add('Vite modulepreload helper '+vite.version,'MIT','https://www.npmjs.com/packa
     [read('node_modules/vite/LICENSE.md').split('\n# Licenses of bundled dependencies')[0]])
 console.log(['M3WE · macOS arm64 · Third-party software',
   'Source archives for the unmodified components, including MPL-2.0 packages, are linked below.',
+  'Slang compiler 2026.24.2 · https://github.com/shader-slang/slang/releases/tag/v2026.24.2',
+  'The editor includes Slang. See M3WE.app/Contents/Resources/Slang for licenses and attributions.',
   ...index.sort(),...[...texts].map(([body,id])=>'['+id+']\n'+body)].join('\n\n'))

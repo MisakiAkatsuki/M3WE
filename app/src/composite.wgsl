@@ -1,5 +1,6 @@
 // Colour is graded in the same display space as MMD materials. All colour
 // attachments between passes are premultiplied. Auxiliary maps never enter here.
+override float_color: bool = false;
 struct Params {
     // Operation, final blend + 1 (zero for intermediate passes), target, fix alpha.
     task: vec4i,
@@ -17,7 +18,7 @@ fn histogram(@builtin(global_invocation_id) id:vec3u,@builtin(local_invocation_i
     if all(id.xy<textureDimensions(src)){
         let pixelColor=textureLoad(src,vec2i(id.xy),0);
         if pixelColor.a>0.{
-            let v=vec3u(round(straight(pixelColor)*255.))/2u;
+            let v=vec3u(round(saturate(straight(pixelColor))*255.))/2u;
             atomicAdd(&local_bins[v.r],1u);
             atomicAdd(&local_bins[128u+v.g],1u);
             atomicAdd(&local_bins[256u+v.b],1u);
@@ -135,7 +136,18 @@ fn contour_depth(at:vec2i, id:vec2f, z:f32)->f32 {
 }
 
 fn luminance(c:vec3f)->f32{return dot(c,vec3f(0.2126,0.7152,0.0722));}
-fn straight(c:vec4f)->vec3f{return saturate(c.rgb/max(c.a,0.00001));}
+// Floating-point targets carry light above display white into the FX chain.
+// Coverage, unlike radiance, is always a fraction.
+fn rgb_range(c:vec3f)->vec3f {
+    if float_color {return c;}
+    return saturate(c);
+}
+fn corrected_alpha(c:vec4f,fix:bool)->f32 {
+    return saturate(select(c.a,max(c.a,max(c.r,max(c.g,c.b))),fix));
+}
+fn straight(c:vec4f)->vec3f {
+    return rgb_range(c.rgb/max(c.a,0.00001));
+}
 fn amount(pos:vec2i,actor:i32)->f32{
     if actor == -1 {return 1.;}
     let id=surface_id(textureLoad(ids,pos,0));
@@ -215,12 +227,15 @@ fn boundary_source(pos:vec2i, c:vec3f, coverage:f32, radius:f32)->vec4f {
     let sample=sum/total;
     let lo=max(vec3f(0.),(c-(1.-coverage))/coverage);
     let hi_color=min(vec3f(1.),c/coverage);
-    return vec4f(clamp(sample.rgb,lo,hi_color),sample.a);
+    // Only bounded channels constrain the range of a mixed foreground.
+    return vec4f(select(c,clamp(sample.rgb,min(lo,hi_color),hi_color),lo<=hi_color),sample.a);
 }
 
-fn grade(c:vec3f)->vec3f{
+fn grade(input_rgb:vec3f)->vec3f{
+    if all(p.a==vec4f(0.)) && all(p.b.xy==vec2f(0.)) {return input_rgb;}
+    let c=saturate(input_rgb);
     let ev=exp2(p.a.x*0.7);
-    let v=select(c*ev,1.-pow(1.-c,vec3f(ev)),ev>1.);
+    let v=select(c*ev,1.-pow(1.-c,vec3f(ev)),ev>1.)+(input_rgb-c)*ev;
     let m=4.*c*(1.-c)*(0.0044*p.a.w*(1.-c)+0.0039*p.a.z*c);
     let t=(0.12+min(c,1.-c)*0.7)*p.b.y*0.0053;
     let rgb=(v+m-0.45)*exp2(p.a.y*0.011)+0.45+t*vec3f(1.,0.14,-1.);
@@ -231,6 +246,7 @@ fn slope(x:f32,y:f32)->f32{
     return 2.*x*y/(x+y);
 }
 fn curve(v:f32)->f32{
+    if v<0. || v>1. {return v;}
     let c=p.a.xyz*0.01;
     let d=vec4f(c.x,c.y-c.x,c.z-c.y,1.-c.z);
     let s=vec3f(slope(d.x,d.y),slope(d.y,d.z),slope(d.z,d.w));
@@ -305,11 +321,11 @@ fn lut(c:vec3f)->vec3f{
 fn blend(a:vec3f,b:vec3f,mode:i32)->vec3f{
     switch mode {
       case 1: {return a+b-a*b;}
-      case 2: {return saturate(a+b);}
+      case 2: {return rgb_range(a+b);}
       case 3: {return a*b;}
       case 4,6: {return select(2.*a*b,1.-2.*(1.-a)*(1.-b),select(a,b,mode==6)>=vec3f(0.5));}
       case 5: {
-        let k=select(((16.*a-12.)*a+4.)*a,sqrt(a),a>vec3f(0.25));
+        let k=select(((16.*a-12.)*a+4.)*a,sqrt(max(a,vec3f(0.))),a>vec3f(0.25));
         return a+(2.*b-1.)*select(a*(1.-a),k-a,b>=vec3f(0.5));
       }
       case 7: {return max(a,b);}
@@ -390,7 +406,7 @@ fn digitalNoise(uv:vec2f,dim:vec2f)->vec3f{
     let op=p.task.x;
     if op==22 {
         let raw=textureSampleLevel(src,samp,(uv-0.5)*p.screen.zw+0.5,0.);
-        return vec4f(raw.rgb,select(raw.a,max(raw.a,max(raw.r,max(raw.g,raw.b))),p.task.w==1));
+        return vec4f(raw.rgb,corrected_alpha(raw,p.task.w==1));
     }
     if op==23 {return vec4f(0.);}
     if op==12 {return vec4f(vec3f(amount(pos,p.task.z)),1.);}
@@ -439,12 +455,12 @@ fn digitalNoise(uv:vec2f,dim:vec2f)->vec3f{
     if op==21 {
         let r=defocus(pos);
         let row=lens_blur(src,uv,vec2f(1./dim.x,0.),step*r);
-        let a=select(row.a,max(row.a,max(row.r,max(row.g,row.b))),p.task.w!=0);
+        let a=corrected_alpha(row,p.task.w!=0);
         return vec4f(a,r,0.,1.);
     }
     if op==10 {return lens_blur(src,uv,vec2f(1./dim.x,0.),step*defocus(pos));}
     if op==11 {return diffuse(src,uv,vec2f(step/dim.x,0.),true);}
-    let alpha=select(orig.a,max(orig.a,max(orig.r,max(orig.g,orig.b))),p.task.w!=0);
+    let alpha=corrected_alpha(orig,p.task.w!=0);
     if op==16{
         let frame=(uv-0.5)/p.screen.zw+0.5;
         let d=frame*p.b.xy-p.a.xy;
@@ -464,7 +480,7 @@ fn digitalNoise(uv:vec2f,dim:vec2f)->vec3f{
         let b=layer(uv,p.still,aux,p.plate.y);
         let both=select(a+b*(1.-a.a),b+a*(1.-b.a),p.plate.z>0.);
         let coverage=select(alpha+both.a*(1.-alpha),1.,p.bg.w>0.5);
-        return vec4f(saturate(orig.rgb+(both.rgb+p.bg.rgb*(1.-both.a))*(1.-alpha)),coverage);
+        return vec4f(rgb_range(orig.rgb+(both.rgb+p.bg.rgb*(1.-both.a))*(1.-alpha)),coverage);
     }
     let c=straight(vec4f(orig.rgb,alpha));
     var f=c;
@@ -481,7 +497,7 @@ fn digitalNoise(uv:vec2f,dim:vec2f)->vec3f{
       case 4:{
         let box=diffuse(aux,uv,vec2f(0.,step/dim.y),false);
         let g=box.rgb*p.a.z*0.01;
-        f=select(c+(1.-c)*g,g,p.a.w>0.5);
+        f=select(c+(1.-saturate(c))*g,g,p.a.w>0.5);
       }
       case 5,9:{
         let coverage=visible_blur_mask(pos,alpha);
@@ -532,15 +548,17 @@ fn digitalNoise(uv:vec2f,dim:vec2f)->vec3f{
       }
       case 7:{f=c+noise(((uv-0.5)/p.screen.zw+0.5)*vec2f(dim.x*p.screen.z/(dim.y*p.screen.w),1.)*540./max(1.,p.a.y))*p.a.x*0.00384;}
       case 8:{
-        if p.a.y>=4. {f=mix(c,look(c,pos,uv),p.a.x*0.01);}
-        else {f=mix(c,lut(c),p.a.x*0.01);}
+        let bounded=saturate(c);
+        let extra=c-bounded;
+        if p.a.y>=4. {f=mix(c,look(bounded,pos,uv)+extra,p.a.x*0.01);}
+        else {f=mix(c,lut(bounded)+extra,p.a.x*0.01);}
       }
       case 14:{f=c+digitalNoise(uv,dim)*(p.a.x*0.01);}
       default:{}
     }
     // A normal layer can contain an out-of-range colour *difference* at
     // a mixed pixel. Clamp only after its coverage is accounted for.
-    if p.task.y!=1 {f=saturate(f);}
+    if p.task.y!=1 {f=rgb_range(f);}
     if p.task.y>0{
         let a=textureLoad(base,pos,0);
         let mixAmount=p.screen.x*amount(pos,p.task.z);
@@ -548,13 +566,13 @@ fn digitalNoise(uv:vec2f,dim:vec2f)->vec3f{
         if p.primary.x>0.5 {
             // Account for layer opacity in premultiplied space even when
             // the last effect in the stack is a colour correction.
-            let base_alpha=select(a.a,max(a.a,max(a.r,max(a.g,a.b))),p.primary.y>0.5);
+            let base_alpha=corrected_alpha(a,p.primary.y>0.5);
             let backdrop=vec4f(a.rgb,base_alpha);
             let top=mix(f,blend(straight(backdrop),f,p.task.y-1),base_alpha);
-            return mix(backdrop,vec4f(saturate(top)*output_alpha,output_alpha),mixAmount);
+            return mix(backdrop,vec4f(rgb_range(top)*output_alpha,output_alpha),mixAmount);
         }
         let original=straight(vec4f(a.rgb,alpha));
         f=mix(original,blend(original,f,p.task.y-1),mixAmount);
     }
-    return vec4f(saturate(f)*output_alpha,output_alpha);
+    return vec4f(rgb_range(f)*output_alpha,output_alpha);
 }

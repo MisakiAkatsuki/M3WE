@@ -23,12 +23,13 @@ print('\x1f'.join(flags))
 PY
 )"
 npm run build
-cargo build --release --locked --bins --features mmd-io
+cargo build --release --locked --bins --features mmd-io,mme-runtime
 work="$(mktemp -d "${TMPDIR:-/tmp}/m3we-app.XXXXXXXX")"
 trap 'rm -rf "$work"' EXIT
 out="$work/M3WE.app/Contents"
 mkdir -p "$out/MacOS" "$out/Resources" "$dest"
 cp target/release/M3WE "$out/MacOS/"
+python3 scripts/slang_macos.py --install "$work/M3WE.app"
 cp assets/M3WE.icns ../LICENSE "$out/Resources/"
 cp assets/README.md "$out/Resources/Artwork.md"
 node scripts/notices-macos.mjs > "$out/Resources/THIRD_PARTY_NOTICES.txt"
@@ -56,4 +57,5 @@ PY
 python3 scripts/quicklook-macos.py "$out"
 python3 scripts/check-macos.py "$work/M3WE.app" target/release/MMDFileHost
 ditto "$work/M3WE.app" "$dest/M3WE.app"
+python3 scripts/check-macos.py "$dest/M3WE.app"
 printf 'Built %s/M3WE.app\n' "$dest"

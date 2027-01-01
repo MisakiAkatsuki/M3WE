@@ -1,5 +1,5 @@
 //! Encode using the Windows Media Foundation sink writer on the export thread.
-use super::{Job, Pending, media_audio::Pcm, media_aac};
+use super::{Job, Pending, media_aac, media_audio::Pcm};
 use anyhow::{Context, Result, ensure};
 use std::{os::windows::ffi::OsStrExt, path::Path};
 use windows::{
@@ -40,13 +40,24 @@ impl Drop for Session {
 pub(crate) fn mp4_components() -> (Option<bool>, Option<bool>) {
     use windows::core::GUID;
     fn registered(category: GUID, major: GUID, sub: GUID) -> Option<bool> {
-        let output = MFT_REGISTER_TYPE_INFO { guidMajorType: major, guidSubtype: sub };
+        let output = MFT_REGISTER_TYPE_INFO {
+            guidMajorType: major,
+            guidSubtype: sub,
+        };
         let mut items: *mut Option<IMFActivate> = std::ptr::null_mut();
         let mut count = 0;
         // SAFETY: MFTEnumEx returns an owned array of COM references. Release each
         // reference and the array on this thread before dropping the MF session.
         unsafe {
-            MFTEnumEx(category, MFT_ENUM_FLAG_ALL, None, Some(&output), &mut items, &mut count).ok()?;
+            MFTEnumEx(
+                category,
+                MFT_ENUM_FLAG_ALL,
+                None,
+                Some(&output),
+                &mut items,
+                &mut count,
+            )
+            .ok()?;
             if !items.is_null() {
                 for i in 0..count as usize {
                     std::ptr::drop_in_place(items.add(i));
@@ -56,10 +67,20 @@ pub(crate) fn mp4_components() -> (Option<bool>, Option<bool>) {
         }
         Some(count > 0)
     }
-    let Ok(_session) = Session::start() else { return (None, None) };
+    let Ok(_session) = Session::start() else {
+        return (None, None);
+    };
     (
-        registered(MFT_CATEGORY_VIDEO_ENCODER, MFMediaType_Video, MFVideoFormat_H264),
-        registered(MFT_CATEGORY_AUDIO_ENCODER, MFMediaType_Audio, MFAudioFormat_AAC),
+        registered(
+            MFT_CATEGORY_VIDEO_ENCODER,
+            MFMediaType_Video,
+            MFVideoFormat_H264,
+        ),
+        registered(
+            MFT_CATEGORY_AUDIO_ENCODER,
+            MFMediaType_Audio,
+            MFAudioFormat_AAC,
+        ),
     )
 }
 
@@ -71,6 +92,8 @@ pub(super) struct Mp4 {
     audio: Option<(u32, u32, u64)>,
     fps: u32,
     bytes: usize,
+    width: usize,
+    nv12: Vec<u8>,
 }
 fn pair(a: u32, b: u32) -> u64 {
     (a as u64) << 32 | b as u64
@@ -87,18 +110,22 @@ fn video(job: &Job, compressed: bool) -> windows::core::Result<IMFMediaType> {
             if compressed {
                 &MFVideoFormat_H264
             } else {
-                &MFVideoFormat_RGB32
+                &MFVideoFormat_NV12
             },
         )?;
         mt.SetUINT64(&MF_MT_FRAME_SIZE, pair(w, h))?;
         mt.SetUINT64(&MF_MT_FRAME_RATE, pair(job.fps, 1))?;
         mt.SetUINT64(&MF_MT_PIXEL_ASPECT_RATIO, pair(1, 1))?;
         mt.SetUINT32(&MF_MT_INTERLACE_MODE, MFVideoInterlace_Progressive.0 as u32)?;
+        mt.SetUINT32(&MF_MT_YUV_MATRIX, MFVideoTransferMatrix_BT709.0 as u32)?;
+        mt.SetUINT32(&MF_MT_VIDEO_PRIMARIES, MFVideoPrimaries_BT709.0 as u32)?;
+        mt.SetUINT32(&MF_MT_TRANSFER_FUNCTION, MFVideoTransFunc_709.0 as u32)?;
+        mt.SetUINT32(&MF_MT_VIDEO_NOMINAL_RANGE, MFNominalRange_16_235.0 as u32)?;
         if compressed {
             mt.SetUINT32(&MF_MT_AVG_BITRATE, mbps * 1_000_000)?;
             mt.SetUINT32(&MF_MT_MPEG2_PROFILE, 100)?;
         } else {
-            mt.SetUINT32(&MF_MT_DEFAULT_STRIDE, w * 4)?;
+            mt.SetUINT32(&MF_MT_DEFAULT_STRIDE, w)?;
         }
         Ok(mt)
     }
@@ -133,6 +160,59 @@ fn sound(p: &Pcm, compressed: bool) -> windows::core::Result<IMFMediaType> {
         Ok(mt)
     }
 }
+// RGB32 via MF's implicit converter can use a different matrix at SD sizes.
+// Supply the encoder with limited-range Rec.709 at every output size. The
+// input is top-down BGRA. Round once per 2x2 chroma sample to preserve neutrals.
+fn to_nv12(bgra: &[u8], width: usize, nv12: &mut [u8]) {
+    use rayon::prelude::*;
+    let (y, uv) = nv12.split_at_mut(bgra.len() / 4);
+    bgra.par_chunks_exact(width * 8)
+        .zip(y.par_chunks_exact_mut(width * 2))
+        .zip(uv.par_chunks_exact_mut(width))
+        .for_each(|((rows, luma), chroma)| {
+            let (upper, lower) = rows.split_at(width * 4);
+            let (top, bottom) = luma.split_at_mut(width);
+            for (x, pair) in chroma.chunks_exact_mut(2).enumerate() {
+                let mut rgb = [0i32; 3];
+                for (row, dst) in [(upper, &mut *top), (lower, &mut *bottom)] {
+                    for i in x * 2..x * 2 + 2 {
+                        let b = i32::from(row[i * 4]);
+                        let g = i32::from(row[i * 4 + 1]);
+                        let r = i32::from(row[i * 4 + 2]);
+                        dst[i] = (16 + ((11966 * r + 40254 * g + 4064 * b + 32768) >> 16)) as u8;
+                        rgb[0] += r;
+                        rgb[1] += g;
+                        rgb[2] += b;
+                    }
+                }
+                let [r, g, b] = rgb;
+                pair[0] = (128 + ((28784 * b - 22188 * g - 6596 * r + 131072) >> 18)) as u8;
+                pair[1] = (128 + ((28784 * r - 26145 * g - 2639 * b + 131072) >> 18)) as u8;
+            }
+        });
+}
+
+#[test]
+fn nv12_preserves_rec709_range_orientation_and_chroma() {
+    let mut out = [0u8; 6];
+    for (bgra, yuv) in [
+        ([0, 0, 0, 255], [16, 128, 128]),
+        ([255, 255, 255, 255], [235, 128, 128]),
+        ([0, 0, 255, 255], [63, 102, 240]),
+        ([255, 0, 0, 255], [32, 240, 118]),
+    ] {
+        to_nv12(&bgra.repeat(4), 2, &mut out);
+        let [y, u, v] = yuv;
+        assert_eq!(out, [y, y, y, y, u, v]);
+    }
+    to_nv12(
+        &[0, 0, 255, 255, 0, 255, 0, 255, 255, 0, 0, 255, 0, 0, 0, 255],
+        2,
+        &mut out,
+    );
+    assert_eq!(out, [63, 173, 32, 16, 128, 128]);
+}
+
 impl Mp4 {
     pub fn new(path: &Path, job: &Job, pcm: Option<&Pcm>) -> Result<Self> {
         let pending = Pending::new(path, "mp4")?;
@@ -166,6 +246,8 @@ impl Mp4 {
                 audio,
                 fps: job.fps,
                 bytes: (job.width * job.height * 4) as usize,
+                width: job.width as usize,
+                nv12: vec![0; (job.width * job.height * 3 / 2) as usize],
             };
             if let (Some((index, rate, _)), Some(pcm)) = (audio, pcm) {
                 // A complete AAC packet gives the decoder overlap for the onset.
@@ -197,12 +279,13 @@ impl Mp4 {
         }
         Ok(())
     }
-    pub fn push(&self, frame: u32, pixels: &[u8], sound: Option<&[u8]>) -> Result<()> {
+    pub fn push(&mut self, frame: u32, pixels: &[u8], sound: Option<&[u8]>) -> Result<()> {
         ensure!(pixels.len() == self.bytes, "MP4画素数が一致しません");
         let ticks = |x: u32| x as i64 * 10_000_000 / self.fps as i64;
         let time = ticks(frame);
         let duration = ticks(frame + 1) - time;
-        self.sample(self.video, time, duration, pixels)?;
+        to_nv12(pixels, self.width, &mut self.nv12);
+        self.sample(self.video, time, duration, &self.nv12)?;
         if let (Some((i, rate, _)), Some(data)) = (self.audio, sound) {
             self.sample(i, Self::lead_time(rate) + time, duration, data)?
         }

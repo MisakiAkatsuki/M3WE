@@ -9,6 +9,11 @@ Microsoft WebView2 static loader.
 It does not cover user media, Windows, the separately installed WebView2
 Runtime or stand-alone development tools.
 
+Slang 2026.24.2 (slangc.exe, slang-compiler.dll, slang-glsl-module.dll)
+https://github.com/shader-slang/slang/releases/tag/v2026.24.2
+See Slang/LICENSE, Slang/LICENSES and Slang/third-party-notices in the
+installation directory for the complete license texts and acknowledgments.
+
 MPL 2.0 — Source code availability
 Source for the unmodified MPL-covered components is available directly
 from the following archives, under the Mozilla Public License 2.0.

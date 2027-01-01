@@ -192,6 +192,67 @@ npm run desktop
 
 画面は Tauri 2 と React、編集と描画は Rust と wgpu を使っています。画面のビルド後に `cargo test --locked --bin M3WE` で通常のテストを実行できます。
 
+### MME エフェクトを使う
+
+「シーン」パネルで「MMEエフェクト」の「＋ 追加」を押して `.fx` または `.x` を選びます。信頼できる配布元のファイルだけ実行を許可し、プレビューを確認してから「シーンに適用」を押します。Windows と macOS の配布版にはシェーダー変換に使う Slang が含まれています。
+
+[操作ガイド](../docs/guide.ja.md#mmeエフェクトをシーンに追加する) · [CLI と MCP からの確認](../docs/mme-runtime.md)
+
+### Windows で Direct3D 9 を使って FX を確認する
+
+`mme-runtime` を有効にした Windows x64 版では、コマンドラインから FX をコンパイルし、指定した範囲を不透明の PNG 連番で出力できます。
+MMD と MME の起動は不要です。
+シェーダーはこの PC の GPU で実行するため、信頼できる配布元のファイルだけを指定してください。
+
+Windows の `--mme-render` と「確認・書き出し」で Direct3D 9 を選んだときは D3DX9_43 ランタイムを使います。通常の編集と動画書き出しは Slang を使います。
+開発用に画面をビルドした後、`app` で次の例を実行すると、サンプルの色が左から右に変わります。
+
+```powershell
+$mme = & ../deploy/windows/Prepare-MME.ps1
+$env:M3WE_D3DX9 = $mme.Sdk
+cargo build --locked --features mmd-io,mme-runtime --bin M3WE
+$scene = Join-Path $env:TEMP ("M3WE-" + [guid]::NewGuid())
+node scripts/mme-light.mjs $scene
+.\target\debug\M3WE.exe --mme-render "$scene\Light.m3we" scripts/mme-sweep.fx "$scene\Frames" 0 60 --set Mix=1 | Out-Host
+```
+
+配布された FX を使うときは、サンプルの FX を置き換え、サンプル専用の `--set Mix=1` を外してください。
+出力先には未作成のフォルダーを指定します。
+同名の FX を伴うアクセサリは `.x` を指定します。
+共通ファイルが上位にある場合は `--root` で配布フォルダーを、画面全体の FX に材質用の FX を組み合わせる場合は `--material` でそのファイルを指定します。
+対応する描画命令やコントローラーには制限があり、エフェクトによっては実行できない場合や、MMD と表示が異なる場合があります。
+
+### macOS と Windows で同じ FX を試す
+
+M3WE は FX の描画命令を読み、Slang で変換したシェーダーを GPU で実行します。
+Mac は `--mme-render`、Windows は `--mme-portable` を使います。
+Windows の `--mme-render` は上記の Direct3D 9 版です。
+どちらも編集画面を開かずに実行できます。
+
+配布版では環境変数の設定は不要です。開発用のビルドでは、Windows は上記の準備後に `$env:M3WE_SLANGC = (Resolve-Path -LiteralPath .\target\mme\slangc.exe).Path` を設定します。Mac は [macOS の手順](../docs/macos.md) でコンパイラーを準備します。
+信頼できる FX と関連ファイルだけを使ってください。
+外部コンパイラーと GPU ドライバーは実行ユーザーの権限で動作します。
+作品を開くだけで FX が実行されることはありません。
+
+Mac ではフロントエンドのビルド後に `app` で次の例を実行できます。
+
+```sh
+export M3WE_SLANGC="$PWD/target/slang/Contents/MacOS/slangc"
+cargo build --locked --features mmd-io,mme-runtime --bin M3WE
+work=$(mktemp -d)
+node scripts/mme-light.mjs "$work/scene"
+./target/debug/M3WE --mme-render "$work/scene/Light.m3we" scripts/mme-sweep.fx "$work/frames" 0 60 --set Mix=1
+```
+
+- 入力は作品、FX、未作成の出力フォルダー、開始フレーム、終了フレームの順です。
+- 単体の材質 FX はモデルに適用し、同名の FX がある X ファイルはシーンに重ねます。
+- `--set 名前=数値` は float の指定、`--scale` は倍率、`--opacity` は不透明度です。
+- 別フォルダーの参照がある場合は、配布物全体のフォルダーを `--root` で指定します。
+- 複数の出力先への同時描画、スクリプトのループ、材質別の描画やエフェクト間での画像共有に対応しています。
+- 対応する条件と確認結果は [MME 0.37 の API 対応チェックリスト](../docs/mme-api.md) を参照してください。
+- 対応していない命令では処理が止まる場合があります。
+- 描画状態やフィルターの一部は簡略化しているため、MMD と表示が異なる場合があります。
+
 ### 編集画面のテスト
 
 Windows または Mac のデスクトップで、`app` ディレクトリから `npm ci` の後に `npm run test:editor` を実行します。専用の開発版をビルドし、日本語のダーク表示と英語のライト表示で同じ操作を確認できます。モデルやサンプル作品は不要です。

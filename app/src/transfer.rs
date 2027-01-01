@@ -62,6 +62,8 @@ pub struct State {
 pub struct Source {
     path: Option<PathBuf>,
     pub title: String,
+    pub(crate) id: u64,
+    pub(crate) model_end: u32,
     data: Arc<Motion>,
     pub pose: bool,
     pub model: bool,
@@ -74,6 +76,10 @@ pub struct Source {
     pub trailing_bytes: usize,
 }
 impl Source {
+    pub(crate) fn preview_data(&self) -> Option<Arc<Motion>> {
+        (self.model && !self.pose && self.from.is_none()).then(|| self.data.clone())
+    }
+
     pub(crate) fn has_environment(&self) -> bool {
         !self.data.camera.is_empty() || !self.data.lights.is_empty() || !self.data.shadows.is_empty()
     }
@@ -107,7 +113,11 @@ impl Source {
         // per destination on each redraw of the transfer panel.
         let first = first_key(&data).context("モーションにキーがありません")?;
         let last = last_key(&data);
+        // Queue entries can have identical titles, time ranges and key counts.
+        static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
         Ok(Self {
+            id: NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
+            model_end: model_ends(&data).max().unwrap_or(0),
             path,
             title,
             data: Arc::new(data),
@@ -1059,12 +1069,15 @@ impl Plan {
         Ok(true)
     }
 }
-// All tracks are sorted by frame when decoded or extracted. Like first_key,
-// this reads one key per channel, including non-model channels.
-fn last_key(m: &Motion) -> u32 {
+// Sorted tracks need only one lookup each. Camera, light and shadow keys
+// can extend a mixed file beyond the duration of its model animation.
+fn model_ends(m: &Motion) -> impl Iterator<Item = u32> + '_ {
     m.bones.values().filter_map(|v| v.last().map(|k| k.frame))
         .chain(m.faces.values().filter_map(|v| v.last().map(|k| k.frame)))
         .chain(m.switches.last().map(|k| k.frame))
+}
+fn last_key(m: &Motion) -> u32 {
+    model_ends(m)
         .chain(m.camera.last().map(|k| k.frame))
         .chain(m.lights.last().map(|k| k.frame))
         .chain(m.shadows.last().map(|k| k.frame))

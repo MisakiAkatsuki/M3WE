@@ -19,8 +19,10 @@ required-features = ["mmd-io"]
 
 [features]
 mmd-io = []
+mme-runtime = ["wgpu/naga-ir"]
 
 [dependencies]
+sha2 = "0.11"
 tauri = {version="2.9.5",features=["custom-protocol","macos-private-api"]}
 tauri-plugin-updater = { version = "=2.14.1", default-features = false, features = ["native-tls", "system-proxy"] }
 reqwest = { version = "0.13", default-features = false, features = ["native-tls", "system-proxy"] }
@@ -51,7 +53,6 @@ wgpu = { version="=24.0.5", default-features=false, features=["metal"] }
 metal = "0.31"
 foreign-types = "0.5"
 uuid = { version="1", features=["v4"] }
-sha2 = "0.11"
 libc = "0.2"
 plist = "1"
 tar = { version = "0.4", default-features = false }
@@ -80,6 +81,26 @@ debug = 0
 
 [profile.dev.package.m3we]
 opt-level = 2
+
+# Model imports and preview thumbnails run the same codecs as an export.
+# Keep the debugger on the application, not on tight per-pixel loops.
+[profile.dev.package.image]
+opt-level = 3
+
+[profile.dev.package.png]
+opt-level = 3
+
+[profile.dev.package.fdeflate]
+opt-level = 3
+
+[profile.dev.package.flate2]
+opt-level = 3
+
+[profile.dev.package.miniz_oxide]
+opt-level = 3
+
+[profile.dev.package.zune-jpeg]
+opt-level = 3
 
 [profile.release]
 opt-level = 2

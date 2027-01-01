@@ -32,6 +32,7 @@ mod time;
 mod clock;
 mod library;
 mod assets;
+mod motion_audition;
 mod collect;
 mod relocation;
 mod pmd;
@@ -39,9 +40,12 @@ mod keyframes;
 mod audio;
 mod backdrop;
 mod capture;
+#[cfg(all(feature="mme-runtime",any(windows,target_os="macos")))]
+mod fx_editor;
 mod color_check;
 mod output;
 mod model_add;
+mod morph_gallery;
 #[path = "../playback_prepare.rs"]
 mod preparation;
 mod bench;
@@ -106,12 +110,18 @@ enum Mail {
     Files{paths:Vec<PathBuf>,drop_window:Option<&'static str>},
     File {batch:assets::Batch,result:Result<assets::Item>},
     ModelCard(model_add::Ready),
+    MorphImage(morph_gallery::Request),
+    MotionPreview(motion_audition::Request),
     Review {tab:u64,ticket:crate::transfer::ReviewTicket,result:Result<crate::transfer::Plan>},
     Saved {id:u64,rev:u64,result:Result<()>},
     Audio {id:u64,ticket:u64,path:PathBuf,assign:bool,result:Result<crate::sound::Prepared>},
     Background{tab:u64,session:Option<String>,ready:Result<crate::ui::output_tools::ReadyBackdrop>},
     WorkReference{ticket:u64,ready:Result<(PathBuf,crate::export::Plate)>},
     Captured(Result<capture::Ready>),
+    #[cfg(all(feature="mme-runtime",any(windows,target_os="macos")))]
+    Fx { tab:String, request:Value, reply:Reply },
+    #[cfg(all(feature="mme-runtime",any(windows,target_os="macos")))]
+    FxReady(Box<fx_editor::Ready>),
     Catalog(Result<library::ResultSet>),
     Exported(Result<output::Finished>),
     Baked(bakes::Done),
@@ -149,6 +159,24 @@ async fn perform(bridge:tauri::State<'_,Bridge>, tab:Option<String>, action:Acti
     if seek{startup::mark("seek-reply");}
     if expression{startup::mark("expression-reply");}
     result
+}
+
+#[tauri::command]
+async fn edit_fx(window:WebviewWindow,bridge:tauri::State<'_,Bridge>,tab:String,request:Value)->std::result::Result<Value,String>{
+    #[cfg(all(feature="mme-runtime",any(windows,target_os="macos")))]
+    {
+        if window.label()!="main" && !(window.label()=="panel-view" && request["op"]=="input"){
+            return Err("Main window only".into())
+        }
+        let (reply,rx)=oneshot::channel();
+        bridge.tx.send(Mail::Fx{tab,request,reply}).map_err(|_|"Editor closed")?;
+        rx.await.map_err(|_|"Effect interrupted".to_owned())?
+    }
+    #[cfg(not(all(feature="mme-runtime",any(windows,target_os="macos"))))]
+    {
+        let _=(window,bridge,tab,request);
+        Err("FX is unavailable in this build".into())
+    }
 }
 
 #[tauri::command]
@@ -201,7 +229,11 @@ fn run_engine(paths:Vec<PathBuf>, theme:usize, windowed:bool, toon:Option<PathBu
         .manage(bridge.clone())
         .manage(native_menu::Bar::default())
         .manage(updates::Service::new(diagnostic))
-        .invoke_handler(tauri::generate_handler![perform,remember,cut_images,native_menu::sync_menu,help::open_help,access::editing,access::mcp_command,updates::update_control,link_diagnostics::inspect_links,encoder_settings::video_encoder])
+        .invoke_handler(tauri::generate_handler![
+            motion_audition::motion_preview,perform,remember,cut_images,edit_fx,
+            native_menu::sync_menu,help::open_help,access::editing,access::mcp_command,
+            updates::update_control,link_diagnostics::inspect_links,encoder_settings::video_encoder,
+            morph_gallery::morph_image])
         .setup(move |app|{
             if updates::SUPPORTED {
                 app.handle().plugin(tauri_plugin_updater::Builder::new().build())?;
@@ -315,12 +347,17 @@ struct Editor {
     pmd:pmd::Pmd,
     expression:bool,
     expression_return:Option<u64>,
+    motion_preview:Option<motion_audition::Player>,
     review_source:Option<(u64,u32)>,
     composite:composite::Session,
     library:library::Library,
     collection:collect::Session,
     face_lens:u8,
     last_png:Option<PathBuf>,
+    #[cfg(all(feature="mme-runtime",any(windows,target_os="macos")))]
+    fx_task:std::sync::Weak<AtomicBool>,
+    #[cfg(all(feature="mme-runtime",any(windows,target_os="macos")))]
+    scene_effects:fx_editor::Effects,
     exporting:Option<output::Active>,
     render_dirs:std::collections::BTreeMap<u64,PathBuf>,
     last_render:Option<Value>,
@@ -340,6 +377,7 @@ struct Editor {
     recovery:recovery::History,
     loading:std::collections::BTreeSet<u64>,
     models:model_add::Session,
+    gallery:Option<morph_gallery::Gallery>,
     ticket:u64,
     shutdown:bool,
     window: WebviewWindow,
@@ -373,7 +411,8 @@ struct Editor {
 impl Editor {
     fn new(window:WebviewWindow,prefs:stage::Prefs,tx:clock::Inbox)->Self{
         let live=quality::Live::from_prefs(&prefs);
-        Self{window,prefs,tx,dialog:None,plate:Default::default(),work_preview:Default::default(),sequence_player:Default::default(),recompose:false,bench:None,target_image:None,audio:Default::default(),saving:Default::default(),loading:Default::default(),models:Default::default(),ticket:0,shutdown:false,
+        Self{gallery:None,
+            window,prefs,tx,dialog:None,plate:Default::default(),work_preview:Default::default(),sequence_player:Default::default(),recompose:false,bench:None,target_image:None,audio:Default::default(),saving:Default::default(),loading:Default::default(),models:Default::default(),ticket:0,shutdown:false,
              rate:Default::default(),monitor:None,
              handles:handles::Handles::initial(),
              recovery:Default::default(),
@@ -382,12 +421,17 @@ impl Editor {
              panel_names:Default::default(),
              residency:Default::default(),
              last_png:None,
+             #[cfg(all(feature="mme-runtime",any(windows,target_os="macos")))]
+             fx_task:Default::default(),
+             #[cfg(all(feature="mme-runtime",any(windows,target_os="macos")))]
+             scene_effects:Default::default(),
              start_preparation:None,prefetched:None,
              live,
              calculating:Default::default(),
              change:Default::default(),
              pmd:Default::default(),
             composite:Default::default(),
+             motion_preview:None,
              expression:false,expression_return:None,review_source:None,face_lens:0,shot:None,capturing:0,
              library:Default::default(),
              collection:Default::default(),
@@ -395,6 +439,10 @@ impl Editor {
              tabs:vec![Document::new_blank()],index:0,starter:true,play:None,rect:Rect::default(),
              memory:Default::default(),display:None,display_detached:false,gpu:None,owner:None,messages:vec![],toon:None,clipboard:None,serial:0,selection_source:None,connected:false,last_frame:0.,last_title:String::new()}
     }
+    #[cfg(not(all(feature="mme-runtime",any(windows,target_os="macos"))))]
+    fn fx_inputs(&self)->u8 { 0 }
+    #[cfg(not(all(feature="mme-runtime",any(windows,target_os="macos"))))]
+    fn has_scene_fx(&self)->bool { false }
     fn d(&self)->&Document{&self.tabs[self.index]}
     fn dm(&mut self)->&mut Document{&mut self.tabs[self.index]}
     fn add(&mut self,mut tab:Document) {
@@ -439,6 +487,11 @@ impl Editor {
     fn handle(&mut self,msg:Mail) {
         if matches!(msg,Mail::Files{..}|Mail::File{..}|Mail::Audio{..}|Mail::Quit){self.cancel_grab();}
         match msg {
+            #[cfg(all(feature="mme-runtime",any(windows,target_os="macos")))]
+            Mail::Fx{tab,request,reply}=>self.edit_fx(&tab,request,reply),
+            #[cfg(all(feature="mme-runtime",any(windows,target_os="macos")))]
+            Mail::FxReady(ready)=>self.accept_fx(*ready),
+            Mail::MorphImage(request)=>self.morph_image(request),
             Mail::CutImages{tab,revision,reply}=>{
                 let d=self.d();
                 if tab==d.mcp_id.to_string() && revision==d.changed.to_string() && d.is_sequence()
@@ -497,6 +550,7 @@ impl Editor {
                 self.send_state();
             }
             Mail::ModelCard(ready)=>self.receive_model_card(ready),
+            Mail::MotionPreview(request)=>self.preview_motion(request),
             Mail::Review{tab,ticket,result}=>{
                 if let Some(d)=self.tabs.iter_mut().find(|d|d.mcp_id==tab){
                     if let Err(e)=ticket.finish(d,result){self.messages.push(format!("{e:#}"));}

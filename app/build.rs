@@ -70,6 +70,18 @@ fn main() {
     println!("cargo:rustc-env=M3WE_DEV_REVISION={}", dev_revision().unwrap_or_default());
     println!("cargo:rustc-check-cfg=cfg(m3we_ui_check)");
     build_dxr();
+    if env::var_os("CARGO_FEATURE_MME_RUNTIME").is_some() && env::var_os("CARGO_CFG_WINDOWS").is_some() {
+        let sdk = PathBuf::from(env::var_os("M3WE_D3DX9").expect("Set M3WE_D3DX9 to the D3DX9 headers and x64 import library"));
+        println!("cargo:rerun-if-env-changed=M3WE_D3DX9");
+        println!("cargo:rerun-if-changed=src/mme_runtime.cpp");
+        cc::Build::new().cpp(true).std("c++17").static_crt(true).flag("/EHsc")
+            .flag("/utf-8").include(&sdk).file("src/mme_runtime.cpp").compile("mme_runtime");
+        println!("cargo:rustc-link-search=native={}", sdk.display());
+        // The shared Slang renderer and the rest of the editor must start even
+        // when the optional legacy DirectX runtime has never been installed.
+        for lib in ["d3d9", "d3dx9", "user32", "delayimp"] { println!("cargo:rustc-link-lib={lib}"); }
+        println!("cargo:rustc-link-arg-bin=M3WE=/DELAYLOAD:d3dx9_43.dll");
+    }
     println!("cargo:rerun-if-changed=assets/M3WE.svg");
     println!("cargo:rerun-if-changed=assets/M3WE-small.svg");
     println!("cargo:rerun-if-changed=build.rs");

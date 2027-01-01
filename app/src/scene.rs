@@ -523,7 +523,10 @@ fn solve(
             let limits = ik.limits.get(k).copied().flatten();
             let dot = v.dot(u);
             let mut axis = v.cross(u);
-            let mut angle = axis.length().atan2(dot).min(ik.angle);
+            // PMD stores a control weight, not PMX's radian limit. The
+            // effector end of a PMD chain has the smallest angular step.
+            let limit_angle = if m.pmx { ik.angle } else { ik.angle * 4. * (k + 1) as f32 };
+            let mut angle = axis.length().atan2(dot).min(limit_angle);
             if axis.length_squared() < 1e-12 {
                 if let Some((lo, hi)) = limits
                     && step == 0
@@ -533,7 +536,7 @@ fn solve(
                     && to.length_squared() < from.length_squared()
                 {
                     axis = if hi.x <= 0. { Vec3::NEG_X } else { Vec3::X };
-                    angle = ik.angle.min(0.05)
+                    angle = limit_angle.min(0.05)
                 } else if dot < 0. {
                     axis = v.cross(if v.x.abs() < v.y.abs() {
                         Vec3::X

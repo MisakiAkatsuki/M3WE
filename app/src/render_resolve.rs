@@ -3,6 +3,10 @@
 use super::{COLOR, gpu, texture};
 
 fn pipeline(device: &gpu::Device, label: &str, entry: &str) -> gpu::RenderPipeline {
+    for_format(device, label, entry, COLOR)
+}
+
+fn for_format(device: &gpu::Device, label: &str, entry: &str, format: gpu::TextureFormat) -> gpu::RenderPipeline {
     let shader = device.create_shader_module(gpu::include_wgsl!("resolve.wgsl"));
     device.create_render_pipeline(&gpu::RenderPipelineDescriptor {
         label: Some(label),
@@ -16,7 +20,7 @@ fn pipeline(device: &gpu::Device, label: &str, entry: &str) -> gpu::RenderPipeli
         fragment: Some(gpu::FragmentState {
             module: &shader,
             entry_point: Some(entry),
-            targets: &[Some(COLOR.into())],
+            targets: &[Some(format.into())],
             compilation_options: Default::default(),
         }),
         primitive: Default::default(),
@@ -59,6 +63,7 @@ pub(super) fn fine_edges(
     msaa: &super::MultisampleViews,
     target: &gpu::TextureView,
     coverage: bool,
+    fx_color: bool,
 ) {
     const { assert!(super::SAMPLES == 4); }
     let label = "Fine edge resolve";
@@ -73,9 +78,140 @@ pub(super) fn fine_edges(
             ],
         })
     });
-    draw(encoder, label, target, filter, group, u32::from(coverage));
+    draw(encoder, label, target, filter, group, u32::from(coverage) | (u32::from(fx_color)<<1));
 }
 
+
+#[cfg(feature="mme-runtime")]
+#[derive(Clone)]
+pub(crate) struct FxResolve {
+    program: gpu::RenderPipeline,
+    input: gpu::BindGroup,
+}
+#[cfg(feature="mme-runtime")]
+impl FxResolve {
+    pub(crate) fn new(device: &gpu::Device, msaa: &gpu::TextureView) -> Self {
+        let program = pipeline(device, "FX color resolve", "fx_color");
+        let input = device.create_bind_group(&gpu::BindGroupDescriptor {
+            label: Some("FX multisample colors"),
+            layout: &program.get_bind_group_layout(0),
+            entries: &[gpu::BindGroupEntry {binding:1, resource:gpu::BindingResource::TextureView(msaa)}],
+        });
+        Self { program, input }
+    }
+    pub(crate) fn encode(&self, encoder:&mut gpu::CommandEncoder, target:&gpu::TextureView){
+        draw(encoder, "FX color resolve", target, &self.program,&self.input,0);
+    }
+}
+
+// The display copy is still BGRA8. ScriptExternal may need the same
+// composited scene before clamping, including values from additive draws.
+pub(super) const FLOAT_COLOR: gpu::TextureFormat = gpu::TextureFormat::Rgba16Float;
+
+pub(super) struct FloatScene {
+    pub(super) texture: gpu::Texture,
+    pub(super) msaa: Option<gpu::TextureView>,
+    pub(super) color: gpu::TextureView,
+    coverage: std::sync::OnceLock<AdditiveCoverage>,
+    to_display: gpu::RenderPipeline,
+    source: gpu::BindGroup,
+    reduced: Option<FloatReduction>,
+}
+
+pub(super) struct AdditiveCoverage {
+    pub(super) view: gpu::TextureView,
+    pipeline: gpu::RenderPipeline,
+    source: gpu::BindGroup,
+}
+
+impl AdditiveCoverage {
+    pub(super) fn encode(&self, encoder: &mut gpu::CommandEncoder, dest: &gpu::TextureView) {
+        draw(encoder, "FX additive coverage", dest, &self.pipeline, &self.source, 0);
+    }
+}
+
+struct FloatReduction {
+    pipeline: gpu::RenderPipeline,
+    source: gpu::BindGroup,
+    texture: gpu::Texture,
+    view: gpu::TextureView,
+    scale: u32,
+}
+
+impl FloatScene {
+    pub(super) fn new(device: &gpu::Device, extent: gpu::Extent3d, samples: u32, scale: u32) -> Self {
+        use gpu::TextureUsages as Usage;
+        let make = |size| {
+            texture(device, "FX scene", size, FLOAT_COLOR, 1,
+                Usage::RENDER_ATTACHMENT | Usage::TEXTURE_BINDING | Usage::COPY_SRC)
+        };
+        let msaa = (samples > 1).then(|| {
+            texture(device, "FX scene MSAA", extent, FLOAT_COLOR, samples,
+                Usage::RENDER_ATTACHMENT | Usage::TEXTURE_BINDING)
+                .create_view(&Default::default())
+        });
+        let texture = make(extent);
+        let color = texture.create_view(&Default::default());
+        let bind = |p: &gpu::RenderPipeline| device.create_bind_group(&gpu::BindGroupDescriptor {
+            label: Some("FX scene input"),
+            layout: &p.get_bind_group_layout(0),
+            entries: &[gpu::BindGroupEntry {
+                binding: 0,
+                resource: gpu::BindingResource::TextureView(&color),
+            }],
+        });
+        let to_display = pipeline(device, "FX scene display", "float_scene");
+        let source = bind(&to_display);
+        let reduced = (scale > 1).then(|| {
+            let size = gpu::Extent3d { width: extent.width / scale, height: extent.height / scale, ..extent };
+            let pipeline = for_format(device, "FX scene reduction", "float_scene", FLOAT_COLOR);
+            let source = bind(&pipeline);
+            let texture = make(size);
+            let view = texture.create_view(&Default::default());
+            FloatReduction { pipeline, source, texture, view, scale }
+        });
+        Self { texture, msaa, color, to_display, source, reduced, coverage: Default::default() }
+    }
+
+    // Apply the additive coverage rule once per camera, before any grading,
+    // plate or transition can change RGB. Reuse the stage's MSAA attachment.
+    pub(super) fn additive(&self, device: &gpu::Device) -> &AdditiveCoverage {
+        self.coverage.get_or_init(|| {
+            use gpu::TextureUsages as Usage;
+            let (entry, binding, view) = match &self.msaa {
+                Some(view) => ("float_coverage_msaa", 1, view.clone()),
+                None => ("float_coverage", 0,
+                    texture(device, "FX additive input", self.texture.size(), FLOAT_COLOR, 1,
+                        Usage::RENDER_ATTACHMENT | Usage::TEXTURE_BINDING)
+                        .create_view(&Default::default())),
+            };
+            let pipeline = for_format(device, "FX additive coverage", entry, FLOAT_COLOR);
+            let source = device.create_bind_group(&gpu::BindGroupDescriptor {
+                label: Some("FX additive samples"),
+                layout: &pipeline.get_bind_group_layout(0),
+                entries: &[gpu::BindGroupEntry {
+                    binding, resource: gpu::BindingResource::TextureView(&view),
+                }],
+            });
+            AdditiveCoverage { view, pipeline, source }
+        })
+    }
+
+    pub(super) fn encode(&self, encoder: &mut gpu::CommandEncoder, display: Option<&gpu::TextureView>) {
+        if let Some(view) = display {
+            draw(encoder, "FX scene display", view, &self.to_display, &self.source, 1);
+        }
+        if let Some(r) = &self.reduced {
+            draw(encoder, "FX scene reduction", &r.view, &r.pipeline, &r.source, r.scale);
+        }
+    }
+    pub(super) fn view(&self) -> &gpu::TextureView {
+        self.reduced.as_ref().map_or(&self.color, |r| &r.view)
+    }
+    pub(super) fn result(&self) -> &gpu::Texture {
+        self.reduced.as_ref().map_or(&self.texture, |r| &r.texture)
+    }
+}
 
 pub(super) struct Reduction {
     pub output: gpu::Texture,

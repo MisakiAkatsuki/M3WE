@@ -30,6 +30,12 @@ mod language;
 mod lip;
 mod locations;
 mod mcp;
+#[cfg(all(windows, feature = "mme-runtime"))]
+mod mme_runtime;
+#[cfg(all(feature="mme-runtime", any(windows, target_os="macos")))]
+mod mme_portable;
+#[cfg(all(feature="mme-runtime", target_os="macos"))]
+use mme_portable as mme_runtime;
 mod model;
 mod motion;
 mod motion_path;
@@ -61,27 +67,9 @@ mod viewport;
 mod corrections;
 mod vsq;
 use anyhow::{Context, Result, ensure};
-use image::ImageEncoder;
 use std::io::Write;
-use std::{fs::File, io::BufWriter, path::Path, time::Instant};
-fn save_png(p: &Path, mut bgra: Vec<u8>, w: u32, h: u32) -> Result<()> {
-    ensure!(
-        p.extension().is_some_and(|e| e.eq_ignore_ascii_case("png")),
-        "PNGの新しい保存先を指定してください"
-    );
-    for pixel in bgra.chunks_exact_mut(4) {
-        pixel.swap(0, 2)
-    }
-    let mut file = BufWriter::new(File::create_new(p)?);
-    image::codecs::png::PngEncoder::new(&mut file).write_image(
-        &bgra,
-        w,
-        h,
-        image::ExtendedColorType::Rgba8,
-    )?;
-    file.flush()?;
-    Ok(())
-}
+use std::{path::Path, time::Instant};
+use frame_png::save_png;
 fn cli_arguments<T>(args: Result<T>) -> T {
     match args {
         Ok(value) => value,
@@ -129,6 +117,32 @@ fn sequence_ae_audio_requires_an_explicit_copy_request() -> Result<()> {
 }
 
 fn cli(args: &[String]) -> Result<()> {
+    #[cfg(feature="mme-runtime")]
+    if args.first().is_some_and(|x|x=="--mme-check"){
+        return mme_portable::check::cli(&args[1..]);
+    }
+    #[cfg(feature="mme-runtime")]
+    if args.starts_with(&["--mcp".into(),"--project".into()]){
+        return mme_portable::check::server(&args[2..]);
+    }
+    #[cfg(feature="mme-runtime")]
+    if args.first().is_some_and(|x|x=="--mme-link"){
+        return mme_portable::output::link_command(&args[1..])
+    }
+    #[cfg(feature="mme-runtime")]
+    let trust_fx=args.len()>=4 && matches!(args[0].as_str(),"--export"|"--render"|"--sequence"|"--preview")
+        && args.last().is_some_and(|v|v=="--trust-fx");
+    #[cfg(feature="mme-runtime")]
+    let args=if trust_fx{&args[..args.len()-1]}else{args};
+
+    #[cfg(all(windows, feature = "mme-runtime"))]
+    if args.first().is_some_and(|s| s == "--mme-portable") {
+        return mme_portable::run(&args[1..]);
+    }
+    #[cfg(all(any(windows, target_os="macos"), feature = "mme-runtime"))]
+    if args.first().is_some_and(|s| s == "--mme-render") {
+        return mme_runtime::run(&args[1..]);
+    }
     if args == ["--version"] {
         println!("{}", desktop::product_version());
         return Ok(())
@@ -220,6 +234,15 @@ fn cli(args: &[String]) -> Result<()> {
         println!(
             "M3WE [--dark | --light] [--windowed] [SCENE ...]\n--inspect SCENE\n--dialogue SCENE NEW_FILE.m3we MODEL START DURATION READING\n--list-dialogue SCENE MODEL\n--export SCENE CONFIG.json DEST\n--preview SCENE CONFIG.json NEW.png [SAMPLE_INDEX] [MATTE_ACTOR | ground | ground-N | stage | models | shadow-N | map-NAME]\n--save-as SCENE NEW_FILE.m3we [--thumbnail]\n--render SCENE IMAGE.png [FRAME]\n--sequence SCENE NEW_DIR START END [--ae [--with-wav]]\n--bench SCENE [FRAMES]\n--ui-bench SCENE NEW_FILE.json [FRAMES] [--full-hd]"
         );
+        #[cfg(all(any(windows, target_os="macos"), feature = "mme-runtime"))]
+        {
+            println!("{}", mme_runtime::USAGE);
+            #[cfg(windows)]
+            println!("{}", mme_portable::USAGE);
+            println!("--render、--sequence、--export、--preview の末尾に --trust-fx を付けると、確認済みの作品の FX を今回だけ実行します。");
+            println!("{}",mme_portable::check::USAGE);
+            println!("--mme-link PROJECT.m3we allow|revoke [SCENE_ID]  このコンピューターで AE からの FX 実行を許可・解除します。");
+        }
         println!("--sequence の AE 連携で元の WAV をコピーする場合は --ae --with-wav を指定してください。");
         println!("--export で JSX のみを保存する場合は設定の ae と ae_data.scriptOnly を true にし、出力先に .jsx を指定してください。");
         if args.len() != 1 {
@@ -407,6 +430,10 @@ fn cli(args: &[String]) -> Result<()> {
         s=doc.scene;
         settings=project::Settings{job:doc.output,cache:doc.cache,work_ranges:doc.work_ranges,..Default::default()};
     }
+    #[cfg(feature="mme-runtime")]
+    if trust_fx {
+        mme_portable::output::assign(&mut settings.job,|_|mme_portable::output::Access::Explicit);
+    }
     let mut cache = settings.cache.clone();
     cache.validate(&s)?;
     println!(
@@ -506,6 +533,8 @@ fn cli(args: &[String]) -> Result<()> {
         merge(&mut config, overrides);
         let mut job: export::Job = serde_json::from_value(config)?;
         job.reel=settings.job.reel.clone();
+        #[cfg(feature="mme-runtime")]
+        if trust_fx {job.fx_access=mme_portable::output::Access::Explicit;}
         job.detected_toon=settings.job.detected_toon.clone();
         job.omit_scene_audio=mute;
         if job.ae { job.ae_ranges = settings.work_ranges; }

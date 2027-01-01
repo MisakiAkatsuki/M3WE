@@ -12,6 +12,12 @@ dialog.model-add::backdrop{background:#0a101a55}
 .model-files-head,.model-info-head,.model-add-actions,.model-add-actions label{display:flex;gap:8px;align-items:center;color:var(--soft)}
 .model-files-head{flex:none;min-height:24px;margin-inline:4px}
 .model-files-head b,.model-info-head strong{color:var(--text)}
+.model-info-head{min-width:0}
+.model-info-head strong{min-width:0}
+.model-load{display:flex;align-items:center;gap:10px;white-space:nowrap;font-size:12px;font-variant-numeric:tabular-nums}
+.model-load progress{width:clamp(48px,12vw,140px);height:5px;appearance:none;border:0;border-radius:5px;overflow:hidden;background:var(--line);accent-color:var(--accent)}
+.model-load progress::-webkit-progress-bar{background:var(--line)}
+.model-load progress::-webkit-progress-value{background:var(--accent);border-radius:inherit}
 .model-files-list{flex:1;overflow:auto;display:flex;flex-direction:column;gap:4px}
 button.candidate{height:66px;gap:10px;border-radius:var(--radius);padding:6px 10px 6px 6px;background:transparent;text-align:left;justify-content:flex-start}
 .model-filename{flex:1;min-width:0;display:grid;gap:3px}

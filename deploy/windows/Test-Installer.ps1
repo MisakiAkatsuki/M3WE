@@ -48,6 +48,7 @@ function Invoke-Package([string]$file,[string[]]$arguments){
 }
 $null=[IO.Directory]::CreateDirectory($work)
 Invoke-Package $installer @('/S','/NS',"/D=$install")
+& "$PSScriptRoot/Prepare-MME.ps1" -VerifyDirectory $install
 Confirm-Explorer
 if ((Get-Item -LiteralPath $appPath).GetValue('') -ine $exe) { throw 'Incorrect App Paths entry' }
 if ((Get-Item -LiteralPath $assoc).GetValue('') -ne 'M3WE.Project') {throw 'Incorrect association'}
@@ -59,6 +60,7 @@ Invoke-Package $exe @('--blank',('"{0}"' -f $scene))
 $original=(Get-FileHash -LiteralPath $scene).Hash
 # An in-place upgrade must not remember itself as the previous application.
 Invoke-Package $installer @('/S','/NS','/UPDATE',"/D=$install")
+& "$PSScriptRoot/Prepare-MME.ps1" -VerifyDirectory $install
 Confirm-Explorer
 $command=(Get-Item -LiteralPath 'HKCU:\Software\Classes\M3WE.Project\shell\open\command').GetValue('')
 if ($command -ine ('"'+$exe+'" "%1"')) {throw 'Incorrect association command after update'}
