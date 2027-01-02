@@ -3,4 +3,4 @@
 .adjust-grid>div span:last-child{text-align:right;font-variant-numeric:tabular-nums}
 .adjust-grid>b{padding-block:4px;color:var(--soft);font-weight:500}
 .adjust-grid .number{width:100%}
-.adjust-error{color:var(--orange,var(--text))}
+.tool-panel .adjust-error{color:var(--danger)}

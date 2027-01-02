@@ -135,7 +135,7 @@ export function AdjustPanel({s,kind}:{s:Workspace,kind:string}){
     {layers?<Corrections s={s}/>:<>
       {clean&&<p>{t('値、補間、物理演算の設定が同じキーが続く場合に、削除しても動きが変わらないキーだけを取り除きます。','When consecutive keys have the same values, interpolation and physics settings, only keys that can be removed without changing the motion are deleted.')}</p>}
       {v&&(selection?<ExportChoice v={v} set={set}/>:<Fields kind={kind} v={v} set={set}/>)}
-      {review?.error&&<p className="adjust-error" role="alert">{review.error}</p>}
+      <p className="tool-feedback adjust-error" role="alert">{review?.error}</p>
       <div className="strip"><span className="spring"/>
         <button onClick={()=>pane.set(null)}>{t('キャンセル','Cancel')}</button>
         <button disabled={!v?.count||busy||review?.id!==id||!!review?.error} className={clean?'danger':'prominent'} onClick={apply}>

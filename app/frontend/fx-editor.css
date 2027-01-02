@@ -10,26 +10,25 @@
 @container dock (max-width:190px){
   #scene-fx-add span,#scene-fx-edit svg { display:none }
 }
-#fx-editor { --fx-column:88px; --fx-unit:14px }
+#fx-editor { --fx-column:88px; --fx-unit:14px; height:min(720px,100dvh - 32px) }
 #fx-editor>header { padding-inline:16px 8px; font-size:16px }
-#fx-editor>.tool-content { padding:16px; scrollbar-gutter:auto }
+#fx-editor>.tool-content { flex:1; padding:16px; scrollbar-gutter:auto }
 #fx-editor>.tool-actions { padding:12px 16px }
 #fx-editor>.tool-actions>button { min-width:104px; height:32px }
 #fx-editor section { padding:0; border:none }
-.fx-grid { display:grid; grid-template-columns:minmax(0,1fr) minmax(336px,36%); align-items:start; gap:32px; position:relative }
+.fx-grid { display:grid; grid-template-columns:minmax(0,1fr) minmax(336px,36%); gap:32px; position:relative }
 .fx-grid::before { content:""; position:absolute; top:0; bottom:0; right:calc(max(336px,36%) + 16px); width:1px; background:var(--line) }
 #fx-editor .fx-left { min-width:0; gap:8px }
-.fx-display { display:grid; place-items:center; height:clamp(190px,43dvh,360px); background:var(--desk); color:var(--soft); border-radius:var(--radius); overflow:hidden; text-align:center }
+.fx-display { display:grid; grid-template: minmax(0,1fr) / minmax(0,1fr); place-items:center; background:var(--desk); color:var(--soft); border-radius:var(--radius); overflow:hidden; text-align:center }
 .fx-display img { width:100%; height:100%; min-width:0; min-height:0; object-fit:contain; grid-area:1/1 }
-.fx-display[aria-busy=true] img { opacity:.62 }
 .fx-strip,.fx-session,.fx-assignment-head,.fx-value { display:flex; align-items:center; gap:var(--gap) }
 .fx-session,.fx-assignment-head { justify-content:space-between; gap:8px }
 .fx-session button { flex:none }
 .fx-grid input[type=range] { flex:1; min-width:42px; padding:0; height:18px; accent-color:var(--accent) }
 .fx-strip input[type=range] { margin-inline:4px }
 .fx-grid input[type=number] { width:68px; font-variant-numeric:tabular-nums; text-align:right; padding-inline:4px }
-.fx-controls { min-width:0; min-height:0; max-height:calc(100dvh - 162px); margin-right:-16px; padding-right:16px;
-  overflow:auto; overscroll-behavior:contain; overflow-anchor:none }
+.fx-side { display:flex; flex-direction:column; gap:8px }
+.fx-controls { overflow:auto; overscroll-behavior:contain; overflow-anchor:none }
 .fx-controls fieldset { display:grid; grid-template-columns:minmax(0,1fr); min-width:0; gap:8px; padding:0; border:0; margin:0 }
 #fx-editor .fx-row { display:grid; grid-template-columns:var(--fx-column) minmax(0,1fr); gap:8px; align-items:center; min-width:0; min-height:var(--row); white-space:nowrap }
 .fx-row :is(input[type=text],select) { width:100%; min-width:0; text-overflow:ellipsis }
@@ -58,7 +57,7 @@
 .fx-targets { overflow-wrap:anywhere; white-space:pre-wrap; line-height:1.5; user-select:text; color:var(--soft) }
 .fx-targets strong { color:var(--text); margin-inline-end:4px }
 .fx-note,.fx-status { color:var(--soft); line-height:1.5 }
-.fx-status { margin-right:auto; font-variant-numeric:tabular-nums }
+.fx-status { display:flex; gap:16px; margin-right:auto; font-variant-numeric:tabular-nums }
 .fx-error,.fx-result { overflow-wrap:anywhere; white-space:pre-wrap; max-height:110px; overflow:auto; user-select:text; line-height:1.5 }
 .fx-error { color:var(--danger) }
 #fx-editor .fx-order { display:grid; grid-template-columns:minmax(0,1fr); gap:4px; min-width:0; border-top:1px solid var(--line); padding-top:8px }
@@ -71,12 +70,23 @@
 .fx-layer[aria-pressed=true] { border-color:var(--accent); background:color-mix(in srgb,var(--accent) 16%,var(--panel)) }
 .fx-layer span:first-child,.fx-layer small { color:var(--soft) }
 @media(min-width:761px) {
-  .fx-left:has(.fx-layer:nth-of-type(3)) .fx-display { height:clamp(175px,32dvh,285px) }
+  .fx-grid { flex:1; grid-template-rows:minmax(0,1fr) }
+  .fx-left { overflow:auto; overscroll-behavior:contain }
+  .fx-left>* { flex:none }
+  .fx-display { flex:1; min-height:150px }
+  .fx-controls { flex:1; scrollbar-gutter:stable }
+  .fx-side>.fx-error,.fx-side>.fx-result { flex:none }
+}
+@media(max-width:880px) {
+  .fx-status>span:first-child:not(:only-child) { display:none }
 }
 @media(max-width:760px) {
   .fx-grid { grid-template-columns:minmax(0,1fr); gap:16px }
   .fx-grid::before { content:none }
-  .fx-controls { overflow:visible; margin:0; padding:0; max-height:none }
+  .fx-controls { overflow:visible }
   .fx-display { height:200px }
+}
+@media(max-width:700px) {
   #fx-editor .tool-actions { flex-wrap:wrap }
+  .fx-status { flex-basis:100% }
 }

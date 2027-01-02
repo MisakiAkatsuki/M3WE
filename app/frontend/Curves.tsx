@@ -149,7 +149,7 @@ export function EasePanel({s}:{s:Workspace}){
         }}/>
       <Btn icon="plus" tip={t('表示中の曲線を登録','Save active curve')+'　'+next} disabled={saving||duplicate} onClick={register}>{t('登録','Save')}</Btn>
     </div>
-    {duplicate&&<p className="faint">{t('同じ名前のプリセットがあります。別の名前を入力してください。','Choose a different preset name.')}</p>}
+    <p className="ease-validation" role="alert">{duplicate&&t('同名のプリセットがあります。','Preset name already in use.')}</p>
     {Object.entries(named).map(([key,a])=><div className="ease-saved" key={key}>
       {key===remove?<><span className="text">{key}</span><span className="spring"/><button onClick={()=>confirm(null)}>{t('戻る','Cancel')}</button>
         <button className="danger" onClick={async()=>{if(await save(key))confirm(null)}}>{t('削除','Delete')}</button></>:

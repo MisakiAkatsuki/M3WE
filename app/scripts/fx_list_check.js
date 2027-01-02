@@ -213,6 +213,19 @@ void (async()=>{
       await wait('restore effect',()=>get('.fx-display img')?.naturalWidth&&get('.fx-display img').src===image)
       check(!get('#fx-engine')&&get('#fx-editor').scrollWidth<=get('#fx-editor').clientWidth+1,'Automatic preview layout')
       pass('preview and compare')
+      const layout=()=>['#fx-editor','.fx-display','#fx-frame','#fx-add','#fx-opacity','.fx-resources summary','#fx-preview','#fx-apply'].flatMap(selector=>{
+        const {x,y,width,height}=get(selector).getBoundingClientRect()
+        return [x,y,width,height]
+      })
+      const positions=layout(),opacity=get('#fx-opacity').value
+      await set('#fx-opacity',opacity==='80'?'90':'80')
+      await wait('previous result',()=>get('#fx-after').disabled)
+      check(get('.fx-display img').src===image,'Keep previous picture')
+      check(layout().every((v,i)=>Math.abs(v-positions[i])<1),'Stable layout during edit')
+      await set('#fx-opacity',opacity)
+      await wait('restored preview',()=>get('#fx-after[aria-pressed=true]'))
+      check(layout().every((v,i)=>Math.abs(v-positions[i])<1),'Stable layout after edit')
+      pass('stable preview while editing opacity')
       await shot(2)
       await click('fx-apply')
       const live=await wait('live',async()=>!get('#fx-editor')&&(await state()).fxLive&&state())

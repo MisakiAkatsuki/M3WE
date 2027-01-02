@@ -108,11 +108,11 @@ export function WorkBackdrop({s,initial}:{s:Workspace,initial?:'solid'|'pick'}){
   const patch=(p:Args)=>change('placeReference',p)
   const use=(mode:Mode)=>mode==='reference'&&!l?change('openReference'):setMode(mode)
   return <PreviewDialog tool="work" s={s} title={workTitle()} initial={initial}
-    disabled={b.loading} video={b.mode==='reference'?l?.movie:b.mode==='output'&&s.backdrop.primary?.movie}>
+    disabled={b.loading} status={b.loading?t('読み込み中…','Loading…'):''}
+    video={b.mode==='reference'?l?.movie:b.mode==='output'&&s.backdrop.primary?.movie}>
     <Switch label={workTitle()} className="work-background-mode" value={b.mode} change={use} options={[
       ['output',same()],['solid',solid()],['reference',t('画像・動画','Image or video')]
     ]}/>
-    {b.loading&&<p role="status">{t('読み込み中…','Loading…')}</p>}
     {b.mode==='output'?<>
       <p>{t('出力カメラと同じ背景を表示します。','The work view uses the output camera’s background.')}</p>
       <p>{t('トレース用の画像や動画をここにドロップできます。','Drop an image or video here to trace it.')}</p>
@@ -157,8 +157,8 @@ export function Backdrop({s}:{s:Workspace}){
     </section>
   }
   const options=[t('なし','None'),t('カメラ（全画面）','Camera (full frame)'),t('カメラ（4:3）','Camera (4:3)'),t('背景動画','Movie')]
-  return <PreviewDialog tool="background" s={s} title={t('出力の背景','Output background')} disabled={b.loading} video={b.primary?.movie}>
-    {b.loading&&<p role="status">{t('読み込み中…','Loading…')}</p>}
+  return <PreviewDialog tool="background" s={s} title={t('出力の背景','Output background')} disabled={b.loading}
+    status={b.loading?t('読み込み中…','Loading…'):''} video={b.primary?.movie}>
     <div className="strip">
       <label><input type="checkbox" checked={b.active} onChange={()=>change('toggle')}/>{t('背景を表示','Show background')}</label>
       <span className="spring"/>

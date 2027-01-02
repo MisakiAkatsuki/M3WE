@@ -1,5 +1,23 @@
 # M3WE の変更履歴
 
+## 20270102.2
+
+### 日本語
+
+- 「MMEエフェクト」で不透明度や表示フレームを変更すると、案内の表示に合わせてプレビューやボタンの位置がずれる不具合を修正しました。
+- MMEのプレビューを更新するたびに画像が一瞬薄くなる不具合を修正しました。
+- 表情キーの一括編集やキーの調整中に、処理結果や警告が表示されると入力欄やボタンの位置がずれる不具合を修正しました。
+- シーン、レイアウト、補間プリセットの名前が重複したときに、警告の表示で入力欄や一覧の位置がずれる不具合を修正しました。
+- 背景の設定画面と「色と白飛びを確認」で、読み込み中の表示によって画面の配置が変わる不具合を修正しました。
+
+### English
+
+- Fixed an issue in MME effects where the preview and buttons shifted when a message appeared after changing the opacity or preview frame.
+- Fixed a brief flash that made the image appear faded each time the MME preview refreshed.
+- Fixed an issue where results or warnings moved input fields and buttons while batch editing morph keys or adjusting keys.
+- Fixed an issue where duplicate name warnings shifted fields or lists when naming scenes, layouts or curve presets.
+- Fixed layout shifts caused by loading messages in the background settings and Inspect color and clipping dialogs.
+
 ## 20270102.1
 
 ### 日本語

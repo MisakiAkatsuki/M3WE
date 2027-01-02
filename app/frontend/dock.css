@@ -93,3 +93,7 @@ button.grip:active{cursor:grabbing}
 .layout-list button:not([aria-pressed=true]):not(:hover){background:transparent}
 .layout-list small{color:var(--soft);font-size:11px}
 .layout-name input{flex:1;min-width:0}
+.layout-validation{min-height:1.65em}
+button.layout-apply{display:inline-grid;place-items:center}
+.layout-apply span{grid-area:1/1}
+.layout-apply [aria-hidden]{visibility:hidden}

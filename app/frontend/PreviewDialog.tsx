@@ -11,7 +11,7 @@ import './preview-dialog.css'
 type Tool='work'|'background'|'quality'|'ground'|'paths'|'bone'|'camera'
 type Props=Omit<ComponentProps<typeof Dialog>,'preview'|'footer'|'width'>&{
   s:Workspace,tool:Tool,video?:boolean,compare?:boolean,overlay?:ReactNode,disabled?:boolean,
-  submit?:()=>Promise<boolean>,confirm?:string,initial?:'pick'|'solid',input?:Args
+  submit?:()=>Promise<boolean>,confirm?:string,initial?:'pick'|'solid',input?:Args,status?:string
 }
 type Transport={frame:number,seek:(frame:number)=>void,commit:(next:()=>void)=>void}
 const context=createContext<Transport|null>(null)
@@ -81,7 +81,7 @@ function useSurface(tool:Tool,tab:string,initial:Props['initial']){
 }
 
 export function PreviewDialog({s,tool,video=false,compare=true,overlay,disabled,submit,confirm,initial,input,
-  children,close=()=>pane.set(null),...dialog}:Props){
+  children,close=()=>pane.set(null),status,...dialog}:Props){
   const {surface,ready,request,active}=useSurface(tool,s.tab,initial)
   const [frame,show]=useState(()=>Math.floor(clock.get().at)),[playing,play]=useState(false)
   const [original,before]=useState(false),[busy,wait]=useState(false)
@@ -185,6 +185,7 @@ export function PreviewDialog({s,tool,video=false,compare=true,overlay,disabled,
   </div>
   return createPortal(<context.Provider value={{frame,seek,commit:next=>void finish(true,next)}}>
     <Dialog {...dialog} close={cancel} width={tool==='quality'||tool==='paths'?944:904} preview={preview} footer={<>
+      {status!=null&&<span className="spring" role="status">{status}</span>}
       <button disabled={busy} onClick={cancel}>{t('キャンセル','Cancel')}</button>
       <button className="prominent" disabled={!ready||busy||disabled} onClick={()=>void finish(true)}>{confirm??'OK'}</button>
     </>}>

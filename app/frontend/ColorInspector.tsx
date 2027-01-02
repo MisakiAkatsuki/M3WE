@@ -213,7 +213,7 @@ export function ColorInspector({s}:{s:Workspace}){
       <strong>{displayColors[profile]}</strong>
       <b>{view}</b>
       <span>{t('表示用の色変換を適用する前の8ビット値です。書き出す色は変わりません。','Values are 8-bit samples before display conversion. Export colors are unchanged.')}</span>
-      {busy&&<span role="status">{t('読み込み中…','Loading…')}</span>}
+      <span role="status">{busy?t('読み込み中…','Loading…'):''}</span>
     </div>
     {!!problem&&<div role="alert" className="warn">{problem}</div>}
     {frame&&<Inspector frame={frame} png={png} split={split} setSplit={setSplit}/>}

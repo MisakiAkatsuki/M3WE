@@ -156,10 +156,11 @@ export function FxEditor({s,adding}:{s:Workspace,adding:boolean}){
   const submit=<T,>(op:string,settings?:unknown)=>invoke<T>('edit_fx',{tab:s.tab,request:{op,settings,revision:s.revision}})
   const key=JSON.stringify([s.revision,frame,layers])
   const clean=after?.key===key
-  const targets=clean?after?.targets?.filter(v=>v.layer===active):undefined
   const knownTargets=useRef(new Map<string,TargetNote[]>())
   const unresolved=useRef(new Map<string,string[]>())
   const targetKey=(o:Options,index=active)=>JSON.stringify([index,o.file,o.root])
+  // Frame and parameter edits invalidate the picture, not the FX's list of targets.
+  const targets=knownTargets.current.get(targetKey(opts))
   const bindings=opts.assignments??[]
   const hasBase=before?.key===s.revision&&before.frame===frame
   const picture=showBase&&hasBase?before:after
@@ -249,7 +250,7 @@ export function FxEditor({s,adding}:{s:Workspace,adding:boolean}){
           knownTargets.current.set(targetKey(o,i),r.targets?.filter(v=>v.layer===i)??[])
           unresolved.current.set(targetKey(o,i),r.missingControllers?.filter(([layer])=>layer===i).map(([,name])=>name)??[])
         })
-        setAfter({image:r.image,key,frame,targets:r.targets});base(false)
+        setAfter({image:r.image,key,frame});base(false)
       }
     }catch(e){fail(String(e))}
     finally{pending(undefined)}
@@ -265,11 +266,14 @@ export function FxEditor({s,adding}:{s:Workspace,adding:boolean}){
       <button type="button" onClick={()=>void browse(field)} aria-label={label+' '+t('を選択','Browse')}>{t('参照…','Browse…')}</button></div>
   </div>
   const selectFrame=(v:number)=>{seek(Math.round(Math.max(0,Math.min(s.end,v))));base(false);fail('')}
+  const previewNote=!picture||showBase?'':!clean?t('前回の結果です。プレビューで更新できます。','Previous result. Select Preview to refresh.'):
+    fromRange?t(startAt+'Fからの連続プレビュー','Sequential preview from frame '+startAt):''
   return <Dialog title={t('MMEエフェクト','MME effects')} id="fx-editor" width={1040} close={close}
     footer={<>
       <span className="fx-status" role="status">{busy==='export'?(progress==null?t('出力先を選んで描画','Choose a destination to render'):progress+' / '+last+' F'):
         busy==='preview'&&fromRange&&progress!=null?progress+' / '+frame+' F':
-        busy==='stop'?t('停止中…','Stopping…'):busy==='apply'?t('FXを準備中…','Preparing FX…'):busy&&busy!=='pick'?t('描画中…','Rendering…'):s.size.join(' × ')}</span>
+        busy==='stop'?t('停止中…','Stopping…'):busy==='apply'?t('FXを準備中…','Preparing FX…'):busy&&busy!=='pick'?t('描画中…','Rendering…'):
+        <><span>{s.size.join(' × ')}</span>{previewNote&&<span>{previewNote}</span>}</>}</span>
       <button onClick={close} disabled={busy==='pick'||busy==='stop'}>{busy?t('停止','Stop'):t('閉じる','Close')}</button>
       <button id="fx-preview" type="button" disabled={!ready} onClick={()=>void run('preview')}>{t('プレビュー','Preview')}</button>
       <button id="fx-apply" type="button" disabled={!ready} className="prominent" onClick={()=>void run('apply')}>{t('シーンに適用','Apply to scene')}</button>
@@ -286,8 +290,6 @@ export function FxEditor({s,adding}:{s:Workspace,adding:boolean}){
           <input type="range" aria-label={t('表示フレーム','Preview frame')} min={0} max={s.end} value={frame} disabled={!!busy} onChange={e=>selectFrame(Number(e.target.value))}/>
           <input id="fx-frame" type="number" aria-label={t('フレーム','Frame')} min={0} max={s.end} value={frame} disabled={!!busy} onChange={e=>selectFrame(Number(e.target.value))}/>F
         </div>
-        {clean&&!showBase&&fromRange&&<span className="fx-note">{t(startAt+'Fからの連続プレビュー','Sequential preview from frame '+startAt)}</span>}
-        {picture&&!showBase&&!clean&&<span className="fx-note">{t('前回の結果です。プレビューで更新できます。','Previous result. Select Preview to refresh.')}</span>}
         <section className="fx-order" aria-label={t('エフェクトの適用順','Effect order')}>
           <div className="fx-order-head">
             <span>{t('適用順','Effect order')}{multi&&t('（'+layers.length+'件）',' ('+layers.length+')')}</span>
@@ -310,16 +312,8 @@ export function FxEditor({s,adding}:{s:Workspace,adding:boolean}){
           <span className="fx-note">{s.fxLive?t('シーンに'+savedCount+'件を適用中','Active in scene ('+savedCount+')'):t('再開するには「シーンに適用」','Select Apply to scene to reactivate')}</span>
           <button id="fx-remove" disabled={!!busy} type="button" onClick={()=>void run('remove')}>{t('シーンから外す','Remove from scene')}</button>
         </div>}
-        {err&&<div className="fx-error" role="alert">{err}</div>}
-        {!!warnings.length&&<div className="fx-error" role="alert">
-          <div>{applied?t('シーンに適用しました。一部の処理を実行できませんでした。','Applied to the scene. Some operations could not run.'):t('一部の描画処理を実行できませんでした。','Some rendering operations could not run.')}</div>
-          {warnings.map((d,i)=><details key={i} open={i===0}>
-            <summary>{d.layer} · {d.file} · {d.name} ({d.stage})</summary>
-            <div>{d.reason}</div>
-          </details>)}
-        </div>}
-        {result&&<div className="fx-result">{t('保存しました','Saved')} · {result.written} PNG<br/>{result.folder}</div>}
       </section>
+      <div className="fx-side">
       <div className="fx-controls"><fieldset disabled={!!busy}>
         {path('file',t('エフェクト','Effect')+(multi?' '+(active+1):''),'.fx / .x')}
         <label className="fx-row">{t('倍率','Scale')}<span className="fx-value"><input type="number" id="fx-scale" step="any" value={opts.scale} onChange={e=>change({scale:e.target.value})}/><span>×</span></span></label>
@@ -327,7 +321,7 @@ export function FxEditor({s,adding}:{s:Workspace,adding:boolean}){
           <input type="range" aria-label={t('不透明度','Opacity')} min={0} max={100} value={opts.opacity} onChange={e=>change({opacity:e.target.value})}/>
           <input type="number" id="fx-opacity" step="any" value={opts.opacity} onChange={e=>change({opacity:e.target.value})}/><span>%</span>
         </div></div>
-        {(!!bindings.length||targets?.length!==0)&&<Assignments rows={bindings} targets={knownTargets.current.get(targetKey(opts))??[]} actors={s.actors}
+        {(!!bindings.length||targets?.length!==0)&&<Assignments rows={bindings} targets={targets??[]} actors={s.actors}
           update={assignments=>change({assignments:assignments.length?assignments:undefined})}
           browse={i=>void browse('material',undefined,i)}/>}
         <details className="fx-resources"><summary>{t('参照先とパラメーター','Resources and parameters')}</summary>
@@ -347,14 +341,24 @@ export function FxEditor({s,adding}:{s:Workspace,adding:boolean}){
               <input id="fx-last" aria-label={t('終了','End')} type="number" min={0} max={s.end} value={last} onChange={e=>setRange([first,Math.trunc(Number(e.target.value))])}/><span>F</span>
             </div>
           </div>
-          {!validRange&&<span className="fx-error">{t('開始と終了を確認してください。','Check the export range.')}</span>}
           <button id="fx-history" type="button" disabled={!ready||first<0||first>frame} onClick={()=>{void run('preview',first)}} title={t('炎や残像など、前のフレームを使うFXを順番に計算します。','Compute effects that use earlier frames, such as flames or trails.')}>
             {t(first+'Fから'+frame+'Fまでプレビュー','Preview frames '+first+'–'+frame)}
           </button>
-          {first>frame&&<span className="fx-error">{t('開始を表示フレーム以前にしてください。','Start at or before the preview frame.')}</span>}
           <button id="fx-export" type="button" disabled={!ready||!validRange} onClick={()=>void run('export')}>{t('PNG連番を書き出し…','Export PNG sequence…')}</button>
+          {!validRange&&<div className="fx-error" role="alert">{t('開始と終了を確認してください。','Check the export range.')}</div>}
+          {first>frame&&<div className="fx-error" role="alert">{t('開始を表示フレーム以前にしてください。','Start at or before the preview frame.')}</div>}
         </details>
       </fieldset></div>
+      {err&&<div className="fx-error" role="alert">{err}</div>}
+      {!!warnings.length&&<div className="fx-error" role="alert">
+        <div>{applied?t('シーンに適用しました。一部の処理を実行できませんでした。','Applied to the scene. Some operations could not run.'):t('一部の描画処理を実行できませんでした。','Some rendering operations could not run.')}</div>
+        {warnings.map((d,i)=><details key={i} open={i===0}>
+          <summary>{d.layer} · {d.file} · {d.name} ({d.stage})</summary>
+          <div>{d.reason}</div>
+        </details>)}
+      </div>}
+      {result&&<div className="fx-result" role="status">{t('保存しました','Saved')} · {result.written} PNG<br/>{result.folder}</div>}
+      </div>
     </div>
   </Dialog>
 }

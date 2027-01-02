@@ -4,7 +4,7 @@
 .color-inspector .ci-summary{justify-content:flex-start}
 .color-inspector .ci-summary b{white-space:nowrap}
 .color-inspector .ci-summary strong{padding:3px 8px;background:var(--chosen);color:var(--chosen-text);border-radius:var(--radius);white-space:nowrap}
-.color-inspector .ci-summary [role=status]{margin-left:auto}
+.color-inspector .ci-summary [role=status]{margin-left:auto;flex:none;min-width:6em;text-align:right}
 .color-inspector .ci-grid{display:grid;grid-template-columns:minmax(0,1fr) 304px;gap:14px}
 .color-inspector .ci-preview,.color-inspector .ci-tools{display:flex;flex-direction:column;gap:7px}
 .color-inspector .ci-matte{display:grid;place-items:center;container-type:size;position:relative;flex:1;min-height:clamp(270px,47dvh,476px);background:#101216;border-radius:var(--radius);overflow:hidden}

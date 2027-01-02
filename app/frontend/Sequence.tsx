@@ -81,7 +81,7 @@ function Rename({s,id,close}:{s:Workspace,id:number,close:()=>void}){
   return createPortal(<dialog ref={el} className="project-rename" aria-label={label} onCancel={e=>{e.preventDefault();close()}}>
     <label>{label}<input spellCheck={false} ref={input} value={name} maxLength={80} onChange={e=>set(e.target.value)}
       onKeyDown={e=>{if(e.key==='Enter'&&!composing(e)){e.preventDefault();void confirm()}}}/></label>
-    {duplicate&&<p role="alert">{t('同じ名前のシーンがあります。別の名前を入力してください。','A scene with this name already exists. Enter another name.')}</p>}
+    {!!id&&<p role="alert">{duplicate&&t('同じ名前のシーンがあります。','Scene name already in use.')}</p>}
     <div><button onClick={close}>{t('キャンセル','Cancel')}</button>
       <button className="prominent" onClick={confirm} disabled={duplicate||!name.trim()}>{t('変更','Rename')}</button></div>
   </dialog>,document.body)

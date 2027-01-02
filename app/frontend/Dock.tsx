@@ -108,14 +108,15 @@ export function LayoutList({s}:{s:Workspace}){
       <button disabled={busy} onClick={()=>{setRows(rows.filter((_,i)=>i!==index));select(Math.min(index,rows.length-2))}}>
         {t('一覧から削除','Remove from list')}</button>
     </div>:<p className="faint">{t('現在のパネル配置に名前を付けて保存すると、後から同じ配置に戻せます。','Save the current panel layout by name so you can restore it later.')}</p>}
-    {invalid&&<p className="caution">{t('まだ使われていない名前を入力してください。','Enter a name that is not already in use.')}</p>}
+    {entry&&<p className="layout-validation caution" role="alert">{invalid&&t('未使用の名前を入力してください。','Enter an unused name.')}</p>}
     <section>
       <div className="strip">
         <button onClick={close} disabled={busy}>{t('キャンセル','Cancel')}</button>
         <span className="spring"/>
         <button onClick={()=>apply(false)} disabled={busy||!dirty||invalid}>{t('一覧を保存','Save list')}</button>
-        <button className="prominent" onClick={()=>apply(true)} disabled={busy||!entry||invalid}>
-          {dirty?t('保存して適用','Save and apply'):t('適用','Apply')}</button>
+        <button className="prominent layout-apply" onClick={()=>apply(true)} disabled={busy||!entry||invalid}>
+          <span aria-hidden="true">{t('保存して適用','Save and apply')}</span>
+          <span>{dirty?t('保存して適用','Save and apply'):t('適用','Apply')}</span></button>
       </div>
     </section>
   </Dialog>

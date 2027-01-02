@@ -65,7 +65,7 @@ export function Batch({s}:{s:Workspace}){
       {[-1,1].map(n=><button key={n} onClick={()=>update(2,fields[2]+n||n)}>{n>0?'+1':'−1'} F</button>)}
     </div></section>:null}
     <section>
-      {review?.id===id&&<p role="status">{review.text}</p>}
+      <p className="tool-feedback" role="status" aria-busy={review?.id!==id}>{review?.text}</p>
       <div className="strip">
         <span className="spring"/><button onClick={()=>pane.set(null)}>{t('キャンセル','Cancel')}</button>
         <button disabled={busy||review?.id!==id||!review.valid} className={mode==='delete'?'danger':'prominent'} onClick={apply}>
