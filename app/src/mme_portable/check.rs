@@ -12,7 +12,7 @@ use crate::{
 use serde_json::{Value, json};
 use std::{io::Write, sync::Arc};
 
-pub(crate) const USAGE: &str = "--mme-check PROJECT [--scene ID] [--fx PATH [--set NAME=VALUE] [--scale N] [--opacity N] [--root DIR] [--material PATH]]... [--trust-fx] [--frame F] [--compare | --bypass] [--png NEW.png]\n--mcp --project PROJECT [--scene ID] [--fx PATH ...] [--trust-fx]";
+pub(crate) const USAGE: &str = "--mme-check PROJECT [--scene ID] [--fx PATH [--set NAME=VALUE] [--scale N] [--opacity N] [--root DIR] [--material PATH] [--assign TARGET[SUBSETS]:MODEL:FX]... [--controller REFERENCE:SCENE_FILE]...]... [--trust-fx] [--from F] [--frame F] [--compare | --bypass] [--png NEW.png]\n--mcp --project PROJECT [--scene ID] [--fx PATH ...] [--trust-fx]";
 const TOOLS: [&str; 3] = ["list_projects", "inspect_mme", "preview_mme"];
 pub(crate) fn allowed(name: &str) -> bool {
     TOOLS.contains(&name)
@@ -21,6 +21,7 @@ pub(crate) fn allowed(name: &str) -> bool {
 #[derive(Default)]
 struct Options {
     slot: Option<u32>,
+    from: Option<u32>,
     frame: Option<u32>,
     trusted: bool,
     compare: bool,
@@ -48,6 +49,7 @@ impl Options {
                     let v = it.next().context(USAGE)?;
                     match k.as_str() {
                         "--frame" if !server && o.frame.is_none() => o.frame = Some(v.parse()?),
+                        "--from" if !server && o.from.is_none() => o.from = Some(v.parse()?),
                         "--scene" if o.slot.is_none() => o.slot = Some(v.parse()?),
                         "--png" if !server && o.png.is_none() => {
                             let dest = crate::project::local(Path::new(v), true)?;
@@ -61,14 +63,17 @@ impl Options {
                             o.layers.push(FxLayer {
                                 file: absolute(v)?,
                                 material: String::new(),
+                                assignments: Vec::new(),
+                                controllers: Default::default(),
                                 root: String::new(),
                                 scale: 1.,
                                 opacity: 1.,
                                 params: String::new(),
-                                native: false,
+                                legacy_native: false,
                             });
                         }
-                        "--scale" | "--opacity" | "--root" | "--material" | "--set" => {
+                        "--scale" | "--opacity" | "--root" | "--material" | "--set"
+                        | "--assign" | "--controller" => {
                             let layer = o
                                 .layers
                                 .last_mut()
@@ -78,6 +83,10 @@ impl Options {
                                 "--opacity" => layer.opacity = v.parse()?,
                                 "--root" => layer.root = absolute(v)?,
                                 "--material" => layer.material = absolute(v)?,
+                                "--controller" => super::assignment::map_controller(&mut layer.controllers, v)?,
+                                "--assign" => {
+                                    layer.assignments.push(super::assignment::parse_mapping(v)?)
+                                }
                                 _ => {
                                     ensure!(
                                         !v.is_empty() && !v.chars().any(char::is_whitespace),
@@ -145,14 +154,14 @@ pub(crate) fn cli(args: &[String]) -> Result<()> {
         stage = "project";
         let input = opt.load(Path::new(path))?;
         let frame = opt.frame.unwrap_or(input.frame);
-        let render = opt.frame.is_some() || opt.png.is_some() || opt.compare || opt.bypass;
+        let render = opt.frame.is_some() || opt.from.is_some() || opt.png.is_some() || opt.compare || opt.bypass;
         let mut probe = Probe::new(input);
         if !render {
             return Ok(probe.info());
         }
         stage = "frame";
         ensure!(
-            frame <= probe.input.scene.end,
+            opt.from.unwrap_or(frame) <= frame && frame <= probe.input.scene.end,
             "範囲外のフレームです / Frame out of range."
         );
         if !opt.bypass {
@@ -176,7 +185,7 @@ pub(crate) fn cli(args: &[String]) -> Result<()> {
         } else {
             "applied"
         };
-        let (mut report, pixels) = probe.sample(frame, mode, None)?;
+        let (mut report, pixels) = probe.sample(frame, opt.from, mode, None)?;
         if let Some(p) = opt.png {
             stage = "png";
             publish(&p, &pixels)?;
@@ -216,7 +225,10 @@ pub(crate) fn preview(probe: &mut Probe, args: &Value) -> Result<Value> {
     let frame = mcp::number(args, "frame", probe.input.frame);
     let mode = args["mode"].as_str().unwrap_or("applied");
     let edge = mcp::number(args, "maxEdge", 960);
-    let (report, _) = probe.sample(frame, mode, Some(edge))?;
+    let from = args.get("fromFrame").map(|v| {
+        v.as_u64().and_then(|n| u32::try_from(n).ok()).context("Invalid fromFrame")
+    }).transpose()?;
+    let (report, _) = probe.sample(frame, from, mode, Some(edge))?;
     Ok(report)
 }
 pub(crate) fn invoke(probe: &mut Probe, name: &str, args: &Value) -> Result<Value> {

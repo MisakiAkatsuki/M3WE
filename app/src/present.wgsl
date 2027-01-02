@@ -72,6 +72,7 @@ fn layer(uv:vec2f,coords:vec4f,img:texture_2d<f32>,opacity:f32)->vec4f{
         let both=select(a+b*(1.-a.a),b+a*(1.-b.a),info.plate.z>0.);
         bg=both.rgb+bg*(1.-both.a);
     }
+    if info.color.y==1u && info.color.z!=0u {return vec4f(bg,1.);}
     if info.flags.z!=0u {bg=plane(uv,bg);}
     let composed=px.rgb+bg*(1.-alpha);
     if info.color.y==1u { return vec4f(composed,1.); }

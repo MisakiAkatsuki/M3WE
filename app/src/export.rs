@@ -88,10 +88,29 @@ pub struct FxLayer {
     pub file: String,
     pub root: String,
     pub material: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub assignments: Vec<FxAssignment>,
+    // The keys are names declared by CONTROLOBJECT. Values resolve only
+    // against the open scene or stack, never as files to load from disk.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub controllers: std::collections::BTreeMap<String, String>,
     pub scale: f32,
     pub opacity: f32,
     pub params: String,
-    pub native: bool,
+    // Older files and their per-project AE permission receipts include
+    // this bit. Keep its serialized value but never dispatch on it.
+    #[serde(default, rename = "native")]
+    pub(crate) legacy_native: bool,
+}
+
+/// The scene owns these overrides. They never modify the effect or an EMD.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct FxAssignment {
+    pub target: String,
+    pub object: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub subset: String,
+    pub effect: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

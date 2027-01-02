@@ -22,5 +22,5 @@ for(const file of files){
   assert(!/(?:[A-Z]:[\\/]+Users[\\/]+[^<>\s\\/]+|\/Users\/[^<>\s/]+\/|[A-Z]:[\\/]+soft[\\/]+M3WE)/i.test(text),'Personal path in '+file)
   assert(!/(?:BEGIN (?:RSA |OPENSSH |EC )?PRIVATE KEY|gh[pousr]_[a-zA-Z0-9]{32,}|data:(?:image|audio|video)\/[^;]+;base64,[A-Za-z0-9+/]{512})/.test(text),'Embedded data or secret in '+file)
 }
-assert.equal(reviewed.digest('hex'),'cad9dc93a9f32f76d43266fa184e9d48f313977867d162dfac64f9f2b9716c07','Review the MME test sources in app/scripts')
+assert.equal(reviewed.digest('hex'),'f20fa2d8c58cf31277a87b9994c7f8e9b7e52568fa344e434dca912a95e2f5cd','Review the MME test sources in app/scripts')
 console.log('Source inventory checked: '+files.length+' files.')

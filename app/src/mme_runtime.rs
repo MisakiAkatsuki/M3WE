@@ -96,6 +96,7 @@ struct Frame {
     number: u32,
     shadow: u32,
     shadow_size: u32,
+    screen_owner: u32,
     monitor: Bitmap,
 }
 unsafe extern "C" {
@@ -344,7 +345,7 @@ fn local(p: &Path) -> Result<PathBuf> {
     );
     Ok(path)
 }
-pub(super) const USAGE: &str = "--mme-render PROJECT EFFECT.fx|EFFECT.x NEW_DIR FIRST LAST [--root DIR] [--material FILE] [--accessory FILE.x] [--scale N] [--opacity N] [--set NAME=VALUE]";
+pub(super) const USAGE: &str = "--mme-d3d9-compare PROJECT EFFECT.fx|EFFECT.x NEW_DIR FIRST LAST [--root DIR] [--material FILE] [--accessory FILE.x] [--scale N] [--opacity N] [--set NAME=VALUE]";
 
 pub(super) fn run(args: &[String]) -> Result<()> {
     let [input, effect, output, first, last, opts @ ..] = args else {
@@ -445,6 +446,9 @@ pub(crate) fn render(
     );
     let vars = CString::new(overrides)?;
     let stop = cfg.job.fx_cancel.flag();
+    let name = crate::mme_portable::owner_name(&fx)?;
+    let placed = crate::mme_portable::placed_accessory(&scene, &fx, accessory.as_deref(), &name);
+    let accessory = accessory.or_else(|| placed.as_ref().map(|(_, x)| x.clone()));
     let options = Options {
         root: folder.as_ptr(),
         effect: path.as_ptr(),
@@ -474,13 +478,14 @@ pub(crate) fn render(
     ensure!(!ptr.is_null(), "{}", diagnostic(&message));
     let session = Session(ptr);
     println!("{}", diagnostic(&message));
+    let placed = placed.map(|(index, _)| index).filter(|_| need_source & 2 != 0);
     let object = if need_source & 2 != 0 {
         let p = accessory.context("アクセサリの X ファイルが必要です")?;
         ensure!(
             project::extension(&p) == "x" && p.starts_with(&root),
             "同じ配布フォルダーの X ファイルを選んでください"
         );
-        Some(crate::model::load(&p)?)
+        if placed.is_none() { Some(crate::model::load(&p)?) } else { None }
     } else {
         None
     };
@@ -509,16 +514,24 @@ pub(crate) fn render(
         ..Default::default()
     };
     let ramps = cfg.job.toon_source();
+    let owner = crate::mme_portable::control_target(&scene, &name, None);
     let effect_pose = Pose {
         opacity,
         x_transform: Some((Vec3::ZERO, Quat::IDENTITY, 10. * scale)),
         ..Default::default()
     };
     for n in first..=last {
-        let poses = cfg
+        let mut poses = cfg
             .cache
             .pose(&scene, n as f32, 0, &cfg.job.physics, true, true);
         let cam = crate::scene::view_with_pose(&scene, n as f32, &poses);
+        // Draw an owned X exactly once, with its evaluated pose. It must
+        // not appear in either the input color or the scene depth prepass.
+        let overlay = placed.map(|i| {
+            let pose = std::mem::take(&mut poses[i]);
+            poses[i].opacity = 0.;
+            (i, pose)
+        });
         let mut pixels = match &mut renderer {
             Some(gpu) => gpu.draw(&poses, &cam, w, h)?,
             None => vec![0; w as usize * h as usize * 4],
@@ -529,6 +542,7 @@ pub(crate) fn render(
         };
         images.has_feed = feed.is_some();
         let mut meshes = Vec::new();
+        let mut screen_owner = u32::MAX;
         let mut seen = vec![false; scene.actors.len()];
         for i in scene
             .draw_order
@@ -536,11 +550,15 @@ pub(crate) fn render(
             .copied()
             .chain(0..scene.actors.len())
         {
-            if i >= seen.len() || std::mem::replace(&mut seen[i], true) {
+            if Some(i) == placed || i >= seen.len() || std::mem::replace(&mut seen[i], true) {
                 continue;
             }
             let actor = &scene.actors[i];
             let pose = &poses[i];
+            // The native array is in drawing order, not scene index order.
+            if Some(i) == owner && pose.x_transform.is_some() {
+                screen_owner = meshes.len().try_into()?;
+            }
             let additive = cfg
                 .job
                 .surfaces
@@ -571,7 +589,10 @@ pub(crate) fn render(
             }
             meshes.push(data);
         }
-        if let Some(model) = &object {
+        if let Some((i, pose)) = overlay {
+            let additive = cfg.job.surfaces.iter().any(|(j, s)| *j == i && s.additive);
+            meshes.push(Data::new(&scene.actors[i].model, &pose, &ramps, &mut images, additive)?);
+        } else if let Some(model) = &object {
             meshes.push(Data::new(model, &effect_pose, &ramps, &mut images, false)?);
         }
         let raw: Vec<_> = meshes.iter().map(Data::raw).collect();
@@ -607,6 +628,7 @@ pub(crate) fn render(
             },
             shadow_matrix,
             shadow_size,
+            screen_owner,
             view: view.to_cols_array(),
             projection: (vp * view.inverse()).to_cols_array(),
             eye: eye.extend(1.).to_array(),

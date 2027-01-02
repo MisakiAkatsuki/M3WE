@@ -19,7 +19,7 @@ void (async()=>{
   }
   const set=async(el,value)=>{
     Object.getOwnPropertyDescriptor(Object.getPrototypeOf(el),'value').set.call(el,String(value))
-    el.dispatchEvent(new Event(el.tagName==='SELECT'?'change':'input',{bubbles:true}))
+    el.dispatchEvent(new Event('input',{bubbles:true}))
     await sleep(65)
   }
   try{
@@ -32,17 +32,17 @@ void (async()=>{
     const dialog=await wait('FX dialog',()=>get('#fx-editor:modal'))
     const action=(op,args={})=>invoke('perform',{tab:null,basis:null,action:{op,...args}})
     const check=(test,msg)=>{if(!test)throw Error(msg)}
+    check(original.fxAvailable && !get('#fx-engine'),'Automatic FX rendering')
     if(original.sceneFx){
-      check(!original.fxLive&&!get('#fx-trust').checked&&get('#fx-apply').disabled,'Reopening ran the effect')
+      check(!original.fxLive&&!get('#fx-trust')&&!get('#fx-link')&&!get('#fx-apply').disabled,'Reopening ran the effect')
       check(get('#fx-file').value===original.sceneFx.file&&get('#fx-params').value==='Mix=0.9','Restored effect')
       check(original.sceneFx.after?.length===1&&original.sceneFx.after[0].file.endsWith('mme-dual.fx'),'Restored second layer')
-      await wait('AE selection restored',()=>get('#fx-link').checked)
-      get('#fx-trust').click()
+      check(await invoke('edit_fx',{tab:original.tab,request:{op:'link-status'}}),'Saved AE link')
       ;(await wait('reapply',()=>get('#fx-apply:enabled'))).click()
       await wait('reactivate',async()=>!get('#fx-editor')&&(await state()).fxLive)
       const reloaded=await state()
       check(original.revision===reloaded.revision&&!reloaded.flags.undo,'Reapply changed history')
-      if (original.fxEngine==='windows') {
+      if (/Win/.test(navigator.platform)) {
         const {directory,aviLimit,mipmaps}=reloaded.output
         const name='Fx-UI.mp4'
         check(directory && original.sceneFx.file.replaceAll('/','\\')===directory.replaceAll('/','\\')+'\\mme-sweep.fx','Dedicated test destination')
@@ -69,31 +69,28 @@ void (async()=>{
     }
     get('#fx-file').nextElementSibling.click()
     await wait('file picked',()=>get('#fx-file').value.endsWith('mme-sweep.fx'))
-    if(!get('#fx-preview').disabled)throw Error('Trust required')
+    await wait('auto preview',()=>get('#fx-after[aria-pressed=true]')&&get('.fx-display img')?.naturalWidth&&!get('#fx-before').disabled)
+    get('.fx-range summary').click()
     await set(get('#fx-frame'),30)
     await set(get('#fx-first'),29)
     await set(get('#fx-last'),31)
     const pictures=[]
     const ready=()=>get('.fx-display img')?.naturalWidth===640&&!get('#fx-before').disabled
-    if(original.fxEngine==='windows')check(get('#fx-engine').value==='portable','Bundled Slang by default')
-    for(const engine of original.fxEngine==='windows'?['native','portable']:['metal']){
-      if(engine!=='metal')await set(get('#fx-engine'),engine)
-      if(!get('#fx-trust').checked)get('#fx-trust').click()
-      ;(await wait('enabled',()=>get('#fx-preview:enabled'))).click()
-      await wait('preview '+engine,()=>ready()&&get('#fx-after[aria-pressed=true]'))
-      const src=get('.fx-display img').src
-      get('#fx-before').click()
-      await wait('before',()=>ready()&&get('.fx-display img').src!==src)
-      get('#fx-after').click()
-      await wait('after',()=>ready()&&get('.fx-display img').src===src)
-      pictures.push([engine,src.length])
-    }
+    ;(await wait('enabled',()=>get('#fx-preview:enabled'))).click()
+    await wait('preview',()=>ready()&&get('#fx-after[aria-pressed=true]'))
+    const image=get('.fx-display img').src
+    get('#fx-before').click()
+    await wait('before',()=>ready()&&get('.fx-display img').src!==image)
+    get('#fx-after').click()
+    await wait('after',()=>ready()&&get('.fx-display img').src===image)
+    pictures.push(['automatic',image.length])
     const r=dialog.getBoundingClientRect()
     if(r.x<0||r.right>innerWidth+1||r.bottom>innerHeight+1||dialog.scrollWidth>dialog.clientWidth+1)throw Error('Dialog overflow')
     await set(get('#fx-params'),'Mix=0.9')
     const filename=get('#fx-file').value.replace('mme-sweep.fx','mme-dual.fx')
     get('#fx-add').click()
-    await wait('second layer',()=>get('#fx-file').value===''&&get('#fx-preview').disabled)
+    const picked=()=>dialog.querySelectorAll('.fx-layer').length===2&&get('#fx-file').value.endsWith('mme-sweep.fx')&&!get('#fx-preview').disabled
+    await wait('second layer',picked)
     await set(get('#fx-file'),filename)
     get('#fx-up').click()
     await wait('move up',()=>get('#fx-up').disabled&&get('#fx-file').value===filename)
@@ -102,12 +99,10 @@ void (async()=>{
     get('#fx-delete').click()
     await wait('delete layer',()=>get('#fx-file').value.endsWith('mme-sweep.fx')&&get('#fx-params').value==='Mix=0.9')
     get('#fx-add').click()
-    await wait('add again',()=>get('#fx-file').value==='')
+    await wait('add again',picked)
     await set(get('#fx-file'),filename)
-    check(!get('#fx-trust').checked&&!get('#fx-link').checked,'Layers require review')
-    if(original.fxEngine==='windows')check(get('#fx-engine').disabled&&get('#fx-engine').value==='portable','Portable stack')
-    get('#fx-link').click()
-    get('#fx-trust').click()
+    check(!get('#fx-trust')&&!get('#fx-link')&&get('#fx-apply:enabled'),'No duplicate prompts')
+    check(!get('#fx-engine'),'Automatic stack')
     ;(await wait('preview stack',()=>get('#fx-preview:enabled'))).click()
     await wait('layer image',()=>ready()&&get('#fx-after[aria-pressed=true]'))
     check(dialog.scrollWidth<=dialog.clientWidth+1,'Layer overflow')
@@ -130,6 +125,7 @@ void (async()=>{
     check(moved.tick.at===30&&moved.fxLive,'Seek with live FX')
     await action('save')
     await wait('save',async()=>!(await state()).tabs.find(tab=>tab.id===original.tab).dirty)
+    check(await invoke('edit_fx',{tab:original.tab,request:{op:'link-status'}}),'AE linked automatically')
     await finish({pictures,frame:moved.tick.at,language:after.prefs.language,width:innerWidth,dialog:[r.width,r.height],applied:true,undo:true,redo:true,saved:true,layers:2,linked:true})
   }catch(e){await finish({error:String(e)})}
 })()

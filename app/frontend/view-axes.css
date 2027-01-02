@@ -1,16 +1,32 @@
-.view-axes{position:absolute;width:120px;height:120px;pointer-events:none;isolation:isolate}
+.view-axes{position:absolute;pointer-events:none;isolation:isolate}
 .view-axes .axis-0{--axis-color:var(--x)}
 .view-axes .axis-1{--axis-color:var(--y)}
 .view-axes .axis-2{--axis-color:var(--z)}
-.view-axes svg{display:block;width:100%;height:100%;filter:drop-shadow(0 0 1px var(--edge))}
-.view-axes line{stroke:var(--axis-color);stroke-width:2.5;stroke-linecap:round}
+.view-axes svg{display:block;width:100%;height:100%}
+.view-axes g{--axis-width:1.5px}
+.view-axes g[data-negative=true]{--axis-width:1px;opacity:.68}
+.view-axes line{stroke:var(--axis-color);stroke-width:var(--axis-width);stroke-linecap:round}
+.view-axes .axis-underlay{stroke:var(--panel);stroke-width:calc(var(--axis-width) + 1.6px);opacity:.6}
+/* Only the marker changes size. The full button remains clickable. */
 .view-axes button{
   position:absolute;transform:translate(-50%,-50%);pointer-events:auto;cursor:pointer;
-  width:24px;height:24px;padding:0;border-radius:50%;border:2px solid var(--axis-color);
-  font-size:12px;font-weight:700;line-height:1;background:var(--axis-color);color:var(--panel);
-  box-shadow:0 1px 3px #0004,0 0 0 1px var(--panel)
+  width:24px;height:24px;padding:0;border:0;border-radius:50%;
+  z-index:1;font-size:12px;font-weight:700;line-height:1
 }
-.view-axes button[data-negative=true]{color:var(--axis-color);background:var(--panel);font-weight:600}
-.view-axes button:is(:hover,:focus-visible):enabled{
-  background:var(--text);color:var(--panel);outline:2px solid var(--panel);outline-offset:0
+.view-axes button[data-front=true]{z-index:2}
+.view-axes button,.view-axes button:hover:enabled{background:transparent}
+.view-axes button>span{
+  display:grid;place-items:center;pointer-events:none;width:16px;height:16px;border-radius:50%;
+  color:var(--panel);background:var(--axis-color);box-shadow:0 0 0 1px var(--panel)
+}
+.view-axes button[data-negative=true]>span{
+  color:var(--axis-color);background:var(--panel);border:1.6px solid var(--axis-color)
+}
+.view-axes button[data-negative=true][data-flip=false]:not(:hover,:focus-visible)>span{
+  width:10px;height:10px;font-size:0;box-shadow:none
+}
+.view-axes button[data-flip=true]>span{width:20px;height:20px}
+.view-axes button:is(:hover,:focus-visible)>span{width:22px;height:22px}
+.view-axes button:is(:hover,:focus-visible){
+  z-index:3;outline:1.5px solid var(--text);outline-offset:1px
 }

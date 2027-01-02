@@ -20,7 +20,7 @@ export type ViewDirection=[number,number,number]
 export type Tick={tab:string,at:number,audition?:[number,number]|null,playing:boolean,values:number[],out?:number,rate?:number|null,
   workAxes?:[ViewDirection,ViewDirection,ViewDirection]|null,workLabel?:string|null}
 export type AxisKey={f:number,v:number[],curves:number[][]|null}
-export type Actor={index:number,pmd:boolean,name:string,accessory:boolean,hidden:boolean,vertices:number,bones:number,morphs:number,materials:number}
+export type Actor={index:number,pmd:boolean,name:string,fileName?:string,accessory:boolean,hidden:boolean,vertices:number,bones:number,morphs:number,materials:number}
 export type Tab={id:string,name:string,dirty:boolean,parked?:string[]}
 export type Matte=[number,'visible'|'isolated']
 export type ShadowOutput={ground:boolean,splitGround:boolean,caster:number|null,models:'none'|'together'|'separate',clean:boolean,stages:number[]}
@@ -34,7 +34,9 @@ export type ExportProgress={id:number,frame:number,number:number,percent:number,
 export type SampleDevice={gpu:string,backend:string,samples:number,mipmaps:boolean}
 export type RenderImage={tab:string,frame:number,img:string,devices:SampleDevice[],reference?:string,delta?:number}
 export type Layer={name:string,x:number,y:number,visible:boolean,scale:number,opacity:number,cover:boolean,flip:boolean,movie:boolean}
-export type FxLayer={file:string,root:string,material:string,native:boolean,scale:number,opacity:number,params:string}
+// Round-trip the legacy field for saved projects and their permission receipts.
+export type FxAssignment={target:string,object:string,subset?:string,effect:string}
+export type FxLayer={file:string,root:string,material:string,native?:boolean,scale:number,opacity:number,params:string,assignments?:FxAssignment[],controllers?:Record<string,string>}
 export type Workspace={
   project:import('./Sequence').Project,
   compositing:import('./compositeModel').Stack,compositeOpen:boolean,
@@ -49,8 +51,8 @@ export type Workspace={
   replacement:import('./Management').Review|null,
   modelAdd:import('./ModelAdd').Candidates|null,
   pmd:import('./Pmd').Draft|null,
-  sceneFx:(FxLayer & {after?:FxLayer[]})|null,fxLive:boolean,fxInputs?:number,fxSaved:boolean,
-  savedPng:boolean,fxEngine:''|'windows'|'metal',
+  sceneFx:(FxLayer & {after?:FxLayer[]})|null,fxLive:boolean,fxInputs?:number,
+  savedPng:boolean,fxAvailable:boolean,
   v:number, basis?:number|null, tabs:Tab[], tab:string, flags:{pmmCopy:'missing'|'rig'|'structure'|'ready',undo:boolean,redo:boolean,paste:boolean,manual:boolean,morphReset:boolean,pending:number,register:boolean},startScreen:boolean,
   diagnosticMode?:'clips'|'graph'|null,
   selectionOnly?:boolean,selectedCount?:number,
@@ -130,7 +132,7 @@ export const overlay=atom<import('./Handles').GuideData|null>(null)
 export const bakeStatus=atom<{id:string,frame:number}|null>(null)
 export const pane=atom<string|null>(null)
 export function fxDisabled(s:Workspace){
-  return !s.fxEngine||s.project.active===0||s.compositeOpen||!!s.dialogue||!!s.output.active
+  return !s.fxAvailable||s.project.active===0||s.compositeOpen||!!s.dialogue||!!s.output.active
 }
 export function openFxEditor(add=false){
   const s=doc.get()

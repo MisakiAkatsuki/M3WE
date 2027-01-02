@@ -12,6 +12,19 @@ pub(crate) enum ToonSource {
 }
 
 impl ToonSource {
+    /// A missing shared BMP still has a real texture in the normal renderer.
+    /// Only called when no explicit or shared image was selected by fx_ramp.
+    #[cfg(feature = "mme-runtime")]
+    pub(crate) fn fx_builtin_slot(&self, m: &crate::model::Material) -> Option<u8> {
+        (!m.neutral_toon && m.toon.is_none() && *self != Self::Off && m.shared_toon < 10)
+            .then_some(m.shared_toon)
+    }
+
+    #[cfg(feature = "mme-runtime")]
+    pub(crate) fn fx_strip(slot: u8) -> image::RgbaImage {
+        strip(slot)
+    }
+
     #[cfg(feature = "mme-runtime")]
     pub(crate) fn fx_ramp(&self, m: &crate::model::Material) -> (Option<PathBuf>, [u8; 4]) {
         if m.neutral_toon {
@@ -104,6 +117,28 @@ fn strip(slot: u8) -> image::RgbaImage {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    #[cfg(feature = "mme-runtime")]
+    fn fx_fallback_matches_colour_without_a_data_folder() {
+        let mut material = crate::model::Material { neutral_toon: false, ..Default::default() };
+        for slot in 0..10 {
+            material.shared_toon = slot;
+            let (path, shadow) = ToonSource::Automatic.fx_ramp(&material);
+            assert!(path.is_none());
+            assert_eq!(ToonSource::Automatic.fx_builtin_slot(&material), Some(slot));
+            assert_eq!(ToonSource::fx_strip(slot).get_pixel(0, 31).0, shadow);
+            assert_eq!(ToonSource::Off.fx_builtin_slot(&material), None);
+        }
+        material.shared_toon = u8::MAX;
+        assert_eq!(ToonSource::Automatic.fx_builtin_slot(&material), None);
+        material.shared_toon = 1;
+        material.neutral_toon = true;
+        assert_eq!(ToonSource::Automatic.fx_builtin_slot(&material), None);
+        material.neutral_toon = false;
+        material.toon = Some("custom.bmp".into());
+        assert_eq!(ToonSource::Automatic.fx_builtin_slot(&material), None);
+    }
 
     #[test]
     fn missing_data_and_explicit_off_are_distinct() {

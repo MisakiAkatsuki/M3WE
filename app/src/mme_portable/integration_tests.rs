@@ -183,9 +183,11 @@ fn pmmspec_live_inputs() -> Result<()> {
         &fx,
         "self=hide;monitor.x=none;*=hide;",
         &scene,
-        "monitor.x",
+        control_target(&scene, "monitor.x", None),
         &root,
         &comp,
+        "",
+        &[],
     )?;
     assert_eq!(list.len(), 1);
     assert!(list[0].1[props[0]].contains(0));
@@ -248,8 +250,11 @@ fn pmmspec_live_inputs() -> Result<()> {
             let mut encoder = device.create_command_encoder(&Default::default());
             live.encode(
                 &mut gpu,
+                &[],
                 &mut encoder,
                 None,
+                None,
+                false,
                 &scene,
                 &poses,
                 &cam,
@@ -278,7 +283,7 @@ fn pmmspec_live_inputs() -> Result<()> {
 
 // A direct D3D9 run determines what legacy ps_3_0 reads for components
 // missing from the render target, independently of wgpu's texture views.
-#[cfg(target_os = "windows")]
+#[cfg(all(mme_d3d9_compare, debug_assertions))]
 #[test]
 #[ignore = "Set M3WE_MME_TEST_SCENE and a new M3WE_MME_TEST_DIR"]
 fn d3d9_float_defaults() -> Result<()> {

@@ -2155,7 +2155,7 @@ checksum = "5d15f86d12da44cd8d4ec3c73984537eb7f4cadcb9776a575a0a8a05ca11005c"
 
 [[package]]
 name = "m3we"
-version = "27.101.1"
+version = "27.102.1"
 dependencies = [
  "anyhow",
  "ash",
@@ -2172,6 +2172,7 @@ dependencies = [
  "image",
  "libc",
  "metal",
+ "miniz_oxide 0.9.1",
  "plist",
  "pollster",
  "raw-window-handle",

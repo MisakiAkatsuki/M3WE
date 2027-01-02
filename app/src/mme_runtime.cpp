@@ -64,7 +64,7 @@ struct Frame {
     float view[16],projection[16],shadowMatrix[16],eye[4],light[4],color[4];
     const Mesh* meshes;
     const Bitmap* maps;
-    UINT count,images,number,shadow,shadowSize;
+    UINT count,images,number,shadow,shadowSize,screenOwner;
     Bitmap monitor;
 };
 static_assert(sizeof(Frame)==296 && sizeof(Part)==196 && sizeof(Control)==80 && sizeof(Mesh)==128 && sizeof(Options)==72);
@@ -503,11 +503,13 @@ class Host {
     void bind(Program& p,const Mesh* mesh=nullptr,const Part* part=nullptr,UINT index=0){
         auto& f=*frame;
         auto e=p.code.Get();
-        M world,view(f.view),proj(f.projection);
-        if(mesh)world=M(mesh->world);
-        else D3DXMatrixIdentity(&world);
+        // A screen pass inherits its accessory's evaluated world transform.
+        // Without a scene accessory it has a virtual owner at MMD's default Si.
+        const Mesh* owner=!mesh && p.screen && f.screenOwner<objects() ? &f.meshes[f.screenOwner] : nullptr;
         M self;
-        D3DXMatrixScaling(&self,10*scale,10*scale,10*scale);
+        if(owner)self=M(owner->world);
+        else D3DXMatrixScaling(&self,10*scale,10*scale,10*scale);
+        M world=mesh?M(mesh->world):self,view(f.view),proj(f.projection);
         if(mesh && accessory && mesh==f.meshes+f.count-1)self=world;
         V direction(f.light);
         for(auto& arg:p.args){
@@ -527,11 +529,11 @@ class Host {
                 const char* obj=annotation(e,a,"name");
                 if(!*obj)obj=annotation(e,a,"Name");
                 const Mesh* actor=nullptr;
-                if(!*obj||eq(obj,"(self)")) actor=mesh;
+                if(!*obj||eq(obj,"(self)")) actor=mesh?mesh:owner;
                 else if(!eq(obj,"(OffscreenOwner)")){
                     auto filename=decoded(obj).filename();
-                    bool owner=_wcsicmp(filename.c_str(),main->file.stem().concat(L".x").c_str())==0;
-                    if(!owner){
+                    if(_wcsicmp(filename.c_str(),main->file.stem().concat(L".x").c_str())==0)actor=owner;
+                    else{
                         for(UINT i=0;i<objects();++i){
                             if(!_wcsicmp(filename.c_str(),f.meshes[i].name)){actor=&f.meshes[i];break;}
                         }
@@ -569,7 +571,8 @@ class Host {
                     else scalar(item=="RX"?rot.x:item=="RY"?rot.y:rot.z);
                 }else if(d.Columns>1)vec(xyz);
                 else if(item=="TR")scalar(actor?actor->opacity:opacity);
-                else if(item=="SI"||item.empty())scalar(size);
+                else if(item=="SI")scalar(D3DXMatrixDeterminant(&transform)<0 ? -size : size);
+                else if(item.empty())scalar(size);
                 else if(item=="X")scalar(xyz.x);
                 else if(item=="Y")scalar(xyz.y);
                 else if(item=="Z")scalar(xyz.z);

@@ -122,7 +122,7 @@ To find a bone or morph by name, press `Ctrl+F` on Windows or `⌘F` on Mac. To 
 
 Drag with the right mouse button to orbit and the middle button to pan. If you lose sight of the model, choose **View → Frame model**. Moving around in Work view leaves output camera keys unchanged.
 
-The **X, Y and Z** axes in the upper right of Work view follow the viewing angle. Click either end of X for a side view, Y for the top or bottom, or Z for the front or back. When looking straight down an axis, click its center label to flip to the opposite side.
+The **X, Y and Z** axes in the lower right of Work view follow the viewing angle. A small ring marks the negative end of each axis. Click either end of X for a side view, Y for the top or bottom, or Z for the front or back. When looking straight down an axis, click its center label to flip to the opposite side.
 
 Select a joint, choose **Move** or **Rotate**, then drag an axis or ring to adjust the pose. Double-click an empty area of the background to switch between bone markers and transform handles while keeping the same selection.
 
@@ -255,14 +255,27 @@ Select a cut in the sequence and press `Ctrl+D` on Windows or `⌘D` on Mac to d
 ### Add an MME effect to a scene
 
 1. Open a scene. In the Scene panel, click **+ Add** next to **MME effects**.
-2. Select an `.fx` file or an `.x` file with a matching `.fx` file in the same folder. Keep the folder structure so the effect can find its images and other resources.
-3. Review the effect and its referenced files. Enable the trust checkbox only if you trust their source. Click **Preview** and switch between **Before** and **After**.
-4. Adjust **Scale** and **Opacity**. To layer effects, use **+ Add** under **Effect order** and move a selected effect with **Up** or **Down**.
+2. Choose an `.fx` file from a trusted source, or an `.x` file with a matching `.fx` file in the same folder. The first effect previews automatically. Keep the folder structure so the effect can find its images and other resources.
+3. Switch between **Before** and **After**. If you change **Scale** or **Opacity**, click **Preview** to refresh the image. For effects that build up over time, such as flames or trails, open **Sequence preview and export** and preview from the start of the range to the current frame.
+4. To layer effects, click **+ Add** under **Effect order** and select another file. Use **Up** and **Down** to change the order.
 5. Click **Apply to scene** to use the effect in the editor and in movie exports.
 
-Saved effects start inactive when you reopen a project. Open **MME effects**, review the files, grant permission and click **Apply to scene** again. To use the effects in After Effects, save the project first, enable **Allow in After Effects on this computer**, apply, save again and reload the project in After Effects.
+If a trail looks distorted or the frame turns black, check how many earlier frames the effect needs. For example, if it reads positions from four frames earlier, go to frame 30, open **Sequence preview and export**, set **Start** to 26 and click **Preview frames 26–30**.
 
-M3WE bundles Slang on Windows and Mac. You can use effects without launching MMD or MME. Results may differ from MMD depending on the effect's settings and rendering commands.
+To apply an effect to a specific model or material, preview it and open **Effect assignments → + Add assignment**.
+
+- To use the selected material FX directly, choose **Main scene (this FX)** as the target. Select the filename under **Model / X**. If the eyes use material 6, for example, enter `6` under **Subsets**. The other materials keep their default shading.
+- If the effect's instructions name a separate render target, select that target, then fill in **Model / X** and **Subsets**. Under **Action**, choose **Use FX** and open the supplied material FX. You can also choose **Default material** or **Hide**.
+
+Material numbers start at 0. Leave **Subsets** blank to select all materials on the model, or enter `0,2-4` for materials 0 and 2 through 4. Preview the result again, then click **Apply to scene**.
+
+If an effect expects a different model filename, add the model to the scene, preview the effect and open **Resources and parameters**. Select the **FX reference** and choose the **Scene file** that supplies its morphs or bones. Choose **Match by name** to restore the default. The project saves the mapping for that effect and leaves the original files unchanged.
+
+Once you apply the effects and save the project, M3WE Link uses the same settings in After Effects on this computer. Reload the project in After Effects. To remove the effects, click **Remove from scene** and save.
+
+Saved effects start inactive in the editor when you reopen a project. Open **MME effects**, review the files and click **Apply to scene** to resume. If you switch computers or update the FX or its dependencies, apply the effects again and save.
+
+On Windows and Mac, M3WE automatically uses the same rendering method for previews and video exports. You don't need to change the renderer in older projects or launch MMD or MME. Results may differ from MMD depending on the effect's settings and rendering commands.
 
 ### Add titles and subtitles
 

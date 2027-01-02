@@ -65,6 +65,8 @@ impl Editor{
         let d=&self.tabs[i];
         let rev=d.changed;
         let mut data=d.save_snapshot()?;
+        #[cfg(all(feature="mme-runtime",any(windows,target_os="macos")))]
+        let fx_links=self.scene_effects.save_links(d);
         let options=self.prefs.thumbnail;
         let reel=d.committed_output().reel.clone();
         // A paused shot also records the scene version and edit revision.
@@ -84,7 +86,13 @@ impl Editor{
                 data.write_to(&dest,policy)
             })();
             if result.is_ok() && let Some(history)=history {history.saved(previous);}
-            let _=tx.send(Mail::Saved{id,rev,result});
+            #[cfg(all(feature="mme-runtime",any(windows,target_os="macos")))]
+            let link_error=if result.is_ok(){
+                crate::mme_portable::output::sync_saved(&dest,fx_links).err().map(|e|format!("{e:#}"))
+            }else{None};
+            #[cfg(not(all(feature="mme-runtime",any(windows,target_os="macos"))))]
+            let link_error=None;
+            let _=tx.send(Mail::Saved{id,rev,result,link_error});
         })?;
         self.saving.insert(id,path);
         Ok(true)

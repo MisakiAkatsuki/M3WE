@@ -392,7 +392,7 @@ impl Plate {
         let secondary=self.secondary.as_ref().map(|p|p.1.as_ref());
         Ok([primary,(None,secondary)])
     }
-    pub(super) fn background(
+    pub(crate) fn background(
         &mut self,
         job: &Job,
         at: f32,

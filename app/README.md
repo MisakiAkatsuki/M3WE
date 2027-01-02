@@ -198,18 +198,18 @@ npm run desktop
 
 [操作ガイド](../docs/guide.ja.md#mmeエフェクトをシーンに追加する) · [CLI と MCP からの確認](../docs/mme-runtime.md)
 
-### Windows で Direct3D 9 を使って FX を確認する
+### Windows で FX を確認する
 
 `mme-runtime` を有効にした Windows x64 版では、コマンドラインから FX をコンパイルし、指定した範囲を不透明の PNG 連番で出力できます。
 MMD と MME の起動は不要です。
 シェーダーはこの PC の GPU で実行するため、信頼できる配布元のファイルだけを指定してください。
 
-Windows の `--mme-render` と「確認・書き出し」で Direct3D 9 を選んだときは D3DX9_43 ランタイムを使います。通常の編集と動画書き出しは Slang を使います。
+プレビュー、シーンへの適用、PNG 連番、動画の書き出しで共通の描画処理を使います。GPU に合わせて自動で処理するため、読み込み時に描画方式を選ぶ必要はありません。
 開発用に画面をビルドした後、`app` で次の例を実行すると、サンプルの色が左から右に変わります。
 
 ```powershell
-$mme = & ../deploy/windows/Prepare-MME.ps1
-$env:M3WE_D3DX9 = $mme.Sdk
+& ../deploy/windows/Prepare-MME.ps1 | Out-Null
+$env:M3WE_SLANGC = (Resolve-Path -LiteralPath .\target\mme\slangc.exe).Path
 cargo build --locked --features mmd-io,mme-runtime --bin M3WE
 $scene = Join-Path $env:TEMP ("M3WE-" + [guid]::NewGuid())
 node scripts/mme-light.mjs $scene
@@ -225,9 +225,7 @@ node scripts/mme-light.mjs $scene
 ### macOS と Windows で同じ FX を試す
 
 M3WE は FX の描画命令を読み、Slang で変換したシェーダーを GPU で実行します。
-Mac は `--mme-render`、Windows は `--mme-portable` を使います。
-Windows の `--mme-render` は上記の Direct3D 9 版です。
-どちらも編集画面を開かずに実行できます。
+両 OS とも `--mme-render` で編集画面を開かずに実行できます。Windows の旧コマンド `--mme-portable` も同じ処理を呼び出します。
 
 配布版では環境変数の設定は不要です。開発用のビルドでは、Windows は上記の準備後に `$env:M3WE_SLANGC = (Resolve-Path -LiteralPath .\target\mme\slangc.exe).Path` を設定します。Mac は [macOS の手順](../docs/macos.md) でコンパイラーを準備します。
 信頼できる FX と関連ファイルだけを使ってください。

@@ -98,7 +98,7 @@ export function Scene({s}:{s:Workspace}){
   // All model rows may stay mounted for scrolling and keyboard search.
   // Selection on a frame, without a track change, leaves their DOM intact.
   const entries=useMemo(()=>rows.map((r,i)=>render(r,i,true)),[rows,current,typing,s.actor,s.target,!!s.events.active,s.handles.picked,!!s.dialogue,s.english])
-  const showFx=!!s.fxEngine&&s.project.active!==0
+  const showFx=s.fxAvailable&&s.project.active!==0
   const fxCount=s.sceneFx?1+(s.sceneFx.after?.length??0):0
   const addFx={label:t('MMEエフェクトを追加…','Add MME effect…'),disabled:fxDisabled(s),run:()=>openFxEditor(true)}
   return <section className="tree panel">

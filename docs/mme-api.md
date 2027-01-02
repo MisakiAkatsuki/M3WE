@@ -177,8 +177,10 @@ cargo test --offline --locked --features mmd-io,mme-runtime --bin M3WE -- mme_po
 cargo test --offline --locked --features mmd-io,mme-runtime --bin M3WE -- --ignored apng_decodes_frame_beyond_one_gib
 cargo test --offline --locked --features mmd-io,mme-runtime --bin M3WE -- isolated_pipe_round_trip_and_shutdown
 # M3WE_MME_TEST_SCENE に共通のPMMのパスを指定する。
-# Windowsのみ
-cargo test --offline --locked --features mmd-io,mme-runtime --bin M3WE -- --ignored native_mme_loop_indices
+# Windows の比較用デバッグビルドのみ。配布用の本体には含まれない。
+$sdk = & ..\deploy\windows\Prepare-MME.ps1 -WithD3D9Comparison
+$env:M3WE_D3DX9 = $sdk.Sdk
+cargo test --offline --locked --features mmd-io,mme-d3d9-compare --bin M3WE -- --ignored native_mme_loop_indices
 # M3WE_MME_TEST_DIR は既存の作業用フォルダーの下にある未作成のフォルダーを絶対パスで指定する。
 node scripts/mme-time.mjs <時計用の未作成フォルダー> --static
 # M3WE_MME_CLOCK_DIR は直前に作成した時計用フォルダーの絶対パス。

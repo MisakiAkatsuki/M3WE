@@ -130,4 +130,31 @@ assert.equal(draw("coverage",true,0.75,`
     all(abs(color.gb*255.0-(a>0.49?float2(65,150):float2(64,149)))<0.25)
 `),solid([0,255,0]));
 assert.equal(draw("blocked",false,0.25,"a>0 || b>0"),solid([0,0,0]));
+// The parent must see the *current* result of a nested material. Draw every
+// vertex at a known texel center, independent of the input camera or model.
+const material = (decl, vertex, pixel, fill) => `
+${decl}
+float4 VS(float4 p:POSITION):POSITION { return ${vertex}; }
+float4 PS():COLOR0 { return ${pixel}; }
+technique T <string MMDPass="object";> {
+  pass P { CullMode=None; FillMode=${fill}; ZEnable=false; AlphaBlendEnable=false;
+    VertexShader=compile vs_3_0 VS(); PixelShader=compile ps_3_0 PS(); }
+}`;
+const sampleTarget = (name,rules) => `
+texture ${name}:OFFSCREENRENDERTARGET<int Width=8;int Height=8;
+  float4 ClearColor={0,0,0,1};string DefaultEffect="${rules}";>;
+sampler tap=sampler_state{Texture=<${name}>;MinFilter=POINT; MagFilter=POINT; MipFilter=NONE;};`;
+shader("dots",material("", "float4(0,0,0.5,1)", "float4(0,1,0,1)", "POINT"));
+const readCenter = "tex2D(tap,float2(4.5/8,4.5/8))";
+shader("outer",material(sampleTarget("Child","*=hide;"), "float4(0,0,0.5,1)", readCenter, "POINT"));
+const parent = shader("parent",screen(sampleTarget("Parent","*=hide;"), readCenter));
+const nested = check("nested",parent,[
+    "--assign","Parent:*:outer.fx",
+    "--assign","Parent/outer.fx/Child:*:hide",
+    "--assign","Parent/outer.fx/Child[0]:*:dots.fx"
+]);
+assert.deepEqual(nested.programs[0].offscreenTargets.map(t=>t.name),["Parent","Parent/outer.fx/Child"]);
+assert.deepEqual(nested.programs[0].skippedTechniques,[]);
+assert.ok(nested.execution.effectDraws > 0);
+assert.equal(nested.rgbaSha256,solid([0,255,0]));
 console.log(JSON.stringify({dims,results}));

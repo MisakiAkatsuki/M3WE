@@ -96,12 +96,21 @@ bool use_texture;bool use_toon;bool use_spheremap;bool use_subtexture;
 int VertexCount;int SubsetCount;int SubsetIndex;
 float4 VS(float4 p:POSITION):POSITION {return mul(p,Wvp);}
 float4 PS(uniform bool expected,uniform bool hasSphere):COLOR0 {
+    // MMD 9.32 + MME 0.37 separate the light's ambient and diffuse
+    // components differently in the model and X drawing groups.
+    bool lighting = use_toon
+        ? all(Ld==0) && all(La.xyz==Ls.xyz) && S.a==0 && E.a==0
+        : all(Ld==1) && all(abs(La.xyz+0.3-Ls.xyz)<0.0001) &&
+          ((S.a==1 && E.a==1 && Pwr==0) ||
+           (S.a==0 && E.a==0 && D.a==0 && Pwr==0.1 &&
+            all(D.rgb==0.5) && all(S.rgb==0.05)));
     bool valid = use_texture==expected && use_spheremap==hasSphere &&
         (!spadd || use_spheremap) && (!use_subtexture || use_spheremap) &&
         VertexCount>=3 && SubsetCount>SubsetIndex && SubsetIndex>=0 &&
         transp==${translucent} && !parthf && Pwr>=0 &&
-        all(abs(dc.xyz+E.xyz-ac)<0.0001) && all(abs(sc-S.xyz*Ld)<0.0001) &&
-        La.w==1 && Ls.w==1 && S.a==1 && E.a==1 && FloorColor.a>=0 &&
+        lighting && all(abs(D.rgb-A)<0.0001) &&
+        all(abs(dc.xyz-D.rgb*Ld)<0.0001) && all(abs(ac-(D.rgb*La.xyz+E.xyz))<0.0001) &&
+        all(abs(sc-S.xyz*Ls.xyz)<0.0001) && La.w==1 && Ls.w==1 && FloorColor.a>=0 &&
         all(abs(Edge)<100) && (use_toon || (all(txA==0) && all(txM==1) && all(spA==0) && all(spM==1))) &&
         (!use_toon || all(abs(tex2D(ramp,float2(0,1)).rgb-T.rgb)<0.005));
     return ${validate?"valid":"true"} ? float4(0,1,0,1):float4(1,0,0,1);
@@ -118,4 +127,31 @@ for (const [name, validate, translucent] of [["baseline",false,false],["material
     assert.notEqual(r.rgbaSha256,solid([255,255,255]));
     assert.equal(r.rgbaSha256,results.baseline);
 }
+// The reference PMM has a multi-material model. Only a nonzero subset can
+// produce green. Reusing just the first full-screen call loses this result.
+const subsets=check("subsets",shader("subsets",`
+float Script:STANDARDSGLOBAL<string ScriptClass="object";> = 0.8;
+int SubsetIndex;
+float4 VS(float4 p:POSITION):POSITION{return p;}
+float4 PS():COLOR0{clip(SubsetIndex-0.5);return float4(0,1,0,1);}
+technique Paint<string MMDPass="object";>{
+    pass P<string Script="Draw=Buffer;";>{
+        ZEnable=false;ZWriteEnable=false;AlphaBlendEnable=false;CullMode=None;
+        VertexShader=compile vs_3_0 VS();
+        PixelShader=compile ps_3_0 PS();
+    }
+}
+technique Edge<string MMDPass="edge";>{}
+technique Ground<string MMDPass="shadow";>{}
+technique Plot<string MMDPass="zplot";>{}
+`));
+assert.deepEqual(subsets.programs[0].skippedTechniques,[]);
+assert.equal(subsets.rgbaSha256,solid([0,255,0]));
+const imports = `
+shared texture Referenced:RENDERCOLORTARGET;
+shared texture Unused:RENDERCOLORTARGET;
+sampler sr=sampler_state{Texture=<Referenced>;};
+sampler su=sampler_state{Texture=<Unused>;};`;
+const diagnostic=check("imports",shader("imports",screen(imports,"tex2D(sr,uv)")));
+assert.deepEqual(diagnostic.programs[0].unboundSharedInputs,["Referenced"]);
 console.log(JSON.stringify({dims,results}));

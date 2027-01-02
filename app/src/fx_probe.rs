@@ -47,9 +47,16 @@ impl Input {
         };
         if let Some(fx) = &self.job.scene_fx {
             for layer in std::iter::once(&fx.first).chain(&fx.after) {
-                layers.push(json!({"index":layers.len()+1,"file":name(&layer.file),
+                let mut record = json!({"index":layers.len()+1,"file":name(&layer.file),
                     "material":name(&layer.material),"scale":layer.scale,
-                    "opacity":layer.opacity,"params":layer.params}));
+                    "opacity":layer.opacity,"params":layer.params});
+                if !layer.assignments.is_empty() {
+                    record["assignments"] = Value::Array(layer.assignments.iter().map(|a| {
+                        json!({"target":a.target,"object":name(&a.object),
+                            "subset":a.subset,"effect":name(&a.effect)})
+                    }).collect());
+                }
+                layers.push(record);
             }
         }
         let allowed = !layers.is_empty() && !matches!(self.job.fx_access, Access::Off);
@@ -61,6 +68,9 @@ impl Input {
 pub(crate) struct Probe {
     pub input: Input,
     surface: Option<Surface>,
+    // An explicit range is a separate playback, including in a long-lived MCP session.
+    sampled: bool,
+    sampled_range: bool,
 }
 
 pub(crate) fn encode(pixels: &RgbaImage) -> Result<Vec<u8>> {
@@ -124,6 +134,8 @@ impl Probe {
         Self {
             input,
             surface: None,
+            sampled: false,
+            sampled_range: false,
         }
     }
     pub fn prepare(&mut self) -> Result<()> {
@@ -143,6 +155,7 @@ impl Probe {
             }
             if let Some(fx) = &surface.fx {
                 report["programs"] = fx.trace();
+                report["warnings"] = json!(fx.warnings());
                 report["status"] = json!("compiled");
             }
         }
@@ -151,11 +164,13 @@ impl Probe {
     pub fn sample(
         &mut self,
         frame: u32,
+        from: Option<u32>,
         mode: &str,
         edge: Option<u32>,
     ) -> Result<(Value, RgbaImage)> {
+        let first = from.unwrap_or(frame);
         ensure!(
-            frame <= self.input.scene.end,
+            first <= frame && frame <= self.input.scene.end,
             "範囲外のフレームです / Frame out of range."
         );
         let apply = mode != "bypass";
@@ -170,8 +185,23 @@ impl Probe {
                 "FX の実行許可がありません / FX execution was not authorized."
             );
         }
+        if self.sampled && (from.is_some() || self.sampled_range) {
+            // Reset both effect targets and screen feedback. Never reload
+            // modified shaders under the original session's permission.
+            if matches!(self.input.job.fx_access, Access::Explicit)
+                && let Some(fx) = self.surface.as_ref().and_then(|s| s.fx.as_ref())
+            {
+                self.input.job.fx_access = Access::Approved(fx.manifest());
+            }
+            self.surface = None;
+        }
         self.prepare()?;
+        self.sampled = true;
+        self.sampled_range = from.is_some();
         let mut report = self.info();
+        if from.is_some() {
+            report["fromFrame"] = json!(first);
+        }
         let i = &mut self.input;
         let s = &i.scene;
         let job = &i.job;
@@ -179,6 +209,20 @@ impl Probe {
         let (w, h) = (job.width, job.height);
         let surface = self.surface.as_mut().context("No surface")?;
         ensure!(!apply || surface.fx.is_some(), "No compiled effect");
+        let layout = if apply { surface.file_layout(Format::Png) } else { PixelLayout::Premultiplied };
+        for previous in first..frame {
+            job.fx_cancel.check()?;
+            let time = previous as f32;
+            let pose = i.cache.pose(s, time, job.version, &job.physics, false, job.simulate_still);
+            let camera = scene::view_with_pose(s, time, &pose);
+            surface.prepare_shot(s, &pose, time);
+            if apply {
+                surface.fx_image(s, &pose, &camera, time, layout)?;
+            } else {
+                surface.render(&pose, &camera, None, true, time)?;
+            }
+        }
+        job.fx_cancel.check()?;
         let pose = i
             .cache
             .pose(s, t, job.version, &job.physics, false, job.simulate_still);
@@ -189,7 +233,9 @@ impl Probe {
         } else {
             None
         };
-        let layout = if apply { surface.file_layout(Format::Png) } else { PixelLayout::Premultiplied };
+        if apply && let Some(fx) = &surface.fx {
+            fx.begin_sample();
+        }
         let pixels = rgba(
             if apply {
                 surface.color_frame(s, &pose, &camera, true, t, layout)?
@@ -200,6 +246,9 @@ impl Probe {
             h,
             layout,
         )?;
+        if apply && let Some(fx) = &surface.fx {
+            report["execution"] = fx.end_sample(s);
+        }
         let sha = crate::model::pmd_digest(pixels.as_raw()).context("Frame checksum")?;
         report["rgbaSha256"] = json!(sha.iter().map(|b| format!("{b:02x}")).collect::<String>());
         report["frame"] = json!(frame);

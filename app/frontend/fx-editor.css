@@ -10,52 +10,73 @@
 @container dock (max-width:190px){
   #scene-fx-add span,#scene-fx-edit svg { display:none }
 }
-.fx-grid { display:grid; grid-template-columns:minmax(0,1fr) 306px; gap:18px; padding:3px }
-.fx-left { min-width:0; display:flex; flex-direction:column; gap:10px }
-.fx-targets { max-height:6em; overflow:auto; overflow-wrap:anywhere; white-space:pre-wrap; line-height:1.5; user-select:text; color:var(--soft) }
-.fx-targets strong { color:var(--text); margin-inline-end:4px }
-.fx-session { display:flex; align-items:center; justify-content:space-between; gap:8px }
-.fx-session button { flex:none }
-.fx-display { display:grid; place-items:center; height:clamp(210px,48dvh,360px); background:var(--desk); color:var(--soft); border-radius:var(--radius); overflow:hidden; text-align:center }
+#fx-editor { --fx-column:88px; --fx-unit:14px }
+#fx-editor>header { padding-inline:16px 8px; font-size:16px }
+#fx-editor>.tool-content { padding:16px; scrollbar-gutter:auto }
+#fx-editor>.tool-actions { padding:12px 16px }
+#fx-editor>.tool-actions>button { min-width:104px; height:32px }
+#fx-editor section { padding:0; border:none }
+.fx-grid { display:grid; grid-template-columns:minmax(0,1fr) minmax(336px,36%); align-items:start; gap:32px; position:relative }
+.fx-grid::before { content:""; position:absolute; top:0; bottom:0; right:calc(max(336px,36%) + 16px); width:1px; background:var(--line) }
+#fx-editor .fx-left { min-width:0; gap:8px }
+.fx-display { display:grid; place-items:center; height:clamp(190px,43dvh,360px); background:var(--desk); color:var(--soft); border-radius:var(--radius); overflow:hidden; text-align:center }
 .fx-display img { width:100%; height:100%; min-width:0; min-height:0; object-fit:contain; grid-area:1/1 }
 .fx-display[aria-busy=true] img { opacity:.62 }
-.fx-strip,.fx-controls label,.fx-frames,.fx-path>div { display:flex; align-items:center; gap:7px }
+.fx-strip,.fx-session,.fx-assignment-head,.fx-value { display:flex; align-items:center; gap:var(--gap) }
+.fx-session,.fx-assignment-head { justify-content:space-between; gap:8px }
+.fx-session button { flex:none }
 .fx-grid input[type=range] { flex:1; min-width:42px; padding:0; height:18px; accent-color:var(--accent) }
-.fx-grid input[type=number] { width:69px; font-variant-numeric:tabular-nums; text-align:right; padding-inline:4px }
-.fx-controls { min-width:0; display:flex; flex-direction:column; gap:12px; padding:0 0 0 15px; margin:0; border:none; border-left:1px solid var(--line) }
-.fx-controls label { justify-content:space-between }
-.fx-controls label>span,.fx-frames { white-space:nowrap }
-.fx-controls details { padding-block:3px }
-.fx-controls summary { cursor:pointer; color:var(--soft) }
-.fx-controls details>*+* { margin-top:10px }
-.fx-controls input[type=text] { flex:1; min-width:0; width:0 }
-.fx-path>div { margin-top:6px }
-.fx-path button { width:74px }
-.fx-frames { gap:5px; border-top:1px solid var(--line); padding-top:12px }
-.fx-frames strong { flex:1; font-weight:500 }
-.fx-controls .fx-trust { justify-content:flex-start; align-items:flex-start; line-height:1.55 }
-.fx-trust input { margin-top:2px }
+.fx-strip input[type=range] { margin-inline:4px }
+.fx-grid input[type=number] { width:68px; font-variant-numeric:tabular-nums; text-align:right; padding-inline:4px }
+.fx-controls { min-width:0; min-height:0; max-height:calc(100dvh - 162px); margin-right:-16px; padding-right:16px;
+  overflow:auto; overscroll-behavior:contain; overflow-anchor:none }
+.fx-controls fieldset { display:grid; grid-template-columns:minmax(0,1fr); min-width:0; gap:8px; padding:0; border:0; margin:0 }
+#fx-editor .fx-row { display:grid; grid-template-columns:var(--fx-column) minmax(0,1fr); gap:8px; align-items:center; min-width:0; min-height:var(--row); white-space:nowrap }
+.fx-row :is(input[type=text],select) { width:100%; min-width:0; text-overflow:ellipsis }
+.fx-row>label { min-width:0 }
+.fx-pick { display:grid; grid-template-columns:minmax(0,1fr) max-content; align-items:center; gap:var(--gap) }
+.fx-pick input { grid-area:1/1 }
+.fx-pick[data-name]:not(:has(input:focus)) input { color:transparent }
+.fx-pick[data-name]:not(:has(input:focus))::before { content:attr(data-name); grid-area:1/1; z-index:1; pointer-events:none;
+  padding-inline:8px; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; min-width:0 }
+.fx-pick:has(input:disabled)::before { opacity:.6 }
+.fx-pick button { min-width:60px }
+.fx-value { min-width:0; justify-content:flex-end }
+.fx-value>span { flex:0 0 var(--fx-unit); text-align:center }
+.fx-value input[type=range] { margin-inline:0 4px }
+.fx-controls details { min-width:0 }
+.fx-controls summary { height:var(--row); line-height:var(--row); padding-inline:0 8px; cursor:pointer; color:var(--text) }
+.fx-controls summary:focus-visible { outline:2px solid var(--accent); outline-offset:-2px }
+.fx-controls details>*+* { margin-top:8px }
+.fx-reference { display:grid; gap:8px; min-width:0 }
+.fx-controls .fx-note { margin-block:8px 0 }
+.fx-assignment { display:grid; gap:var(--gap); min-width:0 }
+.fx-assignment+.fx-assignment { padding-top:8px; border-top:1px solid var(--line) }
+.fx-assignment strong { font-weight:600 }
+.fx-assignment-head button { color:var(--soft) }
+.fx-range button,#fx-add-assignment { display:flex; width:100%; min-width:0; justify-content:center }
+.fx-targets { overflow-wrap:anywhere; white-space:pre-wrap; line-height:1.5; user-select:text; color:var(--soft) }
+.fx-targets strong { color:var(--text); margin-inline-end:4px }
 .fx-note,.fx-status { color:var(--soft); line-height:1.5 }
 .fx-status { margin-right:auto; font-variant-numeric:tabular-nums }
 .fx-error,.fx-result { overflow-wrap:anywhere; white-space:pre-wrap; max-height:110px; overflow:auto; user-select:text; line-height:1.5 }
 .fx-error { color:var(--danger) }
-@media(max-width:760px){
-  .fx-grid {grid-template-columns:minmax(0,1fr)}
-  .fx-controls {padding:0; border:none}
-  .fx-display {height:200px}
-  #fx-editor .tool-actions {flex-wrap:wrap}
-}
-
-.fx-order { display:grid; grid-template-columns:minmax(0,1fr); gap:3px; min-width:0 }
-.fx-order-head { display:flex; flex-wrap:wrap; gap:5px; align-items:center; margin-block-end:3px }
-.fx-order-head span { margin-inline-end:auto; font-weight:500 }
-.fx-order-head button { padding-inline:9px }
-.fx-layers { display:flex; flex-direction:column; gap:3px; max-height:clamp(100px,23dvh,24em); overflow-y:auto; overscroll-behavior:contain }
+#fx-editor .fx-order { display:grid; grid-template-columns:minmax(0,1fr); gap:4px; min-width:0; border-top:1px solid var(--line); padding-top:8px }
+.fx-order-head { display:flex; flex-wrap:wrap; gap:var(--gap); align-items:center }
+.fx-order-head span { margin-inline-end:auto; font-weight:600 }
+.fx-order-head button { padding-inline:8px }
+.fx-layers { display:flex; flex-direction:column; gap:4px; max-height:clamp(100px,23dvh,24em); overflow-y:auto; overscroll-behavior:contain }
 .fx-order button.fx-layer { flex:none; display:grid; grid-template-columns:minmax(24px,max-content) minmax(0,1fr) auto; min-width:0; text-align:left; align-items:center; gap:4px; font-variant-numeric:tabular-nums }
 .fx-layer span:nth-of-type(2) { overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
 .fx-layer[aria-pressed=true] { border-color:var(--accent); background:color-mix(in srgb,var(--accent) 16%,var(--panel)) }
 .fx-layer span:first-child,.fx-layer small { color:var(--soft) }
 @media(min-width:761px) {
-  .fx-display {height:clamp(190px,39dvh,322px)}
-  .fx-left:has(.fx-layer:nth-of-type(3)) .fx-display {height:clamp(175px,32dvh,285px)}
+  .fx-left:has(.fx-layer:nth-of-type(3)) .fx-display { height:clamp(175px,32dvh,285px) }
+}
+@media(max-width:760px) {
+  .fx-grid { grid-template-columns:minmax(0,1fr); gap:16px }
+  .fx-grid::before { content:none }
+  .fx-controls { overflow:visible; margin:0; padding:0; max-height:none }
+  .fx-display { height:200px }
+  #fx-editor .tool-actions { flex-wrap:wrap }
 }

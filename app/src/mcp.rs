@@ -583,8 +583,8 @@ fn tools() -> &'static [Json] {
         #[cfg(feature="mme-runtime")]
         {
             add("inspect_mme","シーンのFXの順序、倍率、不透明度と実行許可を確認します。パスや許可の変更はできません。",true,json!({}),&[]);
-            add("preview_mme","出力カメラで指定フレームの許可済みFXを確認します。mode は applied、bypass、compare（適用前、適用後の順）です。",true,
-                json!({"frame":integer(0,u32::MAX),"mode":{"type":"string","enum":["applied","bypass","compare"]},"maxEdge":integer(1,u32::MAX)}),&[]);
+            add("preview_mme","出力カメラで許可済みFXを確認します。fromFrame を指定するとその位置から frame まで順に描き、最後の画像を返します。mode は applied、bypass、compare（適用前、適用後の順）です。",true,
+                json!({"frame":integer(0,u32::MAX),"fromFrame":integer(0,u32::MAX),"mode":{"type":"string","enum":["applied","bypass","compare"]},"maxEdge":integer(1,u32::MAX)}),&[]);
         }
         add("get_preview","表示中の3Dビューだけを最大1280×720のPNGで取得します。",true,json!({}),&[]);
         add("list_markers","範囲内のマーカーを取得します。続きは nextFrom で取得します。",true,

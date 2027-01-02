@@ -69,8 +69,15 @@ fn dev_revision() -> Option<String> {
 fn main() {
     println!("cargo:rustc-env=M3WE_DEV_REVISION={}", dev_revision().unwrap_or_default());
     println!("cargo:rustc-check-cfg=cfg(m3we_ui_check)");
+    println!("cargo:rustc-check-cfg=cfg(mme_d3d9_compare)");
     build_dxr();
-    if env::var_os("CARGO_FEATURE_MME_RUNTIME").is_some() && env::var_os("CARGO_CFG_WINDOWS").is_some() {
+    // Never link the legacy comparison host into a product build. The
+    // normal Windows and macOS editors use the same effect compiler.
+    if env::var_os("CARGO_FEATURE_MME_D3D9_COMPARE").is_some()
+        && env::var_os("CARGO_CFG_WINDOWS").is_some()
+        && env::var("PROFILE").as_deref() == Ok("debug")
+    {
+        println!("cargo:rustc-cfg=mme_d3d9_compare");
         let sdk = PathBuf::from(env::var_os("M3WE_D3DX9").expect("Set M3WE_D3DX9 to the D3DX9 headers and x64 import library"));
         println!("cargo:rerun-if-env-changed=M3WE_D3DX9");
         println!("cargo:rerun-if-changed=src/mme_runtime.cpp");

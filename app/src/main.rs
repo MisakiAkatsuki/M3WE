@@ -30,12 +30,10 @@ mod language;
 mod lip;
 mod locations;
 mod mcp;
-#[cfg(all(windows, feature = "mme-runtime"))]
+#[cfg(all(mme_d3d9_compare, debug_assertions))]
 mod mme_runtime;
 #[cfg(all(feature="mme-runtime", any(windows, target_os="macos")))]
 mod mme_portable;
-#[cfg(all(feature="mme-runtime", target_os="macos"))]
-use mme_portable as mme_runtime;
 mod model;
 mod motion;
 mod motion_path;
@@ -135,13 +133,14 @@ fn cli(args: &[String]) -> Result<()> {
     #[cfg(feature="mme-runtime")]
     let args=if trust_fx{&args[..args.len()-1]}else{args};
 
-    #[cfg(all(windows, feature = "mme-runtime"))]
-    if args.first().is_some_and(|s| s == "--mme-portable") {
-        return mme_portable::run(&args[1..]);
-    }
-    #[cfg(all(any(windows, target_os="macos"), feature = "mme-runtime"))]
-    if args.first().is_some_and(|s| s == "--mme-render") {
+    #[cfg(all(mme_d3d9_compare, debug_assertions))]
+    if args.first().is_some_and(|s| s == "--mme-d3d9-compare") {
         return mme_runtime::run(&args[1..]);
+    }
+    // Keep older Windows scripts working without offering an engine choice.
+    #[cfg(all(any(windows, target_os="macos"), feature = "mme-runtime"))]
+    if matches!(args.first().map(String::as_str), Some("--mme-render" | "--mme-portable")) {
+        return mme_portable::run(&args[1..]);
     }
     if args == ["--version"] {
         println!("{}", desktop::product_version());
@@ -236,9 +235,9 @@ fn cli(args: &[String]) -> Result<()> {
         );
         #[cfg(all(any(windows, target_os="macos"), feature = "mme-runtime"))]
         {
-            println!("{}", mme_runtime::USAGE);
-            #[cfg(windows)]
             println!("{}", mme_portable::USAGE);
+            #[cfg(all(mme_d3d9_compare, debug_assertions))]
+            println!("{}", mme_runtime::USAGE);
             println!("--render、--sequence、--export、--preview の末尾に --trust-fx を付けると、確認済みの作品の FX を今回だけ実行します。");
             println!("{}",mme_portable::check::USAGE);
             println!("--mme-link PROJECT.m3we allow|revoke [SCENE_ID]  このコンピューターで AE からの FX 実行を許可・解除します。");

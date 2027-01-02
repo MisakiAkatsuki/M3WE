@@ -8,7 +8,12 @@ mod script;
 pub(super) mod standard;
 #[path = "texel_values.rs"]
 mod texel_values;
+#[path = "narrow.rs"]
+mod narrow;
+#[path = "noise.rs"]
+mod noise;
 pub use script::{ColorValue, DepthValue, Step};
+pub(super) use script::subsets;
 
 pub(super) type Tokens<'a> = &'a [&'a str];
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -20,8 +25,16 @@ pub enum Role {
     ZPlot,
 }
 
+// The scene's additive flag can change while a compiled effect is in use.
+// A standard pixel stage inherits it unless the pass supplied its own blend.
+#[derive(Clone, Copy)]
+pub(super) struct AdditiveState {
+    pub blend: wgpu::BlendState,
+    pub zwrite: bool,
+}
+
 pub struct Pass {
-    candidate: Option<std::sync::Arc<Candidate>>,
+    pub(super) candidate: Option<std::sync::Arc<Candidate>>,
     pub role: Role,
     pub cull: Option<Option<wgpu::Face>>,
     pub fill: wgpu::PolygonMode,
@@ -30,6 +43,7 @@ pub struct Pass {
     pub compare: wgpu::CompareFunction,
     pub masks: [wgpu::ColorWrites; 4],
     pub blend: Option<wgpu::BlendState>,
+    pub(super) additive: Option<AdditiveState>,
     pub target: String,
     pub extra: Vec<String>,
     pub name: String,
@@ -113,10 +127,12 @@ pub struct Effect {
     arrays: Vec<texel_values::Array>,
     pub deferred_values: bool,
     pub textures: BTreeMap<String, Texture>,
+    pub(super) pages: HashMap<String, super::pages::Pages>,
     pub samplers: Vec<Sample>,
     pub passes: Vec<Pass>,
     pub steps: Vec<Step>,
     pub depths: BTreeMap<String, (u32, u32, channels::Depth)>,
+    pub inactive_depths: std::collections::BTreeSet<String>,
     pub shared_depths: HashMap<String, attachments::DepthViews>,
     pub implicit_depths: std::collections::BTreeSet<String>,
     pub scene: String,
@@ -131,6 +147,7 @@ pub struct Effect {
     pub value_reads: std::collections::BTreeSet<String>,
     pub value_writes: std::collections::BTreeSet<String>,
     pub semantics: std::collections::BTreeSet<String>,
+    pub unbound_semantics: std::collections::BTreeSet<String>,
     pub order: String,
     pub class: String,
     pub overlay: bool,
@@ -294,6 +311,11 @@ pub(super) fn num(t: Tokens) -> Result<f32> {
         let v = match op {
             "neg" => -b,
             "pos" => b,
+            "log2" => b.log2(),
+            "ceil" => b.ceil(),
+            "floor" => b.floor(),
+            "abs" => b.abs(),
+            "sqrt" => b.sqrt(),
             "+" => values.pop().context("FX の数値が必要です")? + b,
             "-" => values.pop().context("FX の数値が必要です")? - b,
             "*" => values.pop().context("FX の数値が必要です")? * b,
@@ -304,7 +326,8 @@ pub(super) fn num(t: Tokens) -> Result<f32> {
         Ok(())
     }
     let priority = |s: &str| match s {
-        "neg" | "pos" => 3, "*" | "/" => 2, "+" | "-" => 1, _ => 0
+        "neg" | "pos" | "log2" | "ceil" | "floor" | "abs" | "sqrt" => 3,
+        "*" | "/" => 2, "+" | "-" => 1, _ => 0
     };
     let mut values = Vec::new();
     let mut ops: Vec<&str> = Vec::new();
@@ -312,6 +335,7 @@ pub(super) fn num(t: Tokens) -> Result<f32> {
     for &token in t {
         match token {
             "(" if operand => ops.push(token),
+            "log2" | "ceil" | "floor" | "abs" | "sqrt" if operand => ops.push(token),
             "+" | "-" if operand => ops.push(if token == "-" { "neg" } else { "pos" }),
             ")" if !operand => loop {
                 let op = ops.pop().context("FX の数値式の括弧を確認してください")?;
@@ -326,7 +350,13 @@ pub(super) fn num(t: Tokens) -> Result<f32> {
                 operand = true;
             }
             _ if operand => {
-                values.push(token.trim_end_matches(['f','F']).parse::<f32>()?);
+                let number = token.trim_end_matches(['u','U','l','L']);
+                values.push(if let Some(hex) = number.strip_prefix("0x").or_else(|| number.strip_prefix("0X")) {
+                    u32::from_str_radix(hex, 16)? as f32
+                } else {
+                    number.trim_end_matches(['f','F']).parse::<f32>()
+                        .with_context(|| format!("FX の数値を確認してください {token}"))?
+                });
                 operand = false;
             }
             _ => bail!("FX の数値式が不正です"),
@@ -357,10 +387,10 @@ fn dimensions(t: Tokens, o: &Options) -> Result<(u32, u32)> {
     ensure!(size.0 != 0 && size.1 != 0, "テクスチャの寸法を確認してください");
     Ok(size)
 }
-fn uniform(ty: &str, semantic: &str, ann: Tokens, o: &Options) -> Result<String> {
+fn uniform(ty: &str, semantic: &str, ann: Tokens, o: &Options) -> Result<Option<String>> {
     if let Some(base) = semantic.strip_suffix("TRANSPOSE") {
         ensure!(!base.ends_with("TRANSPOSE"), "行列の指定を確認してください");
-        return Ok(format!("transpose({})", uniform(ty, base, ann, o)?));
+        return Ok(uniform(ty, base, ann, o)?.map(|expr| format!("transpose({expr})")));
     }
     let control = value(ann, "name");
     let self_ = control.eq_ignore_ascii_case("(self)")
@@ -413,11 +443,10 @@ fn uniform(ty: &str, semantic: &str, ann: Tokens, o: &Options) -> Result<String>
     };
     let vector = |k| format!("mmeData[{k}]{}", if ty == "float4" { "" } else { ".xyz" });
     let v = match semantic {
-        "DIFFUSE" | "AMBIENT" if !light => vector(21),
-        "EMISSIVE" => vector(22),
-        "SPECULAR" if !light && ty == "float4" => "float4(mmeData[23].xyz, 1.)".into(),
-        "SPECULAR" if !light => vector(23),
-        "SPECULARPOWER" => "mmeData[23].w".into(),
+        "DIFFUSE" | "AMBIENT" if !light => vector(SURFACE_DIFFUSE),
+        "EMISSIVE" => vector(SURFACE_EMISSION),
+        "SPECULAR" if !light => vector(SURFACE_SPECULAR),
+        "SPECULARPOWER" => format!("mmeData[{SURFACE_POWER}].x"),
         "EDGECOLOR" => vector(24),
         "GROUNDSHADOWCOLOR" => vector(GROUND),
         "TOONCOLOR" => vector(55),
@@ -425,7 +454,9 @@ fn uniform(ty: &str, semantic: &str, ann: Tokens, o: &Options) -> Result<String>
         "ADDINGSPHERETEXTURE" => vector(57),
         "MULTIPLYINGTOONTEXTURE" => vector(58),
         "ADDINGTOONTEXTURE" => vector(59),
-        "AMBIENT" | "SPECULAR" if light => vector(4),
+        "DIFFUSE" => vector(LAMP_DIFFUSE),
+        "AMBIENT" => vector(LAMP_AMBIENT),
+        "SPECULAR" => vector(4),
         "MULTIPLYINGTEXTURE" => vector(25),
         "ADDINGTEXTURE" => vector(26),
         "VIEWPORTPIXELSIZE" => "mmeData[0].xy".into(),
@@ -491,15 +522,8 @@ fn uniform(ty: &str, semantic: &str, ann: Tokens, o: &Options) -> Result<String>
                 "-mmeData[3].xyz".into()
             }
         }
-        "POSITION" | "DIRECTION" | "DIFFUSE" => {
-            let i = match semantic {
-                "POSITION" => 1,
-                "DIRECTION" if !light => 2,
-                "DIRECTION" => 3,
-                _ => 4,
-            };
-            format!("mmeData[{i}]{}", if ty == "float4" { "" } else { ".xyz" })
-        }
+        "POSITION" => vector(1),
+        "DIRECTION" => vector(if light { 3 } else { 2 }),
         "CONTROLOBJECT" => {
             if !control.is_empty() {
                 let item = value(ann, "item");
@@ -512,8 +536,14 @@ fn uniform(ty: &str, semantic: &str, ann: Tokens, o: &Options) -> Result<String>
                         .unwrap_or_default()
                         .to_owned()
                 };
+                let file = if self_ {
+                    file
+                } else {
+                    assignment::controller(&o.controllers, &file).to_owned()
+                };
                 let c = Control {
                     origin: o.binding_layer.filter(|i| *i != o.layer),
+                    offscreen_owner: if self_ { o.offscreen_owner } else { None },
                     file,
                     item,
                     scalar: matches!(ty, "float" | "int"),
@@ -535,9 +565,11 @@ fn uniform(ty: &str, semantic: &str, ann: Tokens, o: &Options) -> Result<String>
                 format!("({ty})0")
             }
         }
-        _ => bail!("未対応のセマンティクス {semantic}"),
+        // D3DX stores user semantics without assigning them a host value.
+        // Leave their initializer (or static zero initialization) intact.
+        _ => return Ok(None),
     };
-    Ok(v)
+    Ok(Some(v))
 }
 struct Call<'a> {
     name: &'a str,
@@ -555,67 +587,15 @@ fn call<'a>(t: Tokens<'a>, key: &str) -> Result<Call<'a>> {
     })
 }
 
-// A Cg-style HLSL parameter can take the leading components of a longer
-// vector. WGSL and Slang require an explicit selection. Restrict this to
-// unambiguous input parameters. Output arguments must remain writable.
-fn narrow_arguments(
-    body: Tokens,
-    funcs: &[Tokens],
-    code: &mut [String],
-    width: impl Fn(&str) -> Option<usize>,
-) -> Result<()> {
-    for (pos, pair) in body.windows(2).enumerate() {
-        if pair[1] != "(" || !funcs.iter().any(|f| f.get(1) == Some(&pair[0])) {
-            continue;
-        }
-        let actual = arguments(inside(&body[pos + 1..], "(", ")")?);
-        let mut expected = Vec::new();
-        for f in funcs.iter().filter(|f| f.get(1) == Some(&pair[0])) {
-            let params = arguments(inside(f, "(", ")")?);
-            if params.len() == actual.len() {
-                expected.push(params);
-            }
-        }
-        if expected.len() != 1 {
-            continue;
-        }
-        let mut i = pos + 2;
-        for (arg, param) in actual.iter().zip(&expected[0]) {
-            if !param.iter().any(|p| matches!(*p, "inout" | "out"))
-                && let Some(n) = param.iter().find_map(|p| match *p {
-                    "float" | "half" => Some(1),
-                    "float2" | "half2" => Some(2),
-                    "float3" | "half3" => Some(3),
-                    _ => None,
-                })
-            {
-                let size = match *arg {
-                    [a] => width(a),
-                    [_, ".", swizzle] if swizzle.bytes().all(|c| b"rgbaxyzw".contains(&c)) => {
-                        Some(swizzle.len())
-                    }
-                    _ => None,
-                };
-                if size.is_some_and(|v| v > n) {
-                    let last = i + arg.len() - 1;
-                    code[last].push('.');
-                    code[last].push_str(&"xyzw"[..n]);
-                }
-            }
-            i += arg.len() + 1;
-        }
-    }
-    Ok(())
-}
 fn function(
     t: Tokens,
     c: &Call,
-    funcs: &[Tokens],
     globals: &str,
     mut layout: Option<&mut Vec<wgpu::VertexAttribute>>,
     role: Role,
     states: Tokens,
     bridge: bool,
+    mesh: bool,
 ) -> Result<String> {
     let params = inside(t, "(", ")")?;
     let body = inside(t, "{", "}")?;
@@ -670,16 +650,58 @@ fn function(
             } else {
                 locals += &format!("{ty} {name} = {}; ", expr.join(" "))
             }
+        } else if layout.is_some() && a.contains(&"out") {
+            // An out parameter beside the result struct is a varying,
+            // not an input vertex stream. FXC discards unwritten outputs.
+            // Keeping them can shadow a semantic in the returned struct.
+            if !matches!(a, [.., name, ":", _] if !body.contains(name)) {
+                keep.push(a.join(" ").replace(": POSITION", ": SV_Position"));
+            }
+        } else if layout.is_none() && a.len() >= 4 && a[a.len() - 2] == ":"
+            && !a.contains(&"out") && !a.contains(&"inout")
+            && !body.contains(&a[a.len() - 3])
+        {
+            // FXC prunes unused fragment arguments. Keeping them can
+            // incorrectly require a TEXCOORD the vertex shader never emits.
+            continue;
         } else if layout.is_some()
             && let ["int", name, ":", sem] = a
             && sem.eq_ignore_ascii_case("_INDEX")
         {
             keep.push("uint mmeVertex : SV_VertexID".to_owned());
             locals += &format!("int {name} = (int)mmeVertex; ");
+        } else if layout.is_none() && a.len() >= 4 && a[a.len() - 2] == ":"
+            && !a.contains(&"out") && !a.contains(&"inout")
+            && let Some((record, member, swizzle)) = params_flat.iter().find_map(|param| {
+                let [ty, record] = param.as_slice() else { return None };
+                let (_, rest) = globals.split_once(&format!("struct {ty} {{"))?;
+                let (fields, _) = rest.split_once('}')?;
+                fields.split(';').find_map(|f| {
+                    let (left, semantic) = f.split_once(':')?;
+                    let field = left.split_whitespace().collect::<Vec<_>>();
+                    if field.len() != 2 || !semantic.trim().eq_ignore_ascii_case(a.last()?) {
+                        return None;
+                    }
+                    let dest = a[a.len()-4];
+                    let suffix = match (field[0],dest) {
+                        (x,y) if x == y => "",
+                        ("float4","float3") => ".xyz",
+                        ("float4"|"float3","float2") => ".xy",
+                        ("float4"|"float3"|"float2","float") => ".x",
+                        _ => return None,
+                    };
+                    Some((*record, field[1], suffix))
+                })
+            })
+        {
+            // The struct field and the separate parameter read one D3D9
+            // interpolator. Slang would otherwise allocate another location.
+            locals += &format!("{} {} = {record}.{member}{swizzle}; ", a[a.len()-4], a[a.len()-3]);
         } else if let Some(attributes) = layout.as_mut()
             && a.contains(&":")
         {
-            let slot = match *a.last().context("頂点の入力がありません")? {
+            let semantic = a.last().context("頂点の入力がありません")?.to_ascii_uppercase();
+            let slot = match semantic.as_str() {
                 "POSITION" | "POSITION0" => 0,
                 "TEXCOORD" | "TEXCOORD0" => 1,
                 "NORMAL" | "NORMAL0" => 2,
@@ -727,7 +749,7 @@ fn function(
     // MMD feeds the edge and projected ground silhouettes to these passes.
     // The source stream packs the per-vertex edge weight in normal.w; never
     // expose this implementation detail to an effect asking for NORMAL0.
-    if let Some(name) = vertex_normal {
+    if mesh && let Some(name) = vertex_normal {
         locals.insert_str(0, &format!("{name}.w = 0.; "));
     }
     if let Some(attributes) = layout.as_mut()
@@ -779,96 +801,8 @@ fn function(
         .iter()
         .map(|word| aliases.get(word).copied().unwrap_or(word).to_string())
         .collect::<Vec<_>>();
-    // FXC narrows mismatched vector operands to their common width. Keep
-    // scalar broadcasts and matrix products intact. Local uniform parameters
-    // are substituted later, so apply the swizzle to the resolved expression.
-    let mut widths = HashMap::new();
-    for pair in params.windows(2).chain(body.windows(2)) {
-        if let Some(n @ ("2" | "3" | "4")) = pair[0].strip_prefix("float")
-            && pair[1].starts_with(|c: char| c == '_' || c.is_ascii_alphabetic())
-        {
-            widths.insert(pair[1], n.parse::<usize>()?);
-        }
-    }
-    let width = |symbol: &str| {
-        widths
-            .get(symbol)
-            .copied()
-            .or_else(|| (2..=4).find(|n| globals.contains(&format!("static float{n} {symbol} ="))))
-    };
-    for (j, w) in body.windows(3).enumerate() {
-        if let [a, "+" | "-" | "*" | "/", b] = w
-            && j > 0
-            && matches!(body[j - 1], "=" | "(" | "," | "return")
-            && matches!(body.get(j + 3), Some(&";" | &")" | &"," | &"+" | &"-"))
-            && let (Some(lhs), Some(rhs)) = (width(a), width(b))
-            && lhs != rhs
-        {
-            let index = if lhs > rhs { j } else { j + 2 };
-            code[index] = format!("({}).{}", code[index], &"xyzw"[..lhs.min(rhs)]);
-        }
-    }
-    narrow_arguments(body, funcs, &mut code, width)?;
-    // FXC implicitly truncates the longer operand of vector arithmetic.
-    // Slang requires an explicit swizzle for vector +/- mul(float4,float4x4).
-    for (j, w) in body.windows(8).enumerate() {
-        if let [v, "+" | "-", "mul", "(", p, ",", mat, ")"] = w
-            && globals.contains(&format!("float3 {v} "))
-            && globals.contains(&format!("float4x4 {mat} "))
-            && (widths.get(p) == Some(&4) || params.windows(2).any(|q| q == ["float4", *p]))
-        {
-            code[j + 7] = ").xyz".into();
-        }
-    }
-    // A cast on the right operand fixes the result width of vector * matrix.
-    for (j, w) in body.windows(5).enumerate() {
-        if let [ty, _, "=", "mul", "("] = w
-            && let Some(dst) = match *ty {
-                "float2" => Some(2),
-                "float3" => Some(3),
-                _ => None,
-            }
-        {
-            let args = inside(&body[j + 4..], "(", ")")?;
-            let end = j + 5 + args.len();
-            if body.get(end + 1) == Some(&";")
-                && let Some([_, "(", cast, ")", _]) =
-                    args.windows(5).find(|w| w[0] == "," && w[1] == "(")
-                && let Some(n) = cast
-                    .strip_prefix("float")
-                    .and_then(|t| t.split_once('x'))
-                    .and_then(|(_, n)| n.parse::<usize>().ok())
-                && n > dst
-            {
-                code[end] = format!(").{}", &"xyz"[..dst]);
-            }
-        }
-    }
-    // Keep the D3D9 implicit narrowing of a four-component interpolation
-    // result written to a three-component color swizzle.
-    for (j, w) in body.windows(5).enumerate() {
-        if let [".", "rgb" | "xyz", "=", "lerp", "("] = w {
-            let args = inside(&body[j + 4..], "(", ")")?;
-            let end = j + 5 + args.len();
-            if body.get(end + 1) == Some(&";")
-                && arguments(args).iter().take(2).any(|a| {
-                    a.first().is_some_and(|v| {
-                        widths.get(v) == Some(&4) || globals.contains(&format!("float4 {v} "))
-                    }) && a.get(1) != Some(&".")
-                })
-            {
-                code[end] = ").xyz".into();
-            }
-        }
-    }
-    for (j, w) in body.windows(5).enumerate() {
-        if let [".", swizzle, "+=" | "-=" | "*=" | "/=", rhs, ";"] = w
-            && swizzle.bytes().all(|c| b"xyzwrgba".contains(&c))
-            && widths.get(rhs).is_some_and(|n| *n > swizzle.len())
-        {
-            code[j + 3] = format!("{}.{}", rhs, &"xyzw"[..swizzle.len()]);
-        }
-    }
+    let fragment = layout.is_none();
+    let wrapped = keep.iter().any(|s| s.starts_with("out "));
     let (signature, outputs) = if let Some(attributes) = layout {
         let pass_result = if bridge {
             standard::vertex_output(t[0], globals, role, attributes, &mut keep)?
@@ -882,21 +816,64 @@ fn function(
             (t[..k].join(" "), ret.join(" "))
         }
     } else {
-        pixel_outputs(states, t[0], globals, &mut code)?;
+        if !wrapped {
+            pixel_outputs(states, t[0], globals, &mut code)?;
+        }
         (t[..k].join(" "), ret.join(" "))
     };
-    Ok(format!(
-        "{} ({}) {} {{ {locals} {} }}",
-        signature,
-        keep.join(", "),
-        outputs
+    let outputs = outputs
             .replace(": COLOR0", ": SV_Target")
             .replace(": COLOR", ": SV_Target")
             .replace(": POSITION", ": SV_Position")
             .replace(": DEPTH0", ": SV_Depth")
-            .replace(": DEPTH", ": SV_Depth"),
-        code.join(" ")
-    ))
+            .replace(": DEPTH", ": SV_Depth");
+    let contents = format!("{locals} {}", code.join(" "));
+    if wrapped {
+        // An out parameter in a WGSL entry would become a pointer with no
+        // binding. Keep it on an ordinary helper and let Slang flatten a
+        // single returned struct into the declared SM3 semantics instead.
+        let ty = signature.split_whitespace().next().context("出力の型を確認してください")?;
+        let mut params = Vec::new();
+        let mut values = Vec::new();
+        let mut fields = String::new();
+        let mut call = String::new();
+        if ty != "void" {
+            fields += &format!("{ty} result {outputs}; ");
+            call += "mmeResult.result = ";
+        }
+        for (i, p) in keep.iter().enumerate() {
+            if let Some(out) = p.strip_prefix("out ") {
+                let (decl, semantic) = out.split_once(':').context("出力先のセマンティクスがありません")?;
+                let ty = decl.split_whitespace().next().context("出力の型がありません")?;
+                fields += &format!("{ty} v{i} : {semantic}; ");
+                values.push(format!("mmeResult.v{i}"));
+            } else {
+                params.push(p.as_str());
+                let decl = p.split(':').next().unwrap_or_default();
+                values.push(decl.split_whitespace().last().context("入力の名前がありません")?.to_owned());
+            }
+        }
+        let name = c.name;
+        let args = values.join(", ");
+        let result = format!("MmeResult_{name}");
+        let declaration = format!("struct {result} {{ {fields} }};");
+        let mut ret = vec!["return".to_string(), "mmeResult".to_string(), ";".to_string()];
+        if fragment {
+            pixel_outputs(states, &result, &declaration, &mut ret)?;
+        }
+        let finish = ret.join(" ");
+        return Ok(format!(
+            "{ty} mmeInner_{name} ({}) {{ {contents} }}
+             {declaration}
+             MmeResult_{name} {name} ({}) {{
+                 MmeResult_{name} mmeResult;
+                 {call}mmeInner_{name} ({args});
+                 {finish}
+             }}",
+            keep.join(", "), params.join(", ")
+        ));
+    }
+    Ok(format!("{signature} ({}) {outputs} {{ {contents} }}", keep.join(", ")))
 }
 
 // Projected texture coordinates and velocities are computed by the FX
@@ -964,10 +941,15 @@ fn pixel_outputs(
     };
     use wgpu::CompareFunction as C;
     let func = value(states, "AlphaFunc");
-    let cmp = if enabled("AlphaTestEnable") && !func.is_empty() {
-        depth_compare(&func)?
-    } else {
+    // MMD starts both object and screen passes with the alpha test on,
+    // D3DCMP_GREATEREQUAL and AlphaRef=1. BlendEnable is independent.
+    let test = value(states, "AlphaTestEnable");
+    let cmp = if !test.is_empty() && !enabled("AlphaTestEnable") {
         C::Always
+    } else if func.is_empty() {
+        C::GreaterEqual
+    } else {
+        depth_compare(&func)?
     };
     let op = match cmp {
         C::Always => "",
@@ -986,39 +968,40 @@ fn pixel_outputs(
     if !op.is_empty() {
         let v = value(states, "AlphaRef");
         let reference = if v.is_empty() {
-            0
+            1
         } else if let Some(s) = v.strip_prefix("0x").or_else(|| v.strip_prefix("0X")) {
             u8::from_str_radix(s, 16)?
         } else {
             v.parse::<u8>()
                 .context("AlphaRef は 0 から 255 の整数です")?
         };
-        let alpha = match result {
-            "float4" | "half4" | "fixed4" => "mmeAlphaResult.a".to_string(),
-            "float3" | "half3" => "1.0".to_string(),
-            _ => {
-                let fields = globals
-                    .split_once(&format!("struct {result} {{"))
-                    .and_then(|(_, s)| s.split_once('}'))
-                    .context("AlphaTest の出力に COLOR0 がありません")?
-                    .0;
-                let field = fields
-                    .split(';')
-                    .find_map(|field| {
-                        let (left, right) = field.split_once(':')?;
-                        matches!(
-                            right.trim(),
-                            "COLOR" | "COLOR0" | "SV_Target" | "SV_Target0"
-                        )
-                        .then(|| left.split_whitespace().next_back())
-                        .flatten()
-                    })
-                    .context("AlphaTest の結果に COLOR0 が必要です")?;
-                format!("mmeAlphaResult.{field}.a")
-            }
-        };
-        finish +=
-            &format!("if (!(floor(saturate({alpha})*255.0+0.5) {op} {reference}.0)) discard; ");
+        // COLOR0 can be the result itself, a struct field, or an out
+        // parameter. A depth-only result must not acquire a colour read.
+        let field = globals
+            .split_once(&format!("struct {result} {{"))
+            .and_then(|(_, s)| s.split_once('}'))
+            .and_then(|(fields, _)| {
+                fields.split(';').find_map(|field| {
+                    let (left, right) = field.split_once(':')?;
+                    if !matches!(right.trim().to_ascii_uppercase().as_str(),
+                        "COLOR" | "COLOR0" | "SV_TARGET" | "SV_TARGET0") {
+                        return None;
+                    }
+                    let mut decl = left.split_whitespace().rev();
+                    let name = decl.next()?;
+                    Some((decl.next()?, format!(".{name}")))
+                })
+            });
+        let (ty, member) = field.unwrap_or_else(|| (result, String::new()));
+        if matches!(ty, "float4" | "half4" | "fixed4" | "double4") {
+            finish += &format!(
+                "if (!(ceil(saturate(mmeAlphaResult{member}.a)*255.0-0.5) {op} {reference}.0)) discard; "
+            );
+        } else if matches!(ty, "float" | "float2" | "float3" | "half" | "half2" | "half3")
+            && !test.is_empty()
+        {
+            finish += &format!("if (!(255.0 {op} {reference}.0)) discard; ");
+        }
     }
     if enabled("SRGBWriteEnable") {
         let mut members = Vec::new();
@@ -1177,6 +1160,10 @@ fn sampler_code(
     ] {
         let sample = if shadow {
             format!("mmeShadowDepth({name}_tex,{name}_smp,uv)")
+        } else if kind == "2D" {
+            let adjusted = fetch.replace(",uv,", &format!(",mmeUV{index}(uv),"))
+                .replace(",uv)", &format!(",mmeUV{index}(uv))"));
+            format!("{name}_tex.{adjusted}")
         } else {
             format!("{name}_tex.{fetch}")
         };
@@ -1311,9 +1298,11 @@ impl Pass {
     pub(super) fn validation<T>(&self, stage: &'static str, result: Result<T>) -> Result<T> {
         match (&self.candidate, result) {
             (Some(c), Err(error)) if !error.is::<std::io::Error>() => {
+                let detail = format!("Pass {}\n{error:#}", self.name).into();
                 Err(error.context(InvalidTechnique {
                     candidate: c.clone(),
                     stage,
+                    detail,
                 }))
             }
             (_, result) => result,
@@ -1407,40 +1396,65 @@ fn shader(
     target: &str,
     role: Role,
     bridge: bool,
+    mesh: bool,
 ) -> Result<Pass> {
     let vs = call(body, "VertexShader")?;
     let ps = call(body, "PixelShader")?;
     let mut src = String::new();
     let mut vertices = Vec::new();
     let mut helpers = super::helpers::Helpers::default();
+    // FXC compiles the selected entry points. Other entry points can also
+    // be ordinary callees, including functions with POSITION or COLOR on
+    // their parameters. Follow calls instead of guessing from semantics.
+    let mut declarations = HashMap::<_, Vec<_>>::new();
     for &f in funcs {
+        declarations.entry(f[1]).or_default().push(f);
+    }
+    let mut required = std::collections::HashSet::new();
+    let mut pending = vec![vs.name, ps.name];
+    let globals_tokens: Vec<_> = globals.split_whitespace().collect();
+    for t in [globals_tokens.as_slice(), body] {
+        pending.extend(t.windows(2).filter(|w| w[1] == "(").map(|w| w[0]));
+    }
+    while let Some(name) = pending.pop() {
+        if required.insert(name) && let Some(list) = declarations.get(name) {
+            for f in list {
+                pending.extend(f[2..].windows(2).filter(|w| w[1] == "(").map(|w| w[0]));
+            }
+        }
+    }
+    for &f in funcs {
+        if !required.contains(f[1]) {
+            continue;
+        }
         if let Some(c) = [&vs, &ps].into_iter().find(|c| c.name == f[1]) {
             src += &function(
                 f,
                 c,
-                funcs,
                 globals,
                 (c.name == vs.name).then_some(&mut vertices),
                 role,
                 body,
                 bridge,
+                mesh,
             )?;
-        } else if !helpers.record(f)?
-            && !f.contains(&"uniform")
-            && !f
-                .iter()
-                .any(|s| s.starts_with("COLOR") || s.starts_with("POSITION"))
-        {
+        } else if !helpers.record(f)? {
             src += &f.join(" ");
         }
         src += "\n";
     }
     let src = format!("{globals}{}", helpers.specialize(&src)?);
     let mut code = String::new();
+    let legacy_noise = required.contains("noise") && !declarations.contains_key("noise");
+    if legacy_noise {
+        code += noise::prelude();
+    }
     for line in src.lines() {
         let mut iter = line.split_whitespace();
         while let Some(word) = iter.next() {
-            if matches!(
+            if legacy_noise && word == "noise" && iter.clone().next() == Some("(") {
+                code += "mmeD3dxNoise ";
+            } else if matches!(
                 word,
                 "tex2D"
                     | "tex2Dlod"
@@ -1481,10 +1495,8 @@ fn shader(
         code += "\n"
     }
 
-    ensure!(
-        vertices.iter().any(|a| a.offset == 0),
-        "頂点シェーダーに POSITION が必要です"
-    );
+    // POSITION is a required vertex output, not a required input.
+    // Clear and index-driven passes can synthesize their own positions.
     let enabled = |key| !matches!(enumerator(body, key, "D3DZB_").as_str(), "FALSE" | "0");
     let cull = match enumerator(body, "CullMode", "D3DCULL_").as_str() {
         "1" | "NONE" => Some(None),
@@ -1495,6 +1507,7 @@ fn shader(
     };
     Ok(Pass {
         candidate: None,
+        additive: None,
         role,
         cull,
         fill: match enumerator(body, "FillMode", "D3DFILL_").as_str() {
@@ -1540,6 +1553,7 @@ fn shader(
         blend_factor: constant_blend(body)?,
     })
 }
+#[derive(Clone)]
 pub struct Offscreen {
     pub antialias: bool,
     pub clear_depth: f32,
@@ -1653,23 +1667,7 @@ pub const SHADOW: &str = "$register_s0";
 pub fn shadow_program(o: &Options) -> Result<Effect> {
     Effect::parse(
         r#"
-        float4x4 lightVP : WORLDVIEWPROJECTION < string Object = "Light" ; > ;
-        float4 diffuse : DIFFUSE ;
-        texture image : MATERIALTEXTURE ;
-        sampler colorSampler = sampler_state { Texture = < image > ; MinFilter = Linear ; } ;
-        struct Vertex { float4 clip : POSITION ; float2 uv : TEXCOORD0 ; float2 zw : TEXCOORD1 ; } ;
-        Vertex shadowVS ( float4 p : POSITION , float2 uv : TEXCOORD0 ) {
-            Vertex o ; o . clip = mul ( p , lightVP ) ; o . uv = uv ; o . zw = o . clip . zw ; return o ;
-        }
-        float4 shadowPS ( Vertex v ) : COLOR0 {
-            clip ( tex2D ( colorSampler , v . uv ) . a * diffuse . a - 0.01 ) ;
-            return float4 ( v . zw . x / v . zw . y , 0 , 0 , 1 ) ;
-        }
-        technique Depth < string MMDPass = "zplot" ; > { pass Write {
-            AlphaBlendEnable = false ;
-            VertexShader = compile vs_3_0 shadowVS ( ) ;
-            PixelShader = compile ps_3_0 shadowPS ( ) ;
-        } }
+        technique Depth < string MMDPass = "zplot" ; > { pass Write { } }
     "#,
         &Options {
             file: PathBuf::new(),
@@ -1712,6 +1710,9 @@ impl Effect {
             if let Some(t) = self.textures.remove(name) {
                 self.textures.insert(id.clone(), t);
             }
+            if let Some(layout) = self.pages.remove(name) {
+                self.pages.insert(id.clone(),layout);
+            }
             if let Some(v) = self.shared_depths.remove(name) {
                 self.shared_depths.insert(id.clone(), v);
             }
@@ -1750,7 +1751,25 @@ impl Effect {
             || (name == self.scene && self.steps.contains(&Step::External))
     }
     pub fn parse(s: &str, o: &Options) -> Result<Self> {
-        let tokens = lex(s);
+        let mut tokens = lex(s);
+        // The Effects framework also accepts uppercase scalar type aliases.
+        // Only change declarations, constructors and casts. Keep names,
+        // strings, semantics and render-state values case sensitive.
+        for i in 0..tokens.len() {
+            let replacement = match tokens[i] {
+                "FLOAT" => "float",
+                "INT" => "int",
+                "UINT" | "DWORD" => "uint",
+                "BOOL" => "bool",
+                _ => continue,
+            };
+            let next = tokens.get(i + 1).copied().unwrap_or_default();
+            if next == "(" || next.starts_with(|c: char| c.is_alphabetic() || c == '_')
+                || next == ")" && i > 0 && tokens[i - 1] == "("
+            {
+                tokens[i] = replacement;
+            }
+        }
         let mut fx = Self::default();
         let mut script = script::Globals {
             order: "standard".into(),
@@ -1760,6 +1779,7 @@ impl Effect {
         let mut globals =
             format!("[[vk::binding(0,0)]] cbuffer FrameData {{float4 mmeData[{ROWS}];}};\n");
         let mut funcs = Vec::new();
+        let mut types = narrow::Types::default();
         let mut techniques = vec![];
         let mut vec_arrays = std::collections::HashSet::new();
         let mut blocks = HashMap::new();
@@ -1775,6 +1795,7 @@ impl Effect {
             let [ty, name, ..] = t else {
                 bail!("未対応の宣言 {}", decl.join(" "))
             };
+            types.declare(t);
             if ty.eq_ignore_ascii_case("stateblock") {
                 blocks.insert(*name, inside(t, "{", "}")?);
                 continue;
@@ -1854,8 +1875,21 @@ impl Effect {
                         fx.implicit_depths.insert(name.to_string());
                     }
                 }
-                let size = asset::depth_dimensions(ann, o)?;
                 let format = channels::Depth::parse(&value(ann, "Format").to_ascii_uppercase())?;
+                // A preprocessor switch may remove a pass while leaving its private
+                // depth declaration at 0 x 0. Do not allocate a surface for it.
+                if !shared
+                    && ["Width", "Height"].iter().all(|key| {
+                        assignments(ann, key).is_some_and(|t| num(t).is_ok_and(|v| v == 0.))
+                    })
+                    && ["Depth", "Dimensions", "ViewportRatio"]
+                        .iter()
+                        .all(|key| assignments(ann, key).is_none())
+                {
+                    fx.inactive_depths.insert(name.to_string());
+                    continue;
+                }
+                let size = asset::depth_dimensions(ann, o)?;
                 fx.depths
                     .insert((*name).to_owned(), (size.0, size.1, format));
                 continue;
@@ -1888,7 +1922,15 @@ impl Effect {
                     regular || matches!(ty.to_ascii_lowercase().as_str(), "texture" | "texture2d"),
                     "テクスチャの種類を確認してください"
                 );
-                let resource = value(ann, "ResourceName").replace('\\', "/");
+                let raw = value(ann, "ResourceName");
+                // A single backslash in a resource annotation is used as a
+                // folder separator after the entry FX directory. Never pass
+                // a rooted name to PathBuf::push (it can replace the drive).
+                let resource = raw.strip_prefix('\\').unwrap_or(&raw).replace('\\', "/");
+                ensure!(
+                    !resource.starts_with('/') && !resource.contains(':') && (raw.is_empty() || !resource.is_empty()),
+                    "画像の参照範囲を確認してください"
+                );
                 if regular {
                     if shared {
                         fx.shared.insert(name.to_string());
@@ -1898,10 +1940,6 @@ impl Effect {
                     let source = if resource.is_empty() {
                         None
                     } else {
-                        ensure!(
-                            Path::new(&resource).is_relative() && !resource.contains(':'),
-                            "画像の参照範囲を確認してください"
-                        );
                         let path = local(&o.file.with_file_name(&resource))?;
                         ensure!(
                             path.is_file() && path.starts_with(&o.root),
@@ -1928,10 +1966,6 @@ impl Effect {
                     ensure!(
                         !resource.is_empty(),
                         "ANIMATEDTEXTURE には ResourceName が必要です"
-                    );
-                    ensure!(
-                        Path::new(&resource).is_relative() && !resource.contains(':'),
-                        "画像の参照範囲を確認してください"
                     );
                     let image = local(&o.file.with_file_name(resource))?;
                     ensure!(
@@ -2057,7 +2091,7 @@ impl Effect {
                 let texture = if slot {
                     format!("$register_{}", inside(tail, "(", ")")?.join(""))
                 } else {
-                    value(body, "Texture").trim_matches(['<', '>']).to_owned()
+                    value(body, "Texture").trim_matches(['<', '>', '(', ')']).to_owned()
                 };
                 let filter_mode = |key| enumerator(body, key, "D3DTEXF_");
                 let mut linear = [slot; 2];
@@ -2094,13 +2128,13 @@ impl Effect {
                 ensure!(
                     matches!(
                         filter.as_str(),
-                        "" | "0" | "1" | "2" | "NONE" | "POINT" | "LINEAR"
+                        "" | "0" | "1" | "2" | "3" | "NONE" | "POINT" | "LINEAR" | "ANISOTROPIC"
                     ),
                     "未対応の MipFilter={filter}"
                 );
-                let mips = matches!(filter.as_str(), "POINT" | "LINEAR" | "1" | "2")
+                let mips = matches!(filter.as_str(), "POINT" | "LINEAR" | "ANISOTROPIC" | "1" | "2" | "3")
                     && fx.levels.get(&texture).is_none_or(|&n| n != 1);
-                let mip_linear = mips && matches!(filter.as_str(), "LINEAR" | "2");
+                let mip_linear = mips && matches!(filter.as_str(), "LINEAR" | "ANISOTROPIC" | "2" | "3");
                 let anisotropy = if aniso {
                     value(body, "MaxAnisotropy")
                         .parse::<u16>()
@@ -2167,6 +2201,23 @@ impl Effect {
             if *ty == "float4" && tail.starts_with(&["["]) {
                 vec_arrays.insert(*name);
             }
+            // The script interpreter can refer to an individual element,
+            // including arrays whose size was inferred from an initializer.
+            if matches!(*ty, "int" | "uint" | "float" | "half")
+                && tail.starts_with(&["["])
+                && let Some(open) = tail.windows(2).position(|p| p == ["=", "{"])
+                && let Some(values) = tail[open + 2..].strip_suffix(&["}"])
+            {
+                for (index, item) in arguments(values).into_iter().enumerate() {
+                    if let Ok(v) = num(item)
+                        && v.is_finite()
+                    {
+                        let key = format!("{name}[{index}]");
+                        script.scalars.insert(key.clone(), v);
+                        script.counts.insert(key, iteration::Repeat::count(v));
+                    }
+                }
+            }
             let overridden = overrides.contains_key(*name);
             // D3D9 allowed repacking an array of vectors as scalar weights.
             let rhs = if let ["[", count, "]", "=", "(", "float", "[", n, "]", ")", src] = tail
@@ -2195,7 +2246,13 @@ impl Effect {
                     _ => bail!("パラメーター {name} の型 {ty} に合わせた値を指定してください"),
                 }
             } else if !sem.is_empty() {
-                format!("= {}", uniform(ty, &sem, ann, o)?)
+                match uniform(ty, &sem, ann, o)? {
+                    Some(expr) => format!("= {expr}"),
+                    None => {
+                        fx.unbound_semantics.insert(sem.clone());
+                        tail.join(" ")
+                    }
+                }
             } else if *ty == "bool" && name.eq_ignore_ascii_case("use_subtexture") {
                 format!("= mmeData[{FLAGS}].x!=0")
             } else if *ty == "bool" && name.eq_ignore_ascii_case("opadd") {
@@ -2230,14 +2287,16 @@ impl Effect {
                     fx.value_reads.insert(name.to_string());
                     match prior {
                         Parameter::Literal(value) => value.clone(),
-                        Parameter::Semantic(args, layer) => {
+                        Parameter::Semantic(args, layer, controllers) => {
                             let tokens = args.iter().map(String::as_str).collect::<Vec<_>>();
                             let mut source = o.clone();
                             source.binding_layer = Some(*layer);
-                            format!("= {}", uniform(ty, &sem, &tokens, &source)?)
+                            source.controllers = controllers.clone();
+                            format!("= {}", uniform(ty, &sem, &tokens, &source)?
+                                .context("共有パラメーターのセマンティクスを確認してください")?)
                         }
                     }
-                } else if !sem.is_empty() && !overridden {
+                } else if !sem.is_empty() && !overridden && !fx.unbound_semantics.contains(&sem) {
                     if sem == "CONTROLOBJECT" && value(ann, "name").is_empty() {
                         fx.deferred_values = true;
                     } else {
@@ -2247,6 +2306,7 @@ impl Effect {
                             Parameter::Semantic(
                                 ann.iter().map(|s| s.to_string()).collect(),
                                 o.layer,
+                                o.controllers.clone(),
                             ),
                         );
                     }
@@ -2335,8 +2395,16 @@ impl Effect {
                 };
             }
         }
+        if !fx.semantics.contains("STANDARDSGLOBAL")
+            && techniques.iter().any(|t| value(annotation(t), "Script")
+                .split(';').any(|cmd| cmd.split_once('=').is_some_and(|(key, _)| key.trim().eq_ignore_ascii_case("ScriptExternal"))))
+        {
+            script.order = "postprocess".into();
+        }
         fx.order = script.order.clone();
         fx.class = script.class.clone();
+        let lowered: Vec<_> = funcs.into_iter().map(|f| types.function(f)).collect();
+        let funcs: Vec<_> = lowered.iter().map(|f| f.as_ref()).collect();
         fx.layout.rows = ROWS + o.controls.lock().map_err(|_| anyhow::anyhow!("FX control data"))?.len() * 4;
         script::Builder {
             g: &script,

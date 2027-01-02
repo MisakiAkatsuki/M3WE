@@ -37,7 +37,7 @@ void (async()=>{
   async function shot(id){
     if(!window.__fxCapture)return
     const file=get('#fx-file')
-    if(file)file.scrollLeft=file.scrollWidth
+    if(file&&file.value)check(file.parentElement.dataset.name===file.value.split(/[\\/]/).pop(),'File label')
     await sleep(650)
     await emit('editor-list-shot',id)
     const image=await wait('capture '+id,()=>window.__fxShot?.id===id&&window.__fxShot)
@@ -46,9 +46,26 @@ void (async()=>{
   function order(){
     return rows().map(el=>el.title.split(/[\\/]/).pop()).join(',')
   }
-  function checkReview(){
-    check(!get('#fx-trust').checked&&get('#fx-apply').disabled&&get('#fx-preview').disabled,'Permission required')
-    check(!get('#fx-link').checked,'Unexpected AE access')
+  function checkEditor(){
+    check(!get('#fx-engine')&&!get('.fx-controls option[value="native"]'),'No renderer choice')
+    check(!get('#fx-trust')&&!get('#fx-link')&&!get('.fx-controls input[type=checkbox]'),'No redundant prompts')
+  }
+  async function isLinked(s){
+    return invoke('edit_fx',{tab:s.tab,request:{op:'link-status'}})
+  }
+  function alignment(){
+    const all=selector=>Array.from(document.querySelectorAll(selector))
+    const rows=all('.fx-controls .fx-row').filter(el=>el.getBoundingClientRect().height>0)
+    const starts=rows.map(r=>r.getBoundingClientRect().left)
+    const inputs=rows.map(r=>r.lastElementChild.getBoundingClientRect().left)
+    const ends=rows.map(r=>r.lastElementChild.getBoundingClientRect().right)
+    const spread=a=>Math.max(...a)-Math.min(...a)
+    check(rows.length&&[starts,inputs,ends].every(a=>spread(a)<=1),'Row edges')
+    const box=get('#fx-editor').getBoundingClientRect()
+    const controls=get('.fx-controls')
+    check(box.right<=innerWidth+1&&box.bottom<=innerHeight+1&&box.x>=0&&box.y>=0,'Window fit')
+    check(controls.scrollWidth<=controls.clientWidth+1&&get('#fx-editor').scrollWidth<=box.width+1,'Horizontal fit')
+    report.alignment={rows:rows.length,gaps:[starts,inputs,ends].map(spread),dialog:[box.width,box.height],scale:devicePixelRatio}
   }
   const names=['Exposure.fx','Contrast.fx','Temperature.fx','Saturation.fx','mme-sweep.fx','Vignette.fx']
   async function applied(n){
@@ -60,17 +77,160 @@ void (async()=>{
   try{
     await wait('scene with FX controls',async()=>get('.timeline')&&get('#scene-fx-add:enabled')&&(await state()).actors.length)
     const original=await state()
-    report.scene=[original.fxEngine,original.actors.length,original.size,original.tick.at,innerWidth,innerHeight]
+    check(original.fxAvailable,'Effects available')
+    report.scene=[navigator.platform,original.actors.length,original.size,original.tick.at,innerWidth,innerHeight]
+    if(window.__fxController){
+      const [source,target]=window.__fxController
+      const bound=s=>s.sceneFx?.controllers?.[source]===target
+      const preview=async()=>{
+        await click('fx-preview')
+        return wait('completed preview',()=>get('#fx-after[aria-pressed=true]')&&get('.fx-display img')?.naturalWidth&&!get('#fx-apply').disabled&&get('.fx-display img').src)
+      }
+      await click('scene-fx-edit')
+      await wait('controller editor',()=>get('#fx-editor:modal')&&rows().length===1)
+      checkEditor()
+      check(!get('.fx-display img')&&!original.fxLive,'No project execution')
+      get('.fx-resources summary').click()
+      if(!bound(original)){
+        check(!get('#fx-ref-name'),'No options before detection')
+        const before=await preview()
+        check(get('#fx-ref-name')?.value===source,'Unresolved reference')
+        const select=get('#fx-ref-target')
+        check(select.value===''&&Array.from(select.options).some(o=>o.value===target),'Explicit controller choice')
+        select.value=target
+        select.dispatchEvent(new Event('change',{bubbles:true}))
+        await wait('refresh needed',()=>get('#fx-after').disabled)
+        const image=await preview()
+        check(image!==before&&get('#fx-ref-target')?.value===target,'Binding changed preview')
+        alignment()
+        await shot(6)
+        pass('missing reference, scene file, changed preview')
+      }else{
+        check(get('#fx-ref-name')?.value===source&&get('#fx-ref-target')?.value===target,'Restored reference')
+        check(await isLinked(original),'Automatic AE link on disk')
+        pass('restored reference')
+      }
+      await click('fx-apply')
+      const result=await wait('reference live',async()=>!get('#fx-editor')&&(await state()).fxLive&&state())
+      check(files(result).length===1&&files(result)[0]===files(original)[0]&&bound(result)&&await isLinked(result),'Controller applied')
+      pass('same effect, assigned controller and AE link')
+      if(!bound(original)){
+        await act('save')
+        await wait('saved',async()=>!(await state()).tabs.find(t=>t.id===original.tab).dirty)
+        pass('saved controller')
+      }else check(result.revision===original.revision,'No edit on reapply')
+      await emit('editor-check-finished',report)
+      return
+    }
+    if(window.__fxAssignments){
+      // Use the user's actual controls. The fixture names the targets to
+      // select, not the expected number or order reported by the renderer.
+      const expected=window.__fxAssignments
+      const matches=s=>s.sceneFx?.assignments?.length===expected.length &&
+        expected.every((a,i)=>['object','effect','target','subset'].every(k=>
+          (a[k]??'')===(s.sceneFx.assignments[i][k]??'')))
+      const reopen=!!original.sceneFx?.assignments?.length
+      check(original.sceneFx&&!original.fxLive&&expected.length,'Saved inactive effect')
+      await click('scene-fx-edit')
+      await wait('saved editor',()=>get('#fx-editor:modal')&&rows().length===1)
+      checkEditor()
+      check(!get('.fx-display img')&&get('#fx-apply:enabled')&&get('#fx-preview:enabled'),'Ready, no automatic project execution')
+      get('.fx-range summary').click()
+      pass('preview from range start')
+      const preview=async()=>{
+        if(!get('.fx-range').open)get('.fx-range summary').click()
+        await click('fx-history')
+        return wait('rendered preview',()=>get('#fx-after[aria-pressed=true]')&&get('.fx-display img')?.naturalWidth&&get('.fx-display img').src)
+      }
+      if(!reopen){
+        const unassigned=await preview()
+        get('.fx-assignments summary').click()
+        for(const a of expected){
+          await click('fx-add-assignment')
+          checkEditor()
+          const prefix='.fx-assignment:last-of-type '
+          const select=get(prefix+'select')
+          check(select&&Array.from(select.options).some(o=>o.value===a.target),'Listed target '+a.target)
+          select.value=a.target
+          select.dispatchEvent(new Event('change',{bubbles:true}))
+          await sleep(75)
+          await set(prefix+'input[list]',a.object)
+          if(a.subset)await set(prefix+'label input:not([list])',a.subset)
+          if(a.target==='@main'){
+            check(!get(prefix+'input[aria-label]')&&a.effect==='self','Main target uses the current FX')
+          }else await set(prefix+'input[aria-label]',a.effect)
+        }
+        check(get('#fx-apply:enabled'),'Ready after assignment')
+        pass('listed targets without extra prompts')
+        const assigned=await preview()
+        check(assigned!==unassigned,'Same preview before and after assignments')
+        get('.fx-range').open=false
+        const top=get('.fx-controls')
+        top.scrollTop=0
+        alignment()
+        check(top.scrollWidth<=top.clientWidth+1,'Assignments horizontal overflow')
+        await shot(5)
+        pass('assigned preview changed')
+      }else{
+        check(matches(original)&&await isLinked(original),'Saved assignments and local link')
+        pass('restored inactive assignments')
+        await preview()
+      }
+      await click('fx-apply')
+      const live=await wait('assignment live',async()=>!get('#fx-editor')&&(await state()).fxLive&&state())
+      check(matches(live),'Applied assignments')
+      check(await isLinked(live),'Automatic AE link')
+      pass('automatic AE link')
+      if(!reopen){
+        check(!(await act('undo')).sceneFx?.assignments?.length,'Undo assignments')
+        check(matches(await act('redo')),'Redo assignments')
+        await act('save')
+        await wait('saved',async()=>!(await state()).tabs.find(t=>t.id===original.tab).dirty)
+        check(await isLinked(await state()),'Saved AE link')
+        pass('apply, undo, redo, save')
+      }else{
+        check(live.revision===original.revision,'Reapplying changed project')
+        pass('reapplied without editing')
+      }
+      await emit('editor-check-finished',report)
+      return
+    }
+    // A project saved before automatic selection can request a legacy
+    // renderer. Opening it must not execute it or modify the saved stack.
+    if(original.sceneFx?.native && files(original).length===1){
+      check(!original.fxLive,'Unexpected execution on open')
+      await click('scene-fx-edit')
+      await wait('saved single effect',()=>get('#fx-editor:modal')&&rows().length===1)
+      checkEditor()
+      check(get('#fx-file').value===original.sceneFx.file,'Saved file')
+      pass('legacy setting inactive, automatic renderer')
+
+      await click('fx-preview')
+      const image=await wait('preview',()=>get('#fx-after[aria-pressed=true]')&&get('.fx-display img')?.naturalWidth&&get('.fx-display img').src)
+      await click('fx-before')
+      await wait('original image',()=>get('.fx-display img')?.naturalWidth&&get('.fx-display img').src!==image)
+      await click('fx-after')
+      await wait('restore effect',()=>get('.fx-display img')?.naturalWidth&&get('.fx-display img').src===image)
+      check(!get('#fx-engine')&&get('#fx-editor').scrollWidth<=get('#fx-editor').clientWidth+1,'Automatic preview layout')
+      pass('preview and compare')
+      await shot(2)
+      await click('fx-apply')
+      const live=await wait('live',async()=>!get('#fx-editor')&&(await state()).fxLive&&state())
+      check(live.revision===original.revision&&JSON.stringify(live.sceneFx)===JSON.stringify(original.sceneFx),'Project changed')
+      pass('applied without changing project')
+      await emit('editor-check-finished',report)
+      return
+    }
     if(original.sceneFx){
       check(!original.fxLive&&files(original).join(',')===names.join(','),'Restore six without running FX')
       check(get('.scene-fx-state[data-live=false]'),'No stopped state')
       await shot(4)
       await click('scene-fx-edit')
       await wait('restored editor',()=>get('#fx-editor:modal')&&rows().length===names.length)
-      checkReview()
+      checkEditor()
       check(order()===names.join(',')&&original.sceneFx.after[3].params==='Mix=0.25','Restore controls and order')
       pass('restored six, inactive')
-      await click('fx-trust')
+
       await applied(6)
       check(original.revision===(await state()).revision,'Reactivation changed the project')
       pass('reapplied')
@@ -82,22 +242,25 @@ void (async()=>{
     await shot(1)
     await click('scene-fx-add')
     const sweep=await wait('first file',()=>get('#fx-file')?.value.endsWith('mme-sweep.fx')&&get('#fx-file').value)
-    checkReview()
+    checkEditor()
+    await wait('auto preview',()=>get('#fx-after[aria-pressed=true]')&&get('.fx-display img')?.naturalWidth&&!get('#fx-before').disabled)
+    alignment()
+    pass('previewed picked file automatically')
     const path=name=>sweep.slice(0,-'mme-sweep.fx'.length)+name
     async function append(file){
       const n=rows().length
       await click('fx-add')
-      await wait('new layer',()=>rows().length===n+1&&get('#fx-file').value==='')
+      await wait('new layer',()=>rows().length===n+1&&get('#fx-file').value===sweep)
       await set('#fx-file',path(file))
     }
     await set('#fx-file',path(names[0]))
     for(const name of names.slice(1,4))await append(name)
     check(order()===names.slice(0,4).join(','),'First four')
-    await click('fx-trust')
+
     await applied(4)
     await click('scene-fx-add')
     await wait('append via scene',()=>get('#fx-file')?.value===sweep&&rows().length===5)
-    checkReview()
+    checkEditor()
     check(order()===names.slice(0,5).join(','),'Append kept the first four')
     await set('#fx-params','Mix=0.25')
     await append(names[5])
@@ -122,13 +285,14 @@ void (async()=>{
       check(rows().length===count-1,'Delete')
     }
     check(order()===names.join(',')&&!get('#fx-add').disabled,'Add remains enabled')
-    checkReview()
+    checkEditor()
     pass('scrolled and deleted')
-    await click('fx-trust')
+
     await click('fx-preview')
     await wait('preview',()=>get('.fx-display img')?.naturalWidth>0&&get('#fx-after[aria-pressed=true]'))
     const box=get('#fx-editor')
     check(box.scrollWidth<=box.clientWidth+1,'Dialog overflow')
+    alignment()
     pass('preview')
     await shot(2)
     await applied(6)
@@ -140,7 +304,8 @@ void (async()=>{
     pass('undo and redo')
     await act('save')
     await wait('saved',async()=>!(await state()).tabs.find(t=>t.id===original.tab).dirty)
-    pass('saved')
+    check(await isLinked(await state()),'AE follows saved stack')
+    pass('saved and linked')
     await emit('editor-check-finished',report)
   }catch(e){
     await emit('editor-check-finished',{...report,error:String(e),rows:order()})

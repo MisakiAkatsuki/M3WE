@@ -1,6 +1,53 @@
 use super::*;
 use std::process::Command;
+#[path = "arithmetic.rs"]
+mod arithmetic;
+// A rejected technique restarts selection. Keep compiler results within
+// this one load, keyed on the actual source and entry points. File reads,
+// root validation and the trust manifest are still evaluated on every try.
+#[derive(Default, Clone)]
+pub(super) struct Modules(Arc<std::sync::Mutex<HashMap<ModuleKey, Arc<Compiled>>>>);
+#[derive(Eq, PartialEq, Hash)]
+struct ModuleKey {
+    vs: String,
+    ps: String,
+    source: String,
+}
+#[derive(Default)]
+struct Compiled(std::sync::Mutex<Option<Result<String, String>>>);
+
+impl Modules {
+    fn resolve(
+        &self,
+        key: ModuleKey,
+        build: impl FnOnce(&str) -> Result<String>,
+    ) -> Result<String> {
+        let source = &key.source;
+        let entry = self
+            .0
+            .lock()
+            .map_err(|_| anyhow::anyhow!("FX module cache"))?
+            .entry(ModuleKey {
+                vs: key.vs,
+                ps: key.ps,
+                source: source.clone(),
+            })
+            .or_default()
+            .clone();
+        let mut cached = entry.0.lock().map_err(|_| anyhow::anyhow!("FX module"))?;
+        if let Some(result) = &*cached {
+            return result.clone().map_err(anyhow::Error::msg);
+        }
+        let result = build(source);
+        if !matches!(&result, Err(e) if e.is::<std::io::Error>()) {
+            *cached = Some(result.as_ref().cloned().map_err(|e| format!("{e:#}")));
+        }
+        result
+    }
+}
+
 pub struct Slang {
+    pub(super) modules: Modules,
     pub(super) cancel: Cancellation,
     exe: PathBuf,
     dir: tempfile::TempDir,
@@ -20,7 +67,7 @@ pub(super) fn text(data: &[u8]) -> Result<String> {
 
 // Each stack entry owns its source so nested includes never consume the
 // process call stack. Only a back-edge in the active include chain is a cycle.
-fn expand(file: &Path, root: &Path, cancel: &Cancellation) -> Result<String> {
+fn expand(file: &Path, root: &Path, cancel: &Cancellation) -> Result<(String, Option<Vec<u8>>)> {
     let mut active = std::collections::HashSet::new();
     let mut stack = Vec::new();
     let mut pending = Some(file.to_owned());
@@ -38,7 +85,14 @@ fn expand(file: &Path, root: &Path, cancel: &Cancellation) -> Result<String> {
                 "FX の include が循環しています {}",
                 path.display()
             );
-            let src = text(&fs::read(&path)?)?;
+            let data = fs::read(&path)?;
+            if data.starts_with(&[0x01, 0x09, 0xff, 0xfe]) {
+                ensure!(stack.is_empty(), "コンパイル済み FX は include できません");
+                let source = super::binary::decode(&data)
+                    .with_context(|| format!("コンパイル済み FX {}", path.display()))?;
+                return Ok((source, Some(data)));
+            }
+            let src = text(&data)?;
             stack.push((path, src, 0));
         }
         let Some((path, src, cursor)) = stack.last_mut() else {
@@ -70,7 +124,15 @@ fn expand(file: &Path, root: &Path, cancel: &Cancellation) -> Result<String> {
                 Path::new(&name).is_relative() && !name.contains(':') && !name.starts_with('/'),
                 "FX の参照範囲を確認してください"
             );
-            pending = Some(path.with_file_name(name));
+            // MME resolves nested #includes relative to the entry FX, even
+            // when another file with that name exists next to the include.
+            // Both candidates go through the same canonical root check.
+            let primary = file.with_file_name(&name);
+            pending = Some(if primary.try_exists()? {
+                primary
+            } else {
+                path.with_file_name(&name)
+            });
         } else {
             ensure!(
                 !line.contains("include_next")
@@ -86,7 +148,7 @@ fn expand(file: &Path, root: &Path, cancel: &Cancellation) -> Result<String> {
             out.push('\n');
         }
     }
-    Ok(out)
+    Ok((out, None))
 }
 
 impl Slang {
@@ -111,6 +173,7 @@ impl Slang {
             path
         };
         Ok(Self {
+            modules: Default::default(),
             cancel: Default::default(),
             exe: local(&exe)?,
             dir: tempfile::tempdir()?,
@@ -164,27 +227,57 @@ impl Slang {
         Ok(String::from_utf8(result.stdout)?)
     }
     pub fn preprocess(&self, file: &Path, root: &Path) -> Result<String> {
-        let text = expand(file, root, &self.cancel)?;
-        self.identify(file, text.as_bytes())?;
-        self.compile("effect.hlsl", &text, &["-DMME_MIPMAP=1", "-E"])
+        let (text, binary) = expand(file, root, &self.cancel)?;
+        // Identify the original object, not the generated HLSL. Unused
+        // sections are also covered by the saved trust decision.
+        self.identify(file, binary.as_deref().unwrap_or_else(|| text.as_bytes()))?;
+        self.modules.resolve(
+            ModuleKey {
+                vs: String::new(),
+                ps: String::new(),
+                source: text,
+            },
+            |source| self.compile("effect.hlsl", source, &["-DMME_MIPMAP=1", "-E"]),
+        )
     }
     pub fn shader(&self, i: usize, fx: &effect::Effect, p: &effect::Pass) -> Result<String> {
         p.validation("shader", self.module(i, fx, p))
+            .with_context(|| format!("Pass {}", p.name))
     }
     fn module(&self, i: usize, fx: &effect::Effect, p: &effect::Pass) -> Result<String> {
+        self.cancel.check()?;
+        let key = ModuleKey {
+            vs: p.vs.clone(),
+            ps: p.ps.clone(),
+            source: super::channels::prelude(fx) + &p.source,
+        };
+        self.modules
+            .resolve(key, |source| self.compile_module(i, p, source))
+    }
+    fn compile_module(&self, i: usize, p: &effect::Pass, source: &str) -> Result<String> {
         // An explicit output path links both entry points into one module.
         // stdout concatenates two independent modules with duplicate globals.
         let output = format!("pass{i}.wgsl");
         self.compile(
             &format!("pass{i}.hlsl"),
-            &(super::channels::prelude(fx) + &p.source),
+            source,
             &[
                 "-target", "wgsl", "-entry", &p.vs, "-stage", "vertex", "-entry", &p.ps, "-stage",
                 "fragment", "-O2", "-o", &output,
             ],
-        )
-        .with_context(|| format!("パス {}", p.name))?;
-        let wgsl = fs::read_to_string(self.dir.path().join(&output))?;
-        Ok(wgsl)
+        )?;
+        let mut wgsl = fs::read_to_string(self.dir.path().join(&output))?;
+        // Slang can lower a unary matrix minus to a one-argument matrix
+        // constructor minus the operand. WGSL spells an all-zero matrix
+        // with an empty argument list. Leave nonzero constructors alone.
+        if wgsl.contains("<f32>(0)") {
+            for cols in 2..=4 {
+                for rows in 2..=4 {
+                    let ty = format!("mat{cols}x{rows}<f32>");
+                    wgsl = wgsl.replace(&format!("{ty}(0)"), &format!("{ty}()"));
+                }
+            }
+        }
+        arithmetic::lower(wgsl)
     }
 }

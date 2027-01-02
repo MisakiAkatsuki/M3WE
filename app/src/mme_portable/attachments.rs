@@ -29,21 +29,27 @@ pub(super) struct Surface {
     pub samples: u32,
     pub depth_format: g::TextureFormat,
     pub layout: channels::Depth,
-    depth: Option<g::TextureView>,
+    pub(super) depth: Option<g::TextureView>,
+    pub(super) shared: bool,
     use_overlay: bool,
     multi: Vec<Plane>,
 }
 impl Surface {
     pub fn direct(&self) -> bool {
-        self.samples == 1 && self.names.len() == 1 && self.names[0].is_empty()
+        self.samples == 1
+            && self.names.len() == 1
+            && self.names[0].is_empty()
             && (self.use_overlay || self.depth.is_none())
+    }
+    pub fn screen_depth(&self) -> bool {
+        self.use_overlay
     }
     pub fn has_depth(&self) -> bool {
         self.depth.is_some()
     }
     pub fn begin<'a>(
         &self,
-        enc: &'a mut g::CommandEncoder,
+        enc: &'a mut PassEncoder<'_>,
         images: &Images,
         overlay: Option<&g::TextureView>,
         color: Option<[f32; 4]>,
@@ -95,16 +101,16 @@ impl Surface {
                         store: g::StoreOp::Store,
                     }),
             });
-        enc.begin_render_pass(&g::RenderPassDescriptor {
+        enc.next_pass().begin_render_pass(&g::RenderPassDescriptor {
             color_attachments: &colors,
             depth_stencil_attachment: depth,
             ..Default::default()
         })
     }
-    pub fn finish(&self, enc: &mut g::CommandEncoder, images: &Images) {
+    pub fn finish(&self, enc: &mut PassEncoder<'_>, images: &Images) {
         for (i, name) in self.names.iter().enumerate() {
             if let Some(resolve) = self.multi.get(i).and_then(|p| p.resolve.as_ref()) {
-                resolve.encode(enc, &images[name].view);
+                resolve.encode(enc.next_pass(), &images[name].view);
             }
             images[name].update(enc)
         }
@@ -117,9 +123,15 @@ pub(super) enum Reset {
     Depth(Surface, effect::DepthValue),
 }
 impl Reset {
+    pub fn screen(&self) -> bool {
+        match self {
+            Self::Color(s, _) => s.names.iter().any(String::is_empty),
+            Self::Depth(s, _) => s.screen_depth(),
+        }
+    }
     pub fn run(
         &self,
-        enc: &mut g::CommandEncoder,
+        enc: &mut PassEncoder<'_>,
         images: &Images,
         overlay: Option<&g::TextureView>,
         data: &FrameData,
@@ -242,7 +254,9 @@ impl<'a> Pool<'a> {
             Self::can_resolve(self.device, target),
             "4サンプルの同時出力に対応していない形式です {name}"
         );
-        let view = asset::allocate(self.device, &g::TextureDescriptor {
+        let view = asset::allocate(
+            self.device,
+            &g::TextureDescriptor {
                 label: Some("MME MSAA"),
                 size: target.size(),
                 mip_level_count: 1,
@@ -251,8 +265,9 @@ impl<'a> Pool<'a> {
                 format: target.format(),
                 usage: g::TextureUsages::RENDER_ATTACHMENT | g::TextureUsages::TEXTURE_BINDING,
                 view_formats: &[],
-            })?
-            .create_view(&Default::default());
+            },
+        )?
+        .create_view(&Default::default());
         let resolve = (target.format() == g::TextureFormat::Bgra8Unorm)
             .then(|| crate::render::FxResolve::new(self.device, &view));
         let plane = Plane { view, resolve };
@@ -303,6 +318,7 @@ impl<'a> Pool<'a> {
                     .depths
                     .get(z)
                     .with_context(|| format!("深度の出力先がありません {z}"))?;
+                let (w, h) = fx.physical_depth(w, h);
                 ensure!(
                     key.colors.is_empty() || size == (w, h),
                     "色と深度の画像サイズが異なります {name}, {z}"
@@ -317,7 +333,9 @@ impl<'a> Pool<'a> {
             let id = (z.clone(), w, h, samples);
             if !self.depth.contains_key(&id) {
                 let allocate = || -> Result<g::TextureView> {
-                    Ok(asset::allocate(self.device, &g::TextureDescriptor {
+                    Ok(asset::allocate(
+                        self.device,
+                        &g::TextureDescriptor {
                             label: Some(z),
                             size: g::Extent3d {
                                 width: w,
@@ -330,8 +348,9 @@ impl<'a> Pool<'a> {
                             format: depth_format,
                             usage: g::TextureUsages::RENDER_ATTACHMENT,
                             view_formats: &[],
-                        })?
-                        .create_view(&Default::default()))
+                        },
+                    )?
+                    .create_view(&Default::default()))
                 };
                 let view = if let Some(share) = fx.shared_depths.get(z) {
                     let mut views = share.lock().map_err(|_| anyhow::anyhow!("shared depth"))?;
@@ -352,6 +371,8 @@ impl<'a> Pool<'a> {
             None
         };
         let s = Surface {
+            shared: key.colors.iter().any(|c| fx.shared.contains(c))
+                || key.z.as_ref().is_some_and(|z| fx.shared_depths.contains_key(z)),
             names: key.colors.clone(),
             has_alpha: key
                 .colors
@@ -414,19 +435,53 @@ impl<'a> Pool<'a> {
         })
     }
 }
-pub(super) fn quad(device: &g::Device, pass: &Pass, target: &g::Texture) -> Result<g::Buffer> {
+type Quad = [[[f32; 4]; 7]; 4];
+pub(super) fn draw_quad(rp: &mut g::RenderPass<'_>, verts: &g::Buffer) {
+    let bytes = std::mem::size_of::<Quad>() as u64;
+    for page in 0..verts.size() / bytes {
+        rp.set_vertex_buffer(0, verts.slice(page * bytes..(page + 1) * bytes));
+        rp.draw(0..4, 0..1);
+    }
+}
+
+pub(super) fn quad(
+    device: &g::Device,
+    fx: &Effect,
+    pass: &Pass,
+    target: &g::Texture,
+) -> Result<g::Buffer> {
     use g::util::DeviceExt;
-    ensure!(
-        pass.vertices.iter().all(|v| v.offset < 32),
-        "画面用の頂点には位置と UV のみ指定できます"
-    );
     // D3D9's UV origin is the first pixel's center, not the viewport edge.
     let (dx, dy) = (0.5 / target.width() as f32, 0.5 / target.height() as f32);
-    let quad = [[0., 0.], [1., 0.], [0., 1.], [1., 1.]]
-        .map(|[u, v]| [2. * u - 1., 1. - 2. * v, 0., 1., u - dx, v - dy, 0., 1.]);
+    // Draw=Buffer can share a vertex entry with Draw=Geometry. The normal
+    // on the MME quad is (0,0,0,1) and extra UV streams are zero.
+    let layout = fx.pages.get(&pass.target);
+    ensure!(
+        pass.extra.iter().all(|n| fx.pages.get(n) == layout),
+        "同時に書き込む描画先の分割方法が異なります"
+    );
+    let quad = |page| {
+        [[0., 0.], [1., 0.], [0., 1.], [1., 1.]].map(|[u, v]| {
+            let ([u, v], [tx, ty]) =
+                layout.map_or(([u, v], [u - dx, v - dy]), |p| p.corner(page, [u, v]));
+            let mut row = [[0.0_f32; 4]; 7];
+            row[0] = [2. * u - 1., 1. - 2. * v, 0., 1.];
+            row[1] = [tx, ty, 0., 1.];
+            row[2][3] = 1.;
+            row
+        })
+    };
+    let primary = quad(0);
+    let tiled;
+    let vertices = if let Some(p) = layout {
+        tiled = (0..p.count).map(quad).collect::<Vec<_>>();
+        bytemuck::cast_slice(tiled.as_slice())
+    } else {
+        bytemuck::cast_slice(&primary)
+    };
     Ok(device.create_buffer_init(&g::util::BufferInitDescriptor {
         label: Some(&pass.name),
-        contents: bytemuck::cast_slice(&quad),
+        contents: vertices,
         usage: g::BufferUsages::VERTEX,
     }))
 }

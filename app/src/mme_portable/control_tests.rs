@@ -5,6 +5,7 @@ use crate::motion::{AccessoryKey, Actor, FaceKey};
 fn rows(a: &Actor, p: &scene::Pose, ty: &str, item: &str) -> [[f32; 4]; 4] {
     let c = Control {
         origin: None,
+        offscreen_owner: None,
         file: String::new(),
         item: item.into(),
         scalar: ty == "float",

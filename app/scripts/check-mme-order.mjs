@@ -2,7 +2,8 @@
 // generated shaders are trusted. This command does not save or play media.
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, readdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { deflateSync, inflateSync } from "node:zlib";
 import { join, resolve } from "node:path";
 import assert from "node:assert/strict";
 
@@ -18,8 +19,8 @@ const shader = (name, text) => {
 };
 let dims;
 const results = {};
-function check(name, file, more = [], frame = 30) {
-    const args = ["--mme-check", resolve(input), "--fx", file, ...more, "--frame", String(frame), "--trust-fx"];
+function check(name, file, more = [], frame = 30, project = input) {
+    const args = ["--mme-check", resolve(project), "--fx", file, ...more, "--frame", String(frame), "--trust-fx"];
     const { stdout, stderr, status, error } = spawnSync(resolve(binary), args, { windowsHide:true, encoding:"utf8", timeout:180000 });
     if (error) throw error;
     if (status !== 0) throw Error(name + " " + stderr + stdout);
@@ -99,6 +100,25 @@ const invisible = shader("empty",["object","object_ss","edge","shadow","zplot"]
 const r = check("backdrop",invisible,["--fx",backdrop]);
 assert.equal(r.rgbaSha256,solid([0,255,0]));
 assert.deepEqual(r.programs.map(p=>p.scriptOrder),["preprocess","standard"]);
+
+// Empty material techniques must remove the original mesh while retaining
+// the project's plate. A pre-process drawing over it still takes priority.
+const saved = join(dir,"original.m3we");
+const copy = spawnSync(resolve(binary), ["--save-as", resolve(input), saved], { windowsHide:true, encoding:"utf8" });
+if (copy.error) throw copy.error;
+assert.equal(copy.status,0,copy.stderr);
+const raw = readFileSync(saved);
+const project = JSON.parse(inflateSync(raw.subarray(16)));
+const job = project.settings.job;
+const blue = [16,25,40];
+Object.assign(job, { use_plate:true, background:blue, plate:null, still_plate:null });
+const bytes = Buffer.from(JSON.stringify(project));
+const header = Buffer.from(raw.subarray(0,16));
+header.writeUInt32LE(bytes.length,12);
+const scene = join(dir,"plate.m3we");
+writeFileSync(scene,Buffer.concat([header,deflateSync(bytes)]),{flag:"wx"});
+assert.equal(check("plate",invisible,[],30,scene).rgbaSha256,solid(blue));
+assert.equal(check("preprocessOverPlate",invisible,["--fx",backdrop],30,scene).rgbaSha256,solid([0,255,0]));
 
 // The outer effect owns the screen used by the inner one. Check a value
 // above white, a negative value and a mid-tone, with and without an

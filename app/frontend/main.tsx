@@ -189,7 +189,7 @@ function statusMenus(s:Workspace,change:(m:Mode)=>void,timelineLarge:boolean,mod
       ...assets,
       t('カメラを追加','Add camera'),...cameraItems(),
       t('ライトを追加','Add light'),...lightItems(s),
-      ...(s.fxEngine?[fx,'']:[]),
+      ...(s.fxAvailable?[fx,'']:[]),
       t('出力の背景','Output background'),
       {label:t('背景画像・動画を開く…','Open background…'),run:()=>send('background',{command:{kind:'open',still:false}})},
       {label:t('画像を追加…','Add overlay image…'),run:()=>send('background',{command:{kind:'open',still:true}})},
@@ -284,7 +284,7 @@ function statusMenus(s:Workspace,change:(m:Mode)=>void,timelineLarge:boolean,mod
       renderCommand,
       {label:t('画像連番…','Image sequence…'),run:()=>openOutput('sequence')},
       {label:t('静止画…','Still image…'),run:()=>openOutput('still')},
-      ...sceneOnly(s.fxEngine?[fx]:[]),
+      ...sceneOnly(s.fxAvailable?[fx]:[]),
       '',
       {label:t('画像をコピー','Copy frame'),shortcut:'Shift+F12',run:()=>send('capture',{method:'copy'})},
       {label:t('PNG保存…','Save PNG…'),run:()=>send('capture',{method:'png'})},
@@ -611,7 +611,7 @@ function Editor({s}:{s:Workspace}){
         assembling?<>{s.project.name}　{t('シーン数 ','Scenes ')}{s.project.scenes.length}　{t('カット数 ','Cuts ')}{s.project.cuts.length}</>:
         <>{s.actors[s.actor]?.name}　{s.dialogue?t('セリフ ','Phrases ')+s.dialogue.tracks.length:(s.events.rows.find(r=>JSON.stringify(r.target)===JSON.stringify(s.events.active))?.name??s.title)+'　'+t('選択','Selected')+' '+s.events.count}</>}</span>
       <span className="spring"/>
-      {s.sceneFx&&s.fxEngine&&!assembling&&!detached&&<button className="preview-info text" id="fx-live"
+      {s.sceneFx&&s.fxAvailable&&!assembling&&!detached&&<button className="preview-info text" id="fx-live"
         disabled={fxDisabled(s)} title={s.sceneFx.file} onClick={()=>openFxEditor()}>
         {s.fxLive?t('MME 適用中','MME on'):t('MME 停止中','MME off')}</button>}
       <button className="preview-info text" title={s.quality.profile!=='srgb'?t('色の確認','Preview color space'):t('描画方式とGPUの設定','Renderer and GPU settings')}
@@ -626,7 +626,7 @@ function Application(){
     {tool?.startsWith('work-background')&&s.project.active!==0&&!s.dialogue&&!s.compositeOpen&&
       <WorkBackdrop s={s} key={s.tab} initial={tool==='work-background-pick'?'pick':tool==='work-background-solid'?'solid':undefined}/>}
     {tool==='updates'&&<UpdatePanel/>}
-    {(tool==='mme-fx'||tool==='mme-add')&&s.fxEngine&&<FxEditor s={s} adding={tool==='mme-add'} key={s.tab+':'+s.project.active}/>}
+    {(tool==='mme-fx'||tool==='mme-add')&&s.fxAvailable&&<FxEditor s={s} adding={tool==='mme-add'} key={s.tab+':'+s.project.active}/>}
     {tool==='link-diagnostics'&&<LinkDiagnostics/>}
     {tool==='system-info'&&<SystemInfo s={s}/>}
     {tool==='layouts'&&<LayoutList s={s}/>}

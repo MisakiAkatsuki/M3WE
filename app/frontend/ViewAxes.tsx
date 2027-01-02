@@ -14,7 +14,7 @@ export function WorkLabel({s}:{s:Workspace}){
 
 // The side names follow MMD. A camera on +X sees the model's left side.
 const sides=[[2,3],[4,5],[1,0]]
-const radius=44, diameter=24
+const radius=30, diameter=24, size=88
 type Tip={axis:number,sign:number,x:number,y:number,depth:number,side:number,flip:boolean}
 
 function tips(basis:ViewDirection[]){
@@ -56,17 +56,17 @@ function position(el:HTMLDivElement,width:number,height:number,monitor:Box|null)
     const r=bar.getBoundingClientRect()
     blocks.push([r.left-origin.left,r.top-origin.top,r.width,r.height])
   }
-  // Try the upper right first. Prefer moving below a tool strip, or to
-  // the left of a tall floating monitor, without moving either control.
-  const size=el.offsetWidth,gap=6
-  const xs=[width-size-gap,...blocks.map(([x])=>x-size-gap)]
-  const ys=[gap,...blocks.map(([,y,,h])=>y+h+gap)]
+  // Stay near the lower right, moving above or beside the floating monitor
+  // and status label when they occupy that corner.
+  const gap=6
+  const xs=[Math.max(0,width-size-gap),...blocks.map(([x])=>x-size-gap)]
+  const ys=[Math.max(0,height-size-gap),...blocks.map(([,y])=>y-size-gap),...blocks.map(([,y,,h])=>y+h+gap)]
   let best=Infinity,left=xs[0],top=ys[0]
   for(const x of xs)for(const y of ys){
-    if(x<0||y+size>height)continue
+    if(x<0||y<0||y+size>height)continue
     const overlap=blocks.reduce((sum,[l,t,w,h])=>sum+
       Math.max(0,Math.min(x+size,l+w)-Math.max(x,l))*Math.max(0,Math.min(y+size,t+h)-Math.max(y,t)),0)
-    const cost=overlap*(width+height)+Math.hypot(xs[0]-x,y-gap)
+    const cost=overlap*(width+height)+Math.hypot(xs[0]-x,ys[0]-y)
     if(cost<best){best=cost;left=x;top=y}
   }
   el.style.left=Math.max(0,left)+'px'
@@ -83,22 +83,25 @@ export function ViewAxes({s,width,height,monitor}:{s:Workspace,width:number,heig
   if(!basis)return null
   const choices=viewDirections(s.tab)
   const ends=tips(basis)
-  return <div className="view-axes" ref={ref} role="group" aria-label={t('操作ビューの視点','Work view orientation')}>
-    <svg viewBox="-60 -60 120 120" aria-hidden="true">
+  return <div className="view-axes" ref={ref} style={{width:size,height:size}} role="group" aria-label={t('操作ビューの視点','Work view orientation')}>
+    <svg viewBox={`${-size/2} ${-size/2} ${size} ${size}`} aria-hidden="true">
       {ends.map(({axis,sign})=>{
         const [x,y]=basis[axis]
-        return <line key={axis+':'+sign} className={'axis-'+axis} x1="0" y1="0"
-          x2={radius*x*sign} y2={radius*y*sign} strokeDasharray={sign<0?'3 3':undefined}/>
+        const end={x2:radius*x*sign,y2:radius*y*sign}
+        return <g key={axis+':'+sign} className={'axis-'+axis} data-negative={sign<0}>
+          <line {...end} className="axis-underlay"/>
+          <line {...end}/>
+        </g>
       })}
-      <circle r="3" fill="var(--text)"/>
+      <circle r="2" fill="var(--text)" stroke="var(--panel)"/>
     </svg>
     {ends.map(({axis,sign,x,y,depth,side,flip})=>{
       const name=(sign<0?'−':'')+'XYZ'[axis]
       const label=choices[side].label
       const tip=flip?t(label+'に反転','Flip to '+label):t(label+'から見る','View from '+label)
       return <Btn key={axis+':'+sign} className={'axis-'+axis} data-side={side} data-negative={sign<0}
-        tip={name+' · '+tip} onClick={choices[side].run}
-        style={{left:(50+x/1.2)+'%',top:(50+y/1.2)+'%',zIndex:depth>0?2:1}}>{name}</Btn>
+        data-flip={flip} data-front={depth>0} tip={name+' · '+tip} onClick={choices[side].run}
+        style={{left:(50+x*100/size)+'%',top:(50+y*100/size)+'%'}}><span>{name}</span></Btn>
     })}
   </div>
 }

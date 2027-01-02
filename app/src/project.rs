@@ -695,7 +695,8 @@ fn relocate_sources(doc: &mut Document, previous: &Path, current: &Path) -> Resu
     if let Some(saved) = &mut job.scene_fx {
         let stack = std::sync::Arc::make_mut(saved);
         for fx in std::iter::once(&mut stack.first).chain(&mut stack.after) {
-            for file in [&mut fx.file, &mut fx.material, &mut fx.root] {
+            for file in [&mut fx.file, &mut fx.material, &mut fx.root].into_iter()
+                .chain(fx.assignments.iter_mut().map(|a| &mut a.effect)) {
                 if Path::new(file).starts_with(previous)
                     && let Some(path) = moved_path(previous, current, Path::new(file)) {
                     *file = path.to_string_lossy().into_owned();

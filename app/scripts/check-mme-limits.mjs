@@ -18,7 +18,7 @@ function put(name, data) {
 }
 const range = (n, f) => Array.from({length:n}, (_,i) => f(i)).join("\n");
 const results = {};
-function check(name, source, more = []) {
+function check(name, source, more = [], draws) {
     const file = put(name+".fx", source);
     const args = ["--mme-check",resolve(input),"--fx",file,...more,"--frame","30","--trust-fx"];
     const r = spawnSync(resolve(binary),args,{windowsHide:true,encoding:"utf8",maxBuffer:Infinity});
@@ -28,6 +28,7 @@ function check(name, source, more = []) {
     assert.ok(report.ok && report.authorized && report.applied && report.status==="rendered");
     const p=report.programs[0];
     assert.deepEqual(p.skippedTechniques,[],name);
+    if (draws !== undefined) assert.equal(report.execution.effectDraws,draws,name);
     const digest=createHash("sha256");
     const row=Buffer.alloc(report.width*4,Buffer.of(0,255,0,255));
     for(let i=0;i<report.height;i++)digest.update(row);
@@ -60,7 +61,9 @@ const varName="loop_"+"x".repeat(150);
 const loopNames=Array.from({length:nesting},(_,i)=>i===nesting-1?varName:"idx"+i);
 const loopScript=n=>loopNames.map((name,i)=>`LoopByCount=${i===0?2:i===nesting-1?n:1};LoopGetIndex=${name};`).join("")+
     "Pass=Write;"+ "LoopEnd=;".repeat(nesting);
-for (const [name,n,expected] of [["constant","65",64],["dynamic","loops",65]]) {
+// More native passes than one Metal queue can keep pending. Check both
+// the total number of draws and the pixel written by the last iteration.
+for (const [name,n,expected] of [["constant","65",64],["dynamic","loops",65],["queue","1536",1535]]) {
     const code=screen(`
 texture result:RENDERCOLORTARGET<int Width=1;int Height=1;>;
 sampler resultS=sampler_state{Texture=<result>;MinFilter=POINT;MagFilter=POINT;};
@@ -72,7 +75,7 @@ float4 Paint(float2 uv:TEXCOORD0):COLOR0 {
 float4 Read(float2 uv:TEXCOORD0):COLOR0 {return tex2D(resultS,float2(0.5,0.5));}`,
     "RenderColorTarget0=result;"+loopScript(n)+"RenderColorTarget0=;Pass=Present;",
     pass("Write","Paint")+pass("Present","Read"));
-    const p=check(name,code,["--scale","6.6"]);
+    const p=check(name,code,["--scale","6.6"],2*(expected+1)+1);
     assert.equal(p.passCount,2);
 }
 
@@ -174,4 +177,37 @@ const failure=JSON.parse(limited.stdout);
 assert.equal(failure.ok,false);
 assert.match(failure.error.message,/Oversize.*1048576.*GPU.*一辺 (\d+)/);
 results.capacity={maxDimension:Number(/一辺 (\d+)/.exec(failure.error.message)[1])};
+// Each logical image needs three physical pages, the last one shorter.
+// Test both orientations, the two seams, clamp, wrap, buffer copy, and a
+// depth-only clear. Losing even one record turns the output red.
+const n=results.capacity.maxDimension*2+1;
+const part=Math.ceil(n/3);
+const probes=[0,part-1,part,2*part-1,2*part,n-1];
+const sampled=probes.map(j=>`ok = ok && round(tex2Dlod(resultRead,float4((${j}.0+0.5)/${n}.0,0.5,0,1)).r)==${j}.0;`).join("\n");
+const buffers=check("paged",screen(`
+texture A:RENDERCOLORTARGET<int Width=1;int Height=${n};string Format="A32B32G32R32F";>;
+texture B:RENDERCOLORTARGET<int Width=${n};int Height=1;string Format="A32B32G32R32F";>;
+texture Z:RENDERDEPTHSTENCILTARGET<int Width=1;int Height=${n};string Format="D24S8";>;
+sampler readA=sampler_state{Texture=<A>;AddressV=CLAMP;MinFilter=POINT;MagFilter=POINT;MipFilter=NONE;};
+sampler resultRead=sampler_state{Texture=<B>;AddressU=WRAP;MinFilter=POINT;MagFilter=POINT;MipFilter=NONE;};
+float4 WriteRows(float2 uv:TEXCOORD0):COLOR0{
+    return float4(round(uv.y*${n}.0),1,0,1);
+}
+float4 CopyCols(float2 uv:TEXCOORD0):COLOR0{
+    return tex2D(readA,float2(0.5,uv.x+0.5/${n}.0));
+}
+float4 TestCols(float2 uv:TEXCOORD0):COLOR0{
+    bool ok=tex2D(readA,float2(0.5,-0.1)).r==0.0
+        && tex2D(readA,float2(0.5,1.5)).r==${n-1}.0
+        && tex2D(resultRead,float2(-0.5/${n}.0,0.5)).r==${n-1}.0;
+    ${sampled}
+    return ok ? float4(0,1,0,1) : float4(1,0,0,1);
+}`, "RenderColorTarget0=A;RenderDepthStencilTarget=Z;ClearSetDepth=1;Clear=Depth;Pass=Rows;"+
+    "RenderDepthStencilTarget=;RenderColorTarget0=B;Pass=Cols;RenderColorTarget0=;Pass=Inspect;",
+    pass("Rows","WriteRows")+pass("Cols","CopyCols")+pass("Inspect","TestCols")),[],3);
+assert.equal(buffers.renderTargets.find(t=>t.name==="A").height,n);
+assert.equal(buffers.renderTargets.find(t=>t.name==="B").width,n);
+assert.deepEqual(buffers.renderTargets.find(t=>t.name==="A").storageSize,[3,part]);
+assert.deepEqual(buffers.renderTargets.find(t=>t.name==="B").storageSize,[part,3]);
+assert.deepEqual(buffers.depthTargets.find(t=>t.name==="Z").storageSize,[3,part]);
 console.log(JSON.stringify(results));

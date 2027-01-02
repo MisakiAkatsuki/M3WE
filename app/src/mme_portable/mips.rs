@@ -133,58 +133,81 @@ impl Chain {
         transfer: bool,
     ) -> Result<g::RenderPipeline> {
         let key = (fmt, bits, transfer);
-        let pipeline = if let Some(p) = cache.get(&key) {
-            p.clone()
-        } else {
-            device.push_error_scope(g::ErrorFilter::Validation);
-            let source = device.create_shader_module(g::ShaderModuleDescriptor {
-                label: Some("FX mipmaps"),
-                source: g::ShaderSource::Wgsl(storage(bits).into()),
-            });
-            let p = device.create_render_pipeline(&g::RenderPipelineDescriptor {
-                label: Some("FX mipmaps"),
-                layout: None,
-                vertex: g::VertexState {
-                    module: &source,
-                    entry_point: Some(if transfer { "external_vs" } else { "vs" }),
-                    compilation_options: Default::default(),
-                    buffers: &[],
-                },
-                fragment: Some(g::FragmentState {
-                    module: &source,
-                    entry_point: Some(if transfer { "convert_input" } else { "ps" }),
-                    compilation_options: Default::default(),
-                    targets: &[Some(g::ColorTargetState {
-                        format: fmt,
-                        blend: None,
-                        write_mask: g::ColorWrites::ALL,
-                    })],
-                }),
-                primitive: Default::default(),
-                depth_stencil: None,
-                multisample: Default::default(),
-                multiview: None,
-                cache: None,
-            });
-            super::playback::check(device, "mipmap")?;
-            cache.insert(key, p.clone());
-            p
-        };
-        Ok(pipeline)
+        if let Some(p) = cache.get(&key) {
+            return Ok(p.clone());
+        }
+        let p = Self::create(device, fmt, bits, transfer, 1, None)?;
+        cache.insert(key, p.clone());
+        Ok(p)
+    }
+
+    fn create(
+        device: &g::Device,
+        fmt: g::TextureFormat,
+        bits: [i8; 4],
+        transfer: bool,
+        samples: u32,
+        depth: Option<g::TextureFormat>,
+    ) -> Result<g::RenderPipeline> {
+        device.push_error_scope(g::ErrorFilter::Validation);
+        let source = device.create_shader_module(g::ShaderModuleDescriptor {
+            label: Some("FX mipmaps"),
+            source: g::ShaderSource::Wgsl(storage(bits).into()),
+        });
+        let p = device.create_render_pipeline(&g::RenderPipelineDescriptor {
+            label: Some("FX mipmaps"),
+            layout: None,
+            vertex: g::VertexState {
+                module: &source,
+                entry_point: Some(if transfer { "external_vs" } else { "vs" }),
+                compilation_options: Default::default(),
+                buffers: &[],
+            },
+            fragment: Some(g::FragmentState {
+                module: &source,
+                entry_point: Some(if transfer { "convert_input" } else { "ps" }),
+                compilation_options: Default::default(),
+                targets: &[Some(g::ColorTargetState {
+                    format: fmt,
+                    blend: None,
+                    write_mask: g::ColorWrites::ALL,
+                })],
+            }),
+            primitive: Default::default(),
+            depth_stencil: depth.map(|format| g::DepthStencilState {
+                format,
+                depth_write_enabled: false,
+                depth_compare: g::CompareFunction::Always,
+                stencil: Default::default(),
+                bias: Default::default(),
+            }),
+            multisample: g::MultisampleState {
+                count: samples,
+                ..Default::default()
+            },
+            multiview: None,
+            cache: None,
+        });
+        super::playback::check(device, "mipmap")?;
+        Ok(p)
     }
     pub(super) fn transfer_from(
         &self,
         device: &g::Device,
-        encoder: &mut g::CommandEncoder,
+        encoder: &mut super::PassEncoder<'_>,
         view: &g::TextureView,
     ) {
         let source = Self::source(device, &self.pipeline.get_bind_group_layout(0), view);
         let step = Step { source, destination: self.steps[0].destination.clone() };
         Self::draw(encoder, &self.pipeline, &step);
     }
-    pub fn build(&self, encoder: &mut g::CommandEncoder) {
+    pub(super) fn transfer_to(&self, encoder: &mut super::PassEncoder<'_>, dst: &g::Texture) {
+        let step = Step { source: self.steps[0].source.clone(), destination: level(dst, 0) };
+        Self::draw(encoder, &self.pipeline, &step);
+    }
+    pub fn build(&self, encoder: &mut super::PassEncoder<'_>) {
         if let Some(p) = &self.pack {
-            encoder.copy_texture_to_texture(
+            encoder.copies().copy_texture_to_texture(
                 p.input.as_image_copy(),
                 p.scratch.as_image_copy(),
                 p.input.size(),
@@ -195,8 +218,8 @@ impl Chain {
             Self::draw(encoder, &self.pipeline, step);
         }
     }
-    fn draw(encoder: &mut g::CommandEncoder, pipeline: &g::RenderPipeline, step: &Step) {
-        let mut pass = encoder.begin_render_pass(&g::RenderPassDescriptor {
+    fn draw(encoder: &mut super::PassEncoder<'_>, pipeline: &g::RenderPipeline, step: &Step) {
+        let mut pass = encoder.next_pass().begin_render_pass(&g::RenderPassDescriptor {
             label: Some("FX mip level"),
             color_attachments: &[Some(g::RenderPassColorAttachment {
                 view: &step.destination,
@@ -211,5 +234,33 @@ impl Chain {
         pass.set_pipeline(pipeline);
         pass.set_bind_group(0, &step.source, &[]);
         pass.draw(0..3, 0..1);
+    }
+}
+
+// Paint only the scene background into the same samples that will receive
+// geometry. A resolved image alone is lost when the first MSAA pass ends.
+pub(super) struct Backdrop<'a> {
+    pub device: &'a g::Device,
+    pub source: &'a g::TextureView,
+    pub pipeline: &'a std::sync::OnceLock<g::RenderPipeline>,
+}
+impl Backdrop<'_> {
+    pub fn paint(
+        &self,
+        pass: &mut g::RenderPass<'_>,
+        format: g::TextureFormat,
+        samples: u32,
+        depth: Option<g::TextureFormat>,
+    ) -> Result<()> {
+        if self.pipeline.get().is_none() {
+            let p = Chain::create(self.device, format, [0; 4], true, samples, depth)?;
+            let _ = self.pipeline.set(p);
+        }
+        let pipeline = self.pipeline.get().context("FX background pipeline")?;
+        let group = Chain::source(self.device, &pipeline.get_bind_group_layout(0), self.source);
+        pass.set_pipeline(pipeline);
+        pass.set_bind_group(0, &group, &[]);
+        pass.draw(0..3, 0..1);
+        Ok(())
     }
 }

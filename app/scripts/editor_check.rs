@@ -38,6 +38,18 @@ pub(super) fn loaded(view:&Webview, page:&PageLoadPayload<'_>) {
             if mode=="list-shots" {
                 // Capture only our own editor, never the desktop or another window.
                 let gallery=PathBuf::from(env::var("M3WE_CHECK_DIR").unwrap());
+                let fixture=gallery.join("assignments.json");
+                let controller=gallery.join("controllers.json");
+                if controller.is_file() {
+                    let names: [String;2]=serde_json::from_slice(&fs::read(controller).unwrap()).unwrap();
+                    let encoded=serde_json::to_string(&names).unwrap();
+                    view.eval(format!("window.__fxController={encoded}")).expect("Could not set controller fixture");
+                }
+                if fixture.is_file() {
+                    let data: Vec<crate::export::FxAssignment>=serde_json::from_slice(&fs::read(fixture).unwrap()).unwrap();
+                    let encoded=serde_json::to_string(&data).unwrap();
+                    view.eval(format!("window.__fxAssignments={encoded}")).expect("Could not set assignment fixture");
+                }
                 let owner=view.app_handle().clone();
                 view.listen_any("editor-list-shot",move |e|{
                     let Ok(n)=e.payload().parse::<u32>() else{return};

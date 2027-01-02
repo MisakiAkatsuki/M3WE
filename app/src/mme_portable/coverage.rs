@@ -1,6 +1,8 @@
 //! D3D9 coverage and depth precision at the compiled stage interfaces.
 //! A single epilogue covers early returns, alpha tests and every color target.
 use anyhow::{Context, Result, ensure};
+#[path = "varyings.rs"]
+mod varyings;
 use wgpu::naga::{
     self, Binding, BuiltIn, Expression as E, FunctionResult, Literal, Scalar, Span, Statement as S,
     StructMember, Type, TypeInner,
@@ -12,15 +14,17 @@ pub(super) fn shader(
     samples: u32,
     targets: &[Option<wgpu::ColorTargetState>],
     rounding: Option<&str>,
+    varying_limit: u32,
 ) -> Result<wgpu::ShaderSource<'static>> {
     let active = u32::MAX >> (32 - samples);
     let bits = pass.sample_mask & active;
     let masked = samples > 1 && bits != active;
     let separate = cfg!(target_os = "macos") && pass.mesh && samples > 1;
-    // In a multisampled byte target, each covered sample is stored before
-    // the linear-light resolve. Never round a blend source or a float map.
+    // Single-sample D3D9 color writes round half steps toward the lower
+    // byte. MSAA stores each covered sample before the linear resolve.
+    // Never round a blend source or a floating-point map.
     let mut rgb8 = 0u32;
-    if pass.mesh && samples > 1 {
+    if samples == 1 || pass.mesh {
         for (i, t) in targets.iter().enumerate() {
             if let Some(t) = t
                 && t.blend.is_none()
@@ -33,7 +37,8 @@ pub(super) fn shader(
             }
         }
     }
-    if !separate && !masked && rounding.is_none() && rgb8 == 0 {
+    let arrays = code.lines().any(|l| l.contains("@location(") && l.contains("array<"));
+    if !separate && !masked && rounding.is_none() && rgb8 == 0 && !arrays {
         return Ok(wgpu::ShaderSource::Wgsl(code.into()));
     }
     // Keep format-specific arithmetic in a separate function. Calling the
@@ -49,6 +54,9 @@ pub(super) fn shader(
     }
     let mut module = naga::front::wgsl::parse_str(&code)
         .map_err(|e| anyhow::anyhow!("{}", e.emit_to_string(&code)))?;
+    if arrays {
+        varyings::adapt(&mut module, varying_limit)?;
+    }
     let quantize = if rounding.is_some() {
         Some(
             module
@@ -74,11 +82,12 @@ pub(super) fn shader(
             Some(Coverage::Send(bits, binding.clone())),
             None,
             0,
+            false,
         )?;
         coverage = Some(Coverage::Receive(binding));
     }
     if coverage.is_some() || quantize.is_some() || rgb8 != 0 {
-        epilogue(&mut module, fragment, coverage, quantize, rgb8)?;
+        epilogue(&mut module, fragment, coverage, quantize, rgb8, samples == 1)?;
     }
     Ok(wgpu::ShaderSource::Naga(std::borrow::Cow::Owned(module)))
 }
@@ -125,6 +134,7 @@ fn epilogue(
     mask: Option<Coverage>,
     quantize: Option<naga::Handle<naga::Function>>,
     rgb8: u32,
+    half_down: bool,
 ) -> Result<()> {
     let ep = &mut module.entry_points[index];
     let mut original = std::mem::take(&mut ep.function);
@@ -336,7 +346,7 @@ fn epilogue(
                     } => Some(size),
                     _ => continue,
                 };
-                *slot = round_rgb8(f, *slot, lanes, m.ty, scale);
+                *slot = round_rgb8(f, *slot, lanes, m.ty, scale, half_down);
             }
         }
     }
@@ -349,14 +359,15 @@ fn epilogue(
     Ok(())
 }
 
-// floor(saturate(rgb) * 255 + 0.5) / 255 in f32. The fixed-function
-// conversion may discard low bits before rounding. Keep alpha untouched.
+// Do the conversion in f32. The fixed-function conversion can discard
+// low bits before rounding or use ties-to-even. Keep alpha untouched.
 fn round_rgb8(
     f: &mut naga::Function,
     input: naga::Handle<E>,
     lanes: Option<naga::VectorSize>,
     ty: naga::Handle<Type>,
     scale: [naga::Handle<E>; 2],
+    half_down: bool,
 ) -> naga::Handle<E> {
     use naga::{BinaryOperator as Op, MathFunction as Math, SwizzleComponent as C, VectorSize};
     let mut emit = |expr| f.expressions.append(expr, Span::UNDEFINED);
@@ -378,11 +389,11 @@ fn round_rgb8(
         right: unit,
     });
     v = emit(E::Binary {
-        op: Op::Add,
+        op: if half_down { Op::Subtract } else { Op::Add },
         left: v,
         right: half,
     });
-    v = emit(math(Math::Floor, v));
+    v = emit(math(if half_down { Math::Ceil } else { Math::Floor }, v));
     v = emit(E::Binary {
         op: Op::Divide,
         left: v,

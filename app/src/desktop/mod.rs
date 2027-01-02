@@ -113,7 +113,7 @@ enum Mail {
     MorphImage(morph_gallery::Request),
     MotionPreview(motion_audition::Request),
     Review {tab:u64,ticket:crate::transfer::ReviewTicket,result:Result<crate::transfer::Plan>},
-    Saved {id:u64,rev:u64,result:Result<()>},
+    Saved {id:u64,rev:u64,result:Result<()>,link_error:Option<String>},
     Audio {id:u64,ticket:u64,path:PathBuf,assign:bool,result:Result<crate::sound::Prepared>},
     Background{tab:u64,session:Option<String>,ready:Result<crate::ui::output_tools::ReadyBackdrop>},
     WorkReference{ticket:u64,ready:Result<(PathBuf,crate::export::Plate)>},
@@ -558,8 +558,11 @@ impl Editor {
                 }
             }
             Mail::Recovery(event)=>self.recovery_event(event),
-            Mail::Saved{id,rev,result}=>{
+            Mail::Saved{id,rev,result,link_error}=>{
                 let ok=result.is_ok();
+                if let Some(detail)=link_error{
+                    self.messages.push(format!("作品は保存しましたが、AE連携のエフェクトを更新できませんでした。 / Project saved, but After Effects settings could not be updated. {detail}"));
+                }
                 if let Some(path)=self.saving.remove(&id){
                     match result{
                         Ok(())=>if let Some(d)=self.tabs.iter_mut().find(|d|d.mcp_id==id){

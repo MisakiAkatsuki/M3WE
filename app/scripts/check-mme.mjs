@@ -6,12 +6,14 @@ import { once } from "node:events"
 import { createInterface } from "node:readline"
 import { resolve } from "node:path"
 
-const [binary, filename, frameArg, trust] = process.argv.slice(2)
+const [binary, filename, frameArg, trust, first] = process.argv.slice(2)
 assert(binary && filename && Number.isSafeInteger(Number(frameArg)) && trust === "--trust-fx",
   "Expected M3WE-executable trusted-project frame --trust-fx")
 const exe = resolve(binary)
 const project = resolve(filename)
 const frame = Number(frameArg)
+const range = first === undefined ? {} : {fromFrame:Number(first)}
+if (first !== undefined) assert(Number.isSafeInteger(range.fromFrame) && range.fromFrame >= 0 && range.fromFrame <= frame)
 function cli(...flags) {
   const result = spawnSync(exe, ["--mme-check", project, ...flags], {
     windowsHide: true, encoding: "utf8", timeout: 120_000,
@@ -24,10 +26,11 @@ function cli(...flags) {
 const pending=cli()
 assert.equal(pending.status, "permission_required")
 assert.equal(cli("--frame",frameArg).error.stage,"permission")
-const active=cli("--frame",frameArg,"--compare",trust)
+const active=cli("--frame",frameArg,"--compare",trust,...(first===undefined?[]:["--from",first]))
 assert(active.ok, JSON.stringify(active.error))
 assert.equal(active.status, "rendered")
 assert.equal(active.programs.length, pending.layers.length)
+assert.equal(active.fromFrame,range.fromFrame)
 async function session(authorized) {
   const server=spawn(exe, ["--mcp","--project",project,...(authorized ? [trust]:[])],
     { windowsHide:true, stdio:["pipe","pipe","inherit"],timeout:120_000 })
@@ -57,10 +60,12 @@ async function session(authorized) {
     assert.equal(inspect.authorized,authorized)
     assert((await call("preview_mme",{projectId,frame,trust:true})).result.isError)
     assert((await call("preview_mme",{projectId:"not-selected",frame})).result.isError)
-    const result=(await call("preview_mme",{projectId,frame,mode:"compare",maxEdge:480})).result
+    if(first!==undefined)assert((await call("preview_mme",{projectId,frame,fromFrame:frame+1})).result.isError)
+    const result=(await call("preview_mme",{projectId,frame,...range,mode:"compare",maxEdge:480})).result
     if(!authorized){ assert(result.isError); return }
     assert(!result.isError,result.content[0].text)
     const data=result.structuredContent
+    assert.equal(data.fromFrame,range.fromFrame)
     assert.equal(data.rgbaSha256,active.rgbaSha256)
     assert.deepEqual(data.difference,active.difference)
     assert.deepEqual(data.previews.map(p=>p.kind),["before","after"])
@@ -70,7 +75,7 @@ async function session(authorized) {
       assert.equal(bytes.toString("hex",0,8),"89504e470d0a1a0a")
       assert(Math.max(bytes.readUInt32BE(16),bytes.readUInt32BE(20))<=480)
     }
-    const plain=(await call("preview_mme",{projectId,frame,mode:"bypass",maxEdge:480})).result
+    const plain=(await call("preview_mme",{projectId,frame,...range,mode:"bypass",maxEdge:480})).result
     assert.equal(plain.structuredContent.applied,false)
     assert.equal(plain.content[1].data,result.content[1].data)
   } finally {

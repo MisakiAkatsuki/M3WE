@@ -3338,6 +3338,45 @@ impl Renderer {
         (matches!(self.style.screen_mode, 1 | 2) || self.style.screen_mode == 3 && screen.movie)
             .then_some((&self.device, &screen.feed.resolved_view))
     }
+    #[cfg(all(feature = "mme-runtime", any(windows, target_os = "macos")))]
+    pub(crate) fn fx_capture_layers(&self) -> Option<[(&gpu::TextureView, &gpu::Texture); 2]> {
+        let screen = self.screen.as_ref()?;
+        fn target(t: &Target) -> &gpu::Texture {
+            t.float_scene.as_ref().map_or(&t.resolved, |s| &s.texture)
+        }
+        matches!(self.style.screen_mode, 1 | 2).then_some([
+            (&screen.dark, target(&screen.inner)),
+            (&screen.inner.resolved_view, target(&screen.feed)),
+        ])
+    }
+    #[cfg(all(feature = "mme-runtime", any(windows, target_os = "macos")))]
+    pub(crate) fn fx_draw_overlays(
+        &self,
+        passes: &mut crate::mme_portable::PassEncoder<'_>,
+        poses: &[Pose],
+        overlays: &[crate::mme_portable::MonitorDraw],
+        camera: &Camera,
+        aspect: f32,
+        inner: bool,
+    ) -> Result<()> {
+        let screen = self.screen.as_ref().context("スクリーンの描画先がありません")?;
+        let output = if inner { &screen.inner } else { &screen.feed };
+        if overlays.iter().any(|draw| draw.supported()) {
+            let d = output.monitor_depth.get_or_init(||
+                maps::MonitorDepth::new(&self.pipeline_source, output.resolved.size()));
+            self.encode_map(passes.next_pass(), &output.frame_group, poses, maps::FX_DEPTH,
+                &d.view, &d.depth, &d.pipelines)?;
+            let layers = self.fx_capture_layers().context("MME monitor")?;
+            let (previous, target) = layers[usize::from(!inner)];
+            for draw in overlays.iter().filter(|draw| draw.supported()) {
+                draw.draw(self, passes, target, &d.depth, poses, camera, aspect, previous)?;
+            }
+        }
+        if let Some(s) = &output.float_scene {
+            s.encode(passes.next_pass(), Some(&output.resolved_view));
+        }
+        Ok(())
+    }
     /// The D3D9 command-line host owns a different device. Read only the
     /// resolved live feed; never treat its virtual name as a disk asset.
     #[cfg(all(windows, feature = "mme-runtime"))]
@@ -3441,6 +3480,8 @@ impl Renderer {
             limits.max_texture_dimension_2d = supported.max_texture_dimension_2d;
             limits.max_texture_dimension_3d = supported.max_texture_dimension_3d;
             limits.max_texture_array_layers = supported.max_texture_array_layers;
+            limits.max_color_attachments = supported.max_color_attachments;
+            limits.max_color_attachment_bytes_per_sample = supported.max_color_attachment_bytes_per_sample;
             limits.max_uniform_buffer_binding_size = supported.max_uniform_buffer_binding_size;
             limits.max_buffer_size = supported.max_buffer_size;
             limits.max_bindings_per_bind_group = supported.max_bindings_per_bind_group;
@@ -4888,7 +4929,7 @@ impl Renderer {
             // A direct object pass and its enclosing scene must agree on
             // the target format, even for recursive monitor captures.
             let wide = self.scene_clear.as_ref().is_some_and(|s| {
-                s.overlays.iter().any(|p| p.supported && p.floating())
+                s.overlays.iter().any(|p| p.supported() && p.floating())
             });
             for dest in [&mut screen.inner, &mut screen.feed] {
                 if wide {
@@ -5297,22 +5338,12 @@ impl Renderer {
                     capture.share_rays(&frame);
                     self.encode_stage(&mut encoder, poses, output, &capture, stage);
                     #[cfg(all(feature="mme-runtime",any(windows,target_os="macos")))]
-                    if let Some(input) = self.scene_clear.as_ref()
-                        && input.overlays.iter().any(|draw| draw.supported)
-                    {
-                        let d = output.monitor_depth.get_or_init(||
-                            maps::MonitorDepth::new(&self.pipeline_source, size));
-                        self.encode_map(&mut encoder, &output.frame_group, poses, maps::FX_DEPTH,
-                            &d.view, &d.depth, &d.pipelines)?;
-                        let capture_texture = output.float_scene.as_ref()
-                            .map_or(&output.resolved, |s| &s.texture);
-                        for draw in input.overlays.iter().filter(|draw| draw.supported) {
-                            draw.draw(self, &mut encoder, capture_texture, &d.depth, poses,
-                                &monitor, aspect)?;
-                        }
-                        if let Some(s) = &output.float_scene {
-                            s.encode(&mut encoder, Some(&output.resolved_view));
-                        }
+                    if let Some(input) = self.scene_clear.as_ref() {
+                        let mut passes = crate::mme_portable::PassEncoder::new(
+                            &mut encoder, &self.device, &self.queue,
+                        );
+                        self.fx_draw_overlays(&mut passes, poses, &input.overlays, &monitor,
+                            aspect, matches!(node, Node::Inner))?;
                     }
                 }
                 Node::View => {

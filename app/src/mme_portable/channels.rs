@@ -137,6 +137,7 @@ pub(super) fn prelude(effect: &effect::Effect) -> String {
         code.push_str(SHADOW_READ);
     }
     for (i, s) in effect.samplers.iter().enumerate() {
+        code += &effect.uv_prelude(i,s);
         let layout = effect
             .textures
             .get(&s.texture)

@@ -130,7 +130,8 @@ pub(super) fn compile(
     let need_vs = assignments(body, "VertexShader").is_none();
     let need_ps = assignments(body, "PixelShader").is_none();
     if !need_vs && !need_ps {
-        return shader(globals, funcs, body, name, target, role, false);
+        let pass = shader(globals, funcs, body, name, target, role, false, mesh)?;
+        return Ok(inherit_surface(pass, body, mesh, role));
     }
     let mut defs = String::from(globals);
     defs += OUT;
@@ -152,7 +153,12 @@ pub(super) fn compile(
     let vertex = if !mesh {
         "MmeSurface mmeDefaultVS ( float4 p : POSITION , float2 uv : TEXCOORD0 ) { MmeSurface v = ( MmeSurface ) 0 ; v . clip = p ; v . uv = uv ; return v ; }".to_owned()
     } else if role == Role::ZPlot {
-        VS.replace("mul ( p , mmeWVP )", "o . light")
+        // Match the Light WORLDVIEWPROJECTION semantic. Composing inside
+        // the vertex expression can reassociate the projection and move
+        // interpolated shadow depths across a quantization boundary.
+        defs += "static float4x4 mmeLightWVP=mul(mmeWorld,mmeLightVP);\n";
+        VS.replace("mul ( w , mmeLightVP )", "mul ( p , mmeLightWVP )")
+            .replace("mul ( p , mmeWVP )", "o . light")
     } else {
         VS.to_owned()
     };
@@ -192,7 +198,46 @@ pub(super) fn compile(
     if bridge {
         defs += &VS.replace("mmeDefaultVS", "mmeSurfaceInput");
     }
-    shader(&defs, &functions, &merged, name, target, role, bridge)
+    let pass = shader(&defs, &functions, &merged, name, target, role, bridge, mesh)?;
+    Ok(inherit_surface(pass, body, mesh, role))
+}
+
+// Setting either shader stage does not reset the object's blend and depth
+// states. This also holds when a child material draws into an offscreen map.
+fn inherit_surface(mut pass: Pass, body: Tokens, mesh: bool, role: Role) -> Pass {
+    if mesh
+        && role != Role::ZPlot
+        && [
+            "AlphaBlendEnable",
+            "SrcBlend",
+            "DestBlend",
+            "BlendOp",
+            "SeparateAlphaBlendEnable",
+            "SrcBlendAlpha",
+            "DestBlendAlpha",
+            "BlendOpAlpha",
+        ]
+        .iter()
+        .all(|key| assignments(body, key).is_none())
+    {
+        // The host surface blends opacity once. Squaring the incoming alpha
+        // would punch holes in an opaque offscreen image under a shadow.
+        if assignments(body, "PixelShader").is_none()
+            && let Some(blend) = pass.blend.as_mut()
+        {
+            blend.alpha = wgpu::BlendState::ALPHA_BLENDING.alpha;
+        }
+        if role != Role::Object {
+            return pass;
+        }
+        let mut blend = wgpu::BlendState::ALPHA_BLENDING;
+        blend.color.dst_factor = wgpu::BlendFactor::One;
+        pass.additive = Some(AdditiveState {
+            blend,
+            zwrite: pass.zwrite && assignments(body, "ZWriteEnable").is_some(),
+        });
+    }
+    pass
 }
 
 // A custom vertex stage can return POSITION alone. D3D9 supplies the
@@ -320,4 +365,81 @@ pub fn material() -> Result<Effect> {
     };
     complete(&mut fx)?;
     Ok(fx)
+}
+
+#[test]
+fn standard_colour_inherits_additive_unless_overridden() -> Result<()> {
+    let build = |source: &str, role| {
+        let globals =
+            format!("[[vk::binding(0,0)]] cbuffer FrameData {{float4 mmeData[{ROWS}];}};\n");
+        compile(
+            &mut Effect::default(),
+            &globals,
+            &[],
+            &lex(source),
+            "Main",
+            "",
+            role,
+            true,
+        )
+    };
+    let p = build("", Role::Object)?;
+    for role in [Role::Object, Role::Ground, Role::Edge] {
+        assert_eq!(
+            build("", role)?.blend.unwrap().alpha,
+            wgpu::BlendState::ALPHA_BLENDING.alpha
+        );
+    }
+    assert_eq!(
+        build("SrcBlend = SRCALPHA ;", Role::Object)?
+            .blend
+            .unwrap()
+            .alpha
+            .src_factor,
+        wgpu::BlendFactor::SrcAlpha
+    );
+    let add = p.additive.unwrap();
+    assert!(!add.zwrite);
+    assert_eq!(add.blend.color.src_factor, wgpu::BlendFactor::SrcAlpha);
+    assert_eq!(add.blend.color.dst_factor, wgpu::BlendFactor::One);
+    assert_eq!(add.blend.alpha, wgpu::BlendState::ALPHA_BLENDING.alpha);
+    assert_eq!(
+        p.blend.unwrap().color.dst_factor,
+        wgpu::BlendFactor::OneMinusSrcAlpha
+    );
+    assert!(
+        build("ZWriteEnable = true ;", Role::Object)?
+            .additive
+            .unwrap()
+            .zwrite
+    );
+    for state in [
+        "AlphaBlendEnable = false ;",
+        "DestBlend = ZERO ;",
+        "BlendOp = MAX ;",
+    ] {
+        assert!(build(state, Role::Object)?.additive.is_none());
+    }
+    assert!(build("", Role::ZPlot)?.additive.is_none());
+    let mut fx = Effect::default();
+    let v = lex("float4 V ( float4 p : POSITION ) : POSITION { return p ; }");
+    let f = lex("float4 F ( ) : COLOR0 { return float4 ( 1 , 0 , 0 , 1 ) ; }");
+    for (state, inherited) in [("", true), ("AlphaBlendEnable = false ;", false)] {
+        let source = format!(
+            "VertexShader = compile vs_3_0 V ( ) ; PixelShader = compile ps_3_0 F ( ) ; {state}"
+        );
+        let body = lex(&source);
+        let p = compile(
+            &mut fx,
+            "",
+            &[v.as_slice(), f.as_slice()],
+            &body,
+            "Draw",
+            "aux",
+            Role::Object,
+            true,
+        )?;
+        assert_eq!(p.additive.is_some(), inherited);
+    }
+    Ok(())
 }

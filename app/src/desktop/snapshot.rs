@@ -123,6 +123,7 @@ impl Editor {
         let s=&d.scene;
         let actors:Vec<_>=s.actors.iter().enumerate().map(|(i,a)|json!({
             "index":i, "name":a.model.label(d.english_names), "accessory":!a.accessory.is_empty(),
+            "fileName":a.model.path.file_name().unwrap_or_default().to_string_lossy(),
             "hidden":d.hidden_in_work_view(i),"vertices":a.model.vertices.len(), "bones":a.model.bones.len(),
             "morphs":a.model.morphs.len(),"materials":a.model.materials.len(),"pmd":super::pmd::available(&a.model)
         })).collect();
@@ -161,8 +162,7 @@ impl Editor {
             "v":self.serial, "tabs":tabs, "tab":d.mcp_id.to_string(), "startScreen":self.starter,
             "project":d.project_view(),
             "sceneFx":d.output.scene_fx, "fxLive":self.has_scene_fx(), "fxInputs":self.fx_inputs(),
-            "fxSaved":d.path.as_deref().is_some_and(|p|crate::project::extension(p)=="m3we"),
-            "fxEngine":if cfg!(all(feature="mme-runtime",windows)){"windows"}else if cfg!(all(feature="mme-runtime",target_os="macos")){"metal"}else{""},
+            "fxAvailable":cfg!(all(feature="mme-runtime",any(windows,target_os="macos"))),
             "access":self.access.grant(), "renderAllowed":self.access.render_allowed(), "modelAdd":self.model_dialog(),
             "compositing":d.output.compositing, "compositeOpen":self.composite.open(d),
             "displayStats":self.prefs.overlay.show.unwrap_or(d.pmm_view.info),

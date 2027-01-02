@@ -92,6 +92,13 @@ impl std::fmt::Display for InvalidPass {
 
 impl Globals {
     pub fn repeat(&self, arg: &str) -> Result<iteration::Repeat> {
+        let compact;
+        let arg = if arg.contains('[') {
+            compact = arg.split_whitespace().collect::<String>();
+            compact.as_str()
+        } else {
+            arg
+        };
         arg.parse::<usize>()
             .ok()
             .map(iteration::Repeat::Bound)
@@ -215,7 +222,16 @@ impl Bindings {
                 self.sets_primary |= slot == 0;
                 self.outputs[slot] = value.to_owned();
             }
-            "renderdepthstenciltarget" => {
+            "renderdepthstenciltarget" | "renderdepthstenciltarget0" => {
+                ensure!(
+                    !fx.inactive_depths.contains(value),
+                    "深度バッファ {value} の寸法が不正です (0 × 0)"
+                );
+                // Unrecognized depth-slot 0 names do not invalidate the
+                // technique in MME. A valid name selects the only depth slot.
+                if key.ends_with('0') && !value.is_empty() && !fx.depths.contains_key(value) {
+                    return Ok(());
+                }
                 ensure!(
                     value.is_empty() || fx.depths.contains_key(value),
                     "深度の出力先が未定義です {value}"
@@ -262,7 +278,9 @@ pub(super) struct Builder<'a, 'src> {
     pub blocks: &'a HashMap<&'src str, Tokens<'src>>,
 }
 
-fn subsets(value: &str) -> Result<Vec<std::ops::RangeInclusive<usize>>> {
+pub(in crate::mme_portable) fn subsets(
+    value: &str,
+) -> Result<Vec<std::ops::RangeInclusive<usize>>> {
     if value.trim().is_empty() {
         return Ok(Vec::new());
     }
@@ -305,7 +323,7 @@ impl<'src> Builder<'_, 'src> {
         geometry: bool,
     ) -> Result<()> {
         ensure!(
-            !(geometry && self.g.class == "scene" || !geometry && self.g.class == "object"),
+            !(geometry && self.g.class == "scene"),
             "ScriptClass={} では Draw={} を使えません",
             self.g.class,
             if geometry { "Geometry" } else { "Buffer" }
@@ -324,17 +342,13 @@ impl<'src> Builder<'_, 'src> {
             if geometry { self.role } else { Role::Object },
             geometry,
         )
+        .with_context(|| format!("Pass {name}"))
         .context(InvalidPass)?;
         p.mesh = geometry;
         p.depth = state.depth.clone();
         if !geometry {
-            if value(&body, "AlphaBlendEnable").is_empty()
-                && value(&body, "SrcBlend").is_empty()
-                && value(&body, "DestBlend").is_empty()
-            {
-                p.blend = None;
-            }
-            // MME disables Z on screen-space passes by default.
+            // Buffer draws inherit MMD's alpha states just like geometry.
+            // Only the depth defaults change for screen-space passes.
             if value(&body, "ZEnable").is_empty()
                 && value(&body, "ZFunc").is_empty()
                 && value(&body, "ZWriteEnable").is_empty()
@@ -500,13 +514,18 @@ impl<'src> Builder<'_, 'src> {
                 self.g.order != "postprocess" || fx.steps.contains(&Step::External),
                 "ポストエフェクトに ScriptExternal=Color がありません"
             );
+            // A standard scene pass may publish intermediate results to
+            // other effects via shared render targets only. In that case
+            // the input scene stays on the back buffer.
+            let output = |name: &String| {
+                name.is_empty() || (fx.scene.is_empty() && fx.shared.contains(name))
+            };
             ensure!(
                 fx.steps.iter().any(|s| match s {
-                    Step::Color(v, _) => v.iter().any(String::is_empty),
+                    Step::Color(v, _) => v.iter().any(output),
                     Step::External => fx.scene.is_empty(),
                     Step::Draw(n) =>
-                        fx.passes[*n].target.is_empty()
-                            || fx.passes[*n].extra.iter().any(String::is_empty),
+                        output(&fx.passes[*n].target) || fx.passes[*n].extra.iter().any(output),
                     Step::Depth(_, _) | Step::Repeat(_) => false,
                 }) || self.g.order == "preprocess",
                 "画面に出力する命令がありません"
@@ -540,7 +559,7 @@ impl<'src> Builder<'_, 'src> {
         fx.material = !(self.g.class == "scene"
             || self.g.order == "postprocess"
             || (self.g.class != "object" && ts.first().is_some_and(screen)));
-        let mut last_error = None;
+        let mut failures = Vec::new();
         let mut validated = false;
         for (ordinal, t) in ts.into_iter().enumerate() {
             let name = t.get(1).copied().unwrap_or("").to_owned();
@@ -552,7 +571,8 @@ impl<'src> Builder<'_, 'src> {
                 name,
             });
             if let Some(skip) = opt.rejected.iter().find(|r| r.candidate == id) {
-                opt.skip(&id.name, skip.stage);
+                opt.skip(&id.name, skip.stage, &skip.detail);
+                failures.push(format!("{skip} · {}", skip.detail));
                 validated = true;
                 continue;
             }
@@ -573,8 +593,8 @@ impl<'src> Builder<'_, 'src> {
                 fx.explicit_clear = false;
                 fx.external_depth = None;
                 fx.external_color = None;
-                opt.skip(&id.name, "declaration");
-                last_error = Some(e);
+                opt.skip(&id.name, "declaration", &format!("{e:#}"));
+                failures.push(format!("Technique {} · {e:#}", id.name));
                 continue;
             }
             if !opt.file.as_os_str().is_empty() {
@@ -589,8 +609,10 @@ impl<'src> Builder<'_, 'src> {
         // A rejected material candidate leaves its role available to the
         // built-in shader. A screen effect must have an executable script.
         if !fx.material || (fx.variants.is_empty() && !validated) {
-            return Err(
-                last_error.unwrap_or_else(|| anyhow::anyhow!("使用可能なテクニックがありません"))
+            let file = opt.file.file_name().unwrap_or_default().to_string_lossy();
+            bail!(
+                "{file} の描画処理を準備できませんでした。\n{}",
+                failures.join("\n")
             );
         }
         Ok(())
@@ -630,8 +652,10 @@ mod draw_tests {
             Ok(_) => panic!("accepted {t} {p}"),
             Err(e) => format!("{e:#}"),
         };
+        // MMD 9.32 with MME 0.37 runs a full-screen pass even for an
+        // explicit object technique. Keep the material scheduling intact.
+        assert!(probe("object", "standard", "Pass=P;", buf).is_ok());
         for (class, order, t, p, reason) in [
-            ("object", "standard", "Pass=P;", buf, "ScriptClass"),
             ("scene", "postprocess", run, "Draw=Geometry;", "ScriptClass"),
             ("scene", "postprocess", run, "", "ScriptClass"),
             ("scene", "preprocess", run, buf, "ScriptExternal"),

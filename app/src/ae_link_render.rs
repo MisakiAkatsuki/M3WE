@@ -26,16 +26,25 @@ impl Frame {
 impl Surface {
     #[cfg(feature="mme-runtime")]
     pub(in crate::export) fn fx_image(&mut self,s:&crate::motion::Scene,poses:&[scene::Pose],camera:&scene::Camera,time:f32,layout:PixelLayout)->Result<Image>{
-        let clear=self.fx.as_ref().context("MME unavailable")?.opaque_clear(s,poses,camera,time);
         let gpu=self.renderer.as_mut().context("MME device")?;
+        let clear=self.fx.as_ref().context("MME unavailable")?.opaque_clear(gpu,s,poses,camera,time)?;
         let previous=gpu.scene_clear.replace(clear);
         let input=self.linked(poses,camera,time,None,None,None);
-        self.renderer.as_mut().context("MME device")?.scene_clear=previous;
+        let slot=&mut self.renderer.as_mut().context("MME device")?.scene_clear;
+        let frame=std::mem::replace(slot,previous).context("MME scene input")?;
         let input=input?.device()?;
         let mut view=*camera;
         view.aspect=self.width as f32/self.height as f32;
         let gpu=self.renderer.as_mut().context("MME device")?;
-        self.fx.as_ref().context("MME unavailable")?.apply(gpu,s,poses,&view,time,input,layout)
+        let fx = self.fx.as_ref().context("MME unavailable")?;
+        let background = match &mut self.backdrop {
+            Some((plate,job)) if job.use_plate && fx.needs_plate() => {
+                let size = [self.width as f32,self.height as f32];
+                Some(plate.background(job,time,self.width,self.height,size)?)
+            }
+            _ => None,
+        };
+        fx.apply(gpu,&frame.overlays,s,poses,&view,time,input,background,layout)
     }
 
     // Mirror the final-output path, including scene plates and camera

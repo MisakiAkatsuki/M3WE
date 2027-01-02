@@ -178,7 +178,7 @@ pub(super) fn validate(fx: &Effect) -> Result<()> {
     for sample in &fx.samplers {
         let name = &sample.texture;
         ensure!(
-            !fx.depths.contains_key(name),
+            !fx.depths.contains_key(name) && !fx.inactive_depths.contains(name),
             "深度ステンシルの内容は参照できません"
         );
         if !sample.load_only {
@@ -216,6 +216,16 @@ mod tests {
                 ..Default::default()
             },
         )
+    }
+
+    #[test]
+    fn texture_rules_disabled_depth_is_not_a_renderable_surface() -> Result<()> {
+        let depth = "texture2D z : RenderDepthStencilTarget < int Width = 0 ; int Height = 0 ; > ;";
+        let fx = parse(depth)?;
+        assert!(fx.inactive_depths.contains("z") && !fx.depths.contains_key("z"));
+        assert!(parse(&format!("shared {depth}")).is_err());
+        assert!(parse(&depth.replace("Height = 0", "Height = 1")).is_err());
+        Ok(())
     }
 
     #[test]

@@ -105,7 +105,7 @@ pub(crate) struct Display {
     frame: gpu::Buffer,
     monitor_frame:gpu::Buffer,
     #[cfg(all(feature="mme-runtime",any(windows,target_os="macos")))]
-    fx_input:Option<(gpu::RenderPipeline,gpu::Buffer,gpu::Buffer,gpu::TextureFormat)>,
+    fx_input:Option<(gpu::RenderPipeline,gpu::Buffer,gpu::Buffer,gpu::TextureFormat,gpu::Buffer)>,
     images:[Option<Backdrop>;2],
     reference:[Option<Backdrop>;2],
     blank: Option<gpu::TextureView>,
@@ -459,7 +459,7 @@ impl Display {
                 label:Some("FX composite"),size:size_of::<SurfaceInfo>() as u64,mapped_at_creation:false,
                 usage:gpu::BufferUsages::UNIFORM|gpu::BufferUsages::COPY_DST,
             });
-            (pipeline,uniform(),uniform(),format)
+            (pipeline,uniform(),uniform(),format,uniform())
         });
     }
 
@@ -515,6 +515,8 @@ impl Display {
         // this compositor. Without geometry a full-size transparent scene
         // (including MSAA, depth and shadow buffers) would add no pixels.
         gpu.post.set_view(options.job,&self.images,size,[options.gate[0]/size.0 as f32,options.gate[1]/size.1 as f32],false);
+        #[cfg(all(feature="mme-runtime",any(windows,target_os="macos")))]
+        let mut overlays=Vec::new();
         let (source,fix_alpha)=if poses.is_empty() && gpu.meshes.is_empty()
             && gpu.style.transparent && feed_group.is_none() && !gpu.post.needs_view() {
             gpu.output=None;
@@ -529,10 +531,13 @@ impl Display {
             (clear.clone(),false)
         }else{
             #[cfg(all(feature="mme-runtime",any(windows,target_os="macos")))]
-            let clear=options.fx.map(|(fx,world,time,framed)|gpu.scene_clear.replace(fx.opaque_clear(world,poses,&framed,time)));
+            let clear=options.fx.map(|(fx,world,time,framed)|fx.opaque_clear(gpu,world,poses,&framed,time))
+                .transpose()?.map(|input|gpu.scene_clear.replace(input));
             let pass=gpu.submit_pass(poses,camera,size,1,feed_group.is_none(),wire,false,super::Destination::Preview,&mut graph);
             #[cfg(all(feature="mme-runtime",any(windows,target_os="macos")))]
-            if let Some(previous)=clear{gpu.scene_clear=previous;}
+            if let Some(previous)=clear{
+                overlays=std::mem::replace(&mut gpu.scene_clear,previous).context("MME scene input")?.overlays;
+            }
             let pass=pass?;
             (gpu.output.as_ref().context("描画先がありません")?.target.resolved_view.clone(),pass.fix_alpha)
         };
@@ -557,13 +562,17 @@ impl Display {
             if !job.use_plate && let Some(rgba)=fx.scene_clear(world,poses,&framed,time) {
                 input.background=[rgba[0],rgba[1],rgba[2],1.];
             }
-            let (pipeline,buffer,output_buffer,_)=self.fx_input.as_ref().context("FX input unavailable")?;
+            let (pipeline,buffer,output_buffer,_,plate_buffer)=self.fx_input.as_ref().context("FX input unavailable")?;
             // Material passes draw into the target themselves. It may be HDR
             // and must not be bound to the normal 8-bit viewport pipeline.
             let viewport=fx.source(float_scene)?;
-            if let Some(view)=viewport {
+            // Redrawing materials must not retain the previously rendered models.
+            let plate=(job.use_plate && fx.needs_plate()).then(||fx.background(float_scene,None)).transpose()?;
+            for (target,params_buffer,plate_only) in [(viewport,buffer,false),(plate,plate_buffer,true)] {
+                let Some(view)=target else {continue};
+                input.color[2]=u32::from(plate_only);
                 let scene=if float_scene {gpu.fx_float_scene().unwrap_or(&source)}else{&source};
-                let textures=self.bind(gpu,scene,input,buffer,job,size,layers);
+                let textures=self.bind(gpu,scene,input,params_buffer,job,size,layers);
                 let mut pass=enc.begin_render_pass(&gpu::RenderPassDescriptor{
                     label:Some("FX input"),color_attachments:&[Some(gpu::RenderPassColorAttachment{
                         view, resolve_target:None,
@@ -574,7 +583,7 @@ impl Display {
                 pass.set_bind_group(0,&textures,&[]);
                 pass.draw(0..3,0..1);
             }
-            let processed=fx.encode(gpu,&mut enc,viewport.filter(|_|float_scene),world,poses,&framed,camera,size,time)?;
+            let processed=fx.encode(gpu,&overlays,&mut enc,viewport.filter(|_|float_scene),plate,false,world,poses,&framed,camera,size,time)?;
             let mut output=params;
             output.color[1]=2;
             Some(self.bind(gpu,&processed,output,output_buffer,job,size,layers))

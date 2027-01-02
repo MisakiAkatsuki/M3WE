@@ -92,8 +92,11 @@ fn pmmspec_commands() -> Result<()> {
         let mut encoder = device.create_command_encoder(&Default::default());
         live.encode(
             &mut gpu,
+            &[],
             &mut encoder,
             None,
+            None,
+            false,
             &scene,
             &poses,
             &cam,
@@ -154,10 +157,12 @@ fn pmmspec_commands() -> Result<()> {
                 .to_string(),
             root: String::new(),
             material: String::new(),
+            assignments: Vec::new(),
+            controllers: Default::default(),
             scale: 1.,
             opacity: 1.,
             params: String::new(),
-            native: false,
+            legacy_native: false,
         };
         let stack = compile(&name, &[], &[second])?;
         let tiny = stack.last().render.texture("Tiny");

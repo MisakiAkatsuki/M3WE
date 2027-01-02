@@ -23,6 +23,11 @@ export function checkPayload(file) {
   // UTF-16 resources and ordinary compiler strings may both occur in a PE.
   for(const [enc,shift] of [['latin1',0],['utf16le',0],['utf16le',1]]) {
     const str=bytes.subarray(shift).toString(enc).replaceAll('\\','/').toLowerCase()
+    if(name.toLowerCase()==='m3we.exe') {
+      for(const marker of ['--mme-d3d9-compare','d3dx9_43.dll','m3we_check_fx','editor-list-shot']){
+        assert(!str.includes(marker),'Development-only MME component in '+name+' ('+marker+')')
+      }
+    }
     assert(!/(?:[a-z]:|\/)\/+users\/+[^/\0\r\n]+\/|[a-z]:\/+[^/\0\r\n]{1,100}\/[^\0\r\n]{0,240}\.pdb\b/.test(str)
       &&!paths.some(p=>str.includes(p)||str.includes(Buffer.from(p).toString('latin1'))),'Local build path in '+name)
   }

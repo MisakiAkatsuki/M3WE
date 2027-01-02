@@ -1,6 +1,6 @@
 //! One pipeline per scripted pass. Render targets persist between frames.
 use super::attachments::{self, Pool, Reset, Surface};
-use super::geometry::Geometry;
+use super::geometry::{Geometry, Phase};
 use super::{effect::*, *};
 use crate::motion::Scene;
 use rayon::prelude::*;
@@ -29,6 +29,7 @@ struct DepthSource {
 }
 #[derive(Default)]
 pub(super) struct Shared {
+    pub(super) modules: super::compiler::Modules,
     pub(super) values: EffectValues,
     images: HashMap<Key, (Texture, g::Texture)>,
     maps: HashMap<Key, asset::Map>,
@@ -70,25 +71,32 @@ fn target_texture(
     format: g::TextureFormat,
 ) -> Result<g::Texture> {
     let limit = device.limits().max_texture_dimension_2d;
-    ensure!(t.w > 0 && t.h > 0 && t.w.max(t.h) <= limit,
-        "FX の画像 {name} は {}×{} です。この GPU の 2D 画像は一辺 {limit} までです", t.w, t.h);
-    asset::allocate(device, &g::TextureDescriptor {
-        label: Some(name),
-        size: g::Extent3d {
-            width: t.w,
-            height: t.h,
-            depth_or_array_layers: 1,
+    ensure!(
+        t.w > 0 && t.h > 0 && t.w.max(t.h) <= limit,
+        "FX の画像 {name} は {}×{} です。この GPU の 2D 画像は一辺 {limit} までです",
+        t.w,
+        t.h
+    );
+    asset::allocate(
+        device,
+        &g::TextureDescriptor {
+            label: Some(name),
+            size: g::Extent3d {
+                width: t.w,
+                height: t.h,
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: levels,
+            sample_count: 1,
+            dimension: g::TextureDimension::D2,
+            format,
+            usage: g::TextureUsages::TEXTURE_BINDING
+                | g::TextureUsages::RENDER_ATTACHMENT
+                | g::TextureUsages::COPY_SRC
+                | g::TextureUsages::COPY_DST,
+            view_formats: &[],
         },
-        mip_level_count: levels,
-        sample_count: 1,
-        dimension: g::TextureDimension::D2,
-        format,
-        usage: g::TextureUsages::TEXTURE_BINDING
-            | g::TextureUsages::RENDER_ATTACHMENT
-            | g::TextureUsages::COPY_SRC
-            | g::TextureUsages::COPY_DST,
-        view_formats: &[],
-    })
+    )
 }
 impl Shared {
     pub(super) fn link(&mut self, device: &g::Device, defs: &mut [Definition]) -> Result<()> {
@@ -290,17 +298,123 @@ impl Target {
             chain: None,
         }
     }
-    pub(super) fn update(&self, encoder: &mut g::CommandEncoder) {
+    pub(super) fn update(&self, encoder: &mut PassEncoder<'_>) {
         if let Some(levels) = &self.chain {
             levels.build(encoder)
         }
     }
 }
+// A D3D9 pass can sample the image it is about to replace (for example,
+// after a Clear in a particle simulation). WebGPU forbids aliasing these
+// bindings. Preserve the input at the draw boundary, not the frame boundary
+// used by TEXTUREVALUE. Only copy resources actually used by this shader.
+pub(super) struct Feedback(Vec<(g::Texture, g::Texture, g::TextureView)>);
+impl Feedback {
+    pub(super) fn new(
+        device: &g::Device,
+        surface: &Surface,
+        targets: &HashMap<String, Target>,
+        fx: &Effect,
+        code: &str,
+    ) -> Result<Self> {
+        let mut out = Self(Vec::new());
+        for name in &surface.names {
+            let src = &targets[name].tex;
+            if !fx.samplers.iter().enumerate().any(|(i, s)| {
+                code.contains(&format!("@binding({})", i * 2 + 1))
+                    && targets
+                        .get(&s.source(targets))
+                        .is_some_and(|t| t.tex == *src)
+            }) {
+                continue;
+            }
+            ensure!(
+                src.usage().contains(g::TextureUsages::COPY_SRC),
+                "描画前の画像 {name} をコピーできません"
+            );
+            let copy = asset::allocate(
+                device,
+                &g::TextureDescriptor {
+                    label: Some("MME pass input"),
+                    size: src.size(),
+                    mip_level_count: src.mip_level_count(),
+                    sample_count: 1,
+                    dimension: src.dimension(),
+                    format: src.format(),
+                    usage: g::TextureUsages::TEXTURE_BINDING | g::TextureUsages::COPY_DST,
+                    view_formats: &[],
+                },
+            )?;
+            let view = copy.create_view(&Default::default());
+            out.0.push((src.clone(), copy, view));
+        }
+        Ok(out)
+    }
+    pub(super) fn view<'a>(&'a self, src: &'a Target) -> &'a g::TextureView {
+        self.0
+            .iter()
+            .find(|(t, _, _)| *t == src.tex)
+            .map_or(&src.sample, |t| &t.2)
+    }
+    pub(super) fn capture(&self, encoder: &mut g::CommandEncoder) {
+        for (src, dst, _) in &self.0 {
+            for level in 0..src.mip_level_count() {
+                let mut from = src.as_image_copy();
+                let mut to = dst.as_image_copy();
+                from.mip_level = level;
+                to.mip_level = level;
+                encoder.copy_texture_to_texture(
+                    from,
+                    to,
+                    src.size().mip_level_size(level, src.dimension()),
+                );
+            }
+        }
+    }
+    pub(super) fn active(&self) -> bool {
+        !self.0.is_empty()
+    }
+}
 struct Draw {
+    counter: Counter,
+    feedback: Feedback,
     surface: Surface,
     pipeline: g::RenderPipeline,
     bind: g::BindGroup,
     verts: g::Buffer,
+}
+// Probe only the commands submitted for this frame. Declared techniques,
+// empty techniques and standard replacements are not evidence that an
+// effect's shader was actually used. Normal playback leaves the count off.
+pub(super) struct Counter {
+    pub(super) candidate: Option<Arc<Candidate>>,
+    pub(super) pass: String,
+    pub(super) target: String,
+    calls: std::sync::atomic::AtomicUsize,
+}
+impl Counter {
+    pub(super) fn new(p: &Pass) -> Self {
+        Self {
+            candidate: p.candidate.clone(),
+            pass: p.name.clone(),
+            target: p.target.clone(),
+            calls: Default::default(),
+        }
+    }
+    pub(super) fn begin(&self) {
+        self.calls.store(1, std::sync::atomic::Ordering::Relaxed);
+    }
+    pub(super) fn record(&self) {
+        use std::sync::atomic::Ordering::Relaxed;
+        if self.calls.load(Relaxed) != 0 {
+            self.calls.fetch_add(1, Relaxed);
+        }
+    }
+    pub(super) fn end(&self) -> usize {
+        self.calls
+            .swap(0, std::sync::atomic::Ordering::Relaxed)
+            .saturating_sub(1)
+    }
 }
 pub struct Session {
     cancel: Cancellation,
@@ -308,6 +422,9 @@ pub struct Session {
     pub(super) shared_reads: BTreeSet<String>,
     pub(super) shared_writes: BTreeSet<String>,
     pub(super) unbound: BTreeSet<String>,
+    pending_reads: Vec<(String, g::Texture)>,
+    child_outputs: Vec<g::Texture>,
+    pub(super) offscreen: Vec<(String, Offscreen)>,
     device: g::Device,
     queue: g::Queue,
     uniforms: g::Buffer,
@@ -317,6 +434,8 @@ pub struct Session {
     resets: HashMap<usize, Reset>,
     input: Option<Target>,
     float_viewport: std::sync::OnceLock<g::TextureView>,
+    background: [std::sync::OnceLock<Target>; 2],
+    background_pipeline: std::sync::OnceLock<g::RenderPipeline>,
     movies: animation::Resources,
     snapshots: Vec<(g::Texture, g::Texture)>,
     transfer: Option<super::mips::Chain>,
@@ -343,14 +462,30 @@ pub(super) fn pipeline(
     layout: Option<&g::PipelineLayout>,
     cull: Option<g::Face>,
     surface: &Surface,
+    additive: Option<effect::AdditiveState>,
 ) -> Result<g::RenderPipeline> {
+    let zwrite = additive.map_or(pass.zwrite, |state| state.zwrite);
+    let blend = additive.map_or(pass.blend, |state| Some(state.blend));
     let mesh = pass.mesh;
     let samples = surface.samples;
     ensure!(
         !pass.stencil.is_enabled() || surface.depth_format.has_stencil_aspect(),
         "ステンシルを使うには対応した深度バッファが必要です"
     );
-    let feature = match pass.fill {
+    let cull_mode = pass.cull.unwrap_or(cull);
+    // With face culling disabled D3DFILL_POINT emits one point per
+    // triangle index. Metal supports point primitives, not point polygon
+    // mode. Keep the original index stream (duplicates and _INDEX alike).
+    let points = mesh
+        && pass.fill == g::PolygonMode::Point
+        && cull_mode.is_none()
+        && !device.features().contains(g::Features::POLYGON_MODE_POINT);
+    let polygon_mode = if points {
+        g::PolygonMode::Fill
+    } else {
+        pass.fill
+    };
+    let feature = match polygon_mode {
         g::PolygonMode::Line => g::Features::POLYGON_MODE_LINE,
         g::PolygonMode::Point => g::Features::POLYGON_MODE_POINT,
         _ => g::Features::empty(),
@@ -371,7 +506,7 @@ pub(super) fn pipeline(
         );
         outputs.push(Some(g::ColorTargetState {
             format: t.format(),
-            blend: pass.blend.map(|mut blend| {
+            blend: blend.map(|mut blend| {
                 if !surface.has_alpha[index] {
                     let no_alpha = |factor| match factor {
                         g::BlendFactor::DstAlpha => g::BlendFactor::One,
@@ -387,12 +522,19 @@ pub(super) fn pipeline(
             write_mask: pass.masks[index],
         }));
     }
-    let rounding = if pass.zwrite || pass.compare != g::CompareFunction::Always {
+    let rounding = if zwrite || pass.compare != g::CompareFunction::Always {
         surface.layout.fragment()
     } else {
         None
     };
-    let source = super::coverage::shader(code, pass, samples, &outputs, rounding)?;
+    let source = super::coverage::shader(
+        code,
+        pass,
+        samples,
+        &outputs,
+        rounding,
+        device.limits().max_inter_stage_shader_components,
+    )?;
     let label = Some(pass.name.as_str());
     device.push_error_scope(g::ErrorFilter::Validation);
     let module = device.create_shader_module(g::ShaderModuleDescriptor { label, source });
@@ -407,25 +549,27 @@ pub(super) fn pipeline(
             entry_point: Some(&pass.vs),
             compilation_options: Default::default(),
             buffers: &[g::VertexBufferLayout {
-                array_stride: if mesh { 112 } else { 32 },
+                array_stride: 112,
                 step_mode: g::VertexStepMode::Vertex,
                 attributes: &pass.vertices,
             }],
         },
         primitive: g::PrimitiveState {
-            topology: if mesh {
+            topology: if points {
+                g::PrimitiveTopology::PointList
+            } else if mesh {
                 g::PrimitiveTopology::TriangleList
             } else {
                 g::PrimitiveTopology::TriangleStrip
             },
             front_face: g::FrontFace::Cw,
-            cull_mode: pass.cull.unwrap_or(cull),
-            polygon_mode: pass.fill,
+            cull_mode,
+            polygon_mode,
             ..Default::default()
         },
         depth_stencil: pass.depth_enabled().then_some(g::DepthStencilState {
             format: surface.depth_format,
-            depth_write_enabled: pass.zwrite && surface.depth_format.has_depth_aspect(),
+            depth_write_enabled: zwrite && surface.depth_format.has_depth_aspect(),
             depth_compare: if surface.depth_format.has_depth_aspect() {
                 pass.compare
             } else {
@@ -452,7 +596,35 @@ pub(super) fn pipeline(
     internal?;
     Ok(pipeline)
 }
+// Materials selected by DefaultEffect and explicit assignments are compiled
+// after the top-level shared declarations are linked. Match the actual GPU
+// images, including MRT outputs of nested children, in either layer order.
+pub(super) fn resolve_child_inputs(programs: &mut [super::Program]) {
+    let outputs: std::collections::HashSet<_> = programs
+        .iter_mut()
+        .flat_map(|p| std::mem::take(&mut p.render.child_outputs))
+        .collect();
+    for p in programs {
+        let session = &mut p.render;
+        for (name, image) in std::mem::take(&mut session.pending_reads) {
+            if outputs.contains(&image) {
+                session.shared_reads.insert(name);
+            } else {
+                session.unbound.insert(name);
+            }
+        }
+    }
+}
 impl Session {
+    pub(super) fn counters(&self) -> impl Iterator<Item = &Counter> {
+        self.draws.values().map(|d| &d.counter).chain(
+            self.main
+                .iter()
+                .chain(&self.objects)
+                .chain(self.meshes.values())
+                .flat_map(Geometry::counters),
+        )
+    }
     pub fn new(
         device: g::Device,
         queue: g::Queue,
@@ -481,13 +653,20 @@ impl Session {
         let mut targets = HashMap::new();
         let mut shared_reads = BTreeSet::new();
         let mut shared_writes = BTreeSet::new();
-        let mut unbound = BTreeSet::new();
+        // A declaration (or an unused sampler) is not a read. Compare the
+        // final bindings against the writers after all child aliases resolve.
+        let mut possible_missing = HashMap::new();
+        let mut sampled = BTreeSet::new();
+        let mut child_writers = BTreeSet::new();
         let mut mip_pipelines = super::mips::Pipelines::default();
         let output = Texture {
             w: o.w,
             h: o.h,
-            color: if plan.float_output { channels::Color::FLOAT_SCREEN }
-                else { channels::Color::SCREEN },
+            color: if plan.float_output {
+                channels::Color::FLOAT_SCREEN
+            } else {
+                channels::Color::SCREEN
+            },
         };
         let shadow_format = if device.features().contains(g::Features::FLOAT32_FILTERABLE) {
             g::TextureFormat::R32Float
@@ -513,7 +692,7 @@ impl Session {
             };
             let tex = match src {
                 Some(tex) => tex,
-                None => target_texture(&device, name, t, levels, format)?,
+                None => target_texture(&device, name, &fx.physical_target(name,*t), levels, format)?,
             };
             let target = Target::new(&device, tex, t.color, &mut mip_pipelines)?;
             targets.insert(name.to_owned(), target);
@@ -535,7 +714,7 @@ impl Session {
                 if shared.writers.contains_key(&key(fx, name)) {
                     shared_reads.insert(name.clone());
                 } else {
-                    unbound.insert(name.clone());
+                    possible_missing.insert(name.clone(), name.clone());
                 }
             }
         }
@@ -565,13 +744,14 @@ impl Session {
         if let Some(c) = plan.clear_backdrop {
             clears.push((String::new(), c))
         }
-        let child = |path: &Path, offscreen: bool| -> Result<Effect> {
+        let child = |path: &Path, offscreen: bool, offscreen_owner: Option<usize>| -> Result<Effect> {
             let src = slang.preprocess(path, &o.root)?;
             let mut mat = Effect::parse(
                 &src,
                 &Options {
                     file: path.to_owned(),
                     offscreen,
+                    offscreen_owner,
                     params: HashMap::new(),
                     companion: None,
                     ..o.clone()
@@ -579,45 +759,42 @@ impl Session {
             )
             .with_context(|| format!("材質用 FX {}", path.display()))?;
             shared.inherit(&mut mat, o)?;
+            mat.page_buffers(device.limits().max_texture_dimension_2d);
             ensure!(mat.material, "オフスクリーン内の画面用 FX には未対応です");
             Ok(mat)
         };
-        let mut pending = Vec::new();
-        for sub in &fx.scenes {
-            let sources =
-                super::geometry::resolve(file, &sub.rules, world, &o.owner, &o.root, slang)?;
-            if sources.is_empty() {
-                clears.push((sub.target.clone(), sub.clear));
-                continue;
-            }
-            let mut group = Vec::with_capacity(sources.len());
-            for (path, selected) in sources {
-                let material = if let Some(path) = path {
-                    eprintln!(
-                        "{} ← {}",
-                        sub.target,
-                        path.file_name().unwrap_or_default().to_string_lossy()
-                    );
-                    child(&path, true)?
-                } else {
-                    super::effect::standard::material()?
-                };
-                group.push((material, selected));
-            }
-            pending.push((sub, group));
+        // Resolve all nested OFFSCREENRENDERTARGET declarations. Each task
+        // carries its defining file, not the path of the top-level shader.
+        // Do not cap traversal depth or recursively consume the CPU stack.
+        struct Task {
+            name: String,
+            pass: Offscreen,
+            files: Vec<PathBuf>,
+            owner: Option<usize>,
         }
-        let mut companion = o.companion.as_ref().map(|p| child(p, false)).transpose()?;
-        // A child material can have private targets with exactly the
-        // same spelling as the parent's. Only compatible shared declarations
-        // may see each other. An empty shared buffer is transparent until
-        // a matching writer fills it.
+        let mut tasks = std::collections::VecDeque::new();
+        for sub in &fx.scenes {
+            tasks.push_back(Task {
+                name: sub.target.clone(),
+                pass: sub.clone(),
+                files: vec![file.to_owned()],
+                owner: o.owner_index(world),
+            });
+        }
+        let mut pending = Vec::new();
+        let mut offscreen = Vec::new();
+        let mut scheduled = BTreeSet::new();
+        let mut next_scope = 0usize;
+        // A child material can have private targets with exactly the same
+        // spelling as its parent's. Only matching shared declarations alias.
         let mut local_shared = HashMap::<Key, String>::new();
-        for (index, mat) in pending
-            .iter_mut()
-            .flat_map(|(_, group)| group.iter_mut().map(|(m, _)| m))
-            .chain(companion.iter_mut())
-            .enumerate()
-        {
+        let mut attach = |mat: &mut Effect,
+                          path: &Path,
+                          parent: Option<&Task>,
+                          selected: &[super::assignment::Slots]|
+         -> Result<Vec<Task>> {
+            let index = next_scope;
+            next_scope += 1;
             let mut aliases = HashMap::new();
             for z in mat.depths.keys() {
                 aliases.insert(z.clone(), format!("$child{index}:{z}"));
@@ -632,17 +809,24 @@ impl Session {
                 let mut assigned = None;
                 if mat.shared.contains(name) {
                     let k = key(mat, name);
+                    let same_as_parent = fx.shared.contains(name) && key(fx, name) == k;
+                    let physical = if same_as_parent {
+                        name
+                    } else {
+                        local_shared.get(&k).unwrap_or(&local)
+                    };
                     if used {
                         if shared.writers.contains_key(&k) {
                             shared_reads.insert(name.clone());
                         } else if !writes {
-                            unbound.insert(name.clone());
+                            possible_missing.insert(physical.clone(), name.clone());
                         }
                     }
                     if writes {
+                        child_writers.insert(physical.clone());
                         shared_writes.insert(name.clone());
                     }
-                    if fx.shared.contains(name) && key(fx, name) == k {
+                    if same_as_parent {
                         shared.get(mat, name)?;
                         continue;
                     }
@@ -673,13 +857,110 @@ impl Session {
                     let format =
                         asset::compatible_format(t.color.gpu, compatible32(&device, mat, name));
                     let levels = mat.levels[name];
-                    target_texture(&device, name, t, levels, format)?
+                    target_texture(&device, name, &mat.physical_target(name,*t), levels, format)?
                 };
                 let target = Target::new(&device, tex, t.color, &mut mip_pipelines)?;
                 targets.insert(local.clone(), target);
                 aliases.insert(name.clone(), local);
             }
+            let mut children = Vec::new();
+            if !mat.scenes.is_empty() {
+                let mut files = parent.map_or_else(|| vec![file.to_owned()], |p| p.files.clone());
+                ensure!(
+                    !files.iter().any(|f| f == path),
+                    "オフスクリーンの材質参照が循環しています / Recursive material {}",
+                    path.display()
+                );
+                files.push(path.to_owned());
+                let owner = super::geometry::owners(world, selected).last().copied()
+                    .or_else(|| parent.and_then(|p| p.owner))
+                    .or_else(|| o.owner_index(world));
+                let label = path
+                    .strip_prefix(&o.root)
+                    .unwrap_or(path)
+                    .to_string_lossy()
+                    .replace('\\', "/");
+                for sub in &mat.scenes {
+                    let name = match parent {
+                        Some(parent) => format!("{}/{label}/{}", parent.name, sub.target),
+                        None => format!("{label}/{}", sub.target),
+                    };
+                    let mut pass = sub.clone();
+                    if let Some(local) = aliases.get(&sub.target) {
+                        pass.target.clone_from(local);
+                    }
+                    children.push(Task {
+                        name,
+                        pass,
+                        files: files.clone(),
+                        owner,
+                    });
+                }
+            }
             mat.scope_targets(&aliases);
+            Ok(children)
+        };
+        let companion = if let Some(path) = &o.companion {
+            let mut mat = child(path, false, None)?;
+            tasks.extend(attach(&mut mat, path, None, &[])?);
+            Some(mat)
+        } else {
+            None
+        };
+        while let Some(task) = tasks.pop_front() {
+            slang.cancel.check()?;
+            let sub = &task.pass;
+            if !scheduled.insert(sub.target.clone()) {
+                continue; // a shared offscreen resource has one physical pass
+            }
+            let location = task.files.last().context("FX path")?;
+            let sources = super::geometry::resolve(
+                location,
+                &sub.rules,
+                world,
+                task.owner,
+                &o.root,
+                slang,
+                &task.name,
+                &o.assignments,
+            )
+            .with_context(|| format!("Offscreen {}", task.name))?;
+            offscreen.push((task.name.clone(), sub.clone()));
+            if sources.is_empty() {
+                clears.push((sub.target.clone(), sub.clear));
+                continue;
+            }
+            let mut group = Vec::with_capacity(sources.len());
+            for (path, selected) in sources {
+                let material = if let Some(path) = path {
+                    eprintln!(
+                        "{} ← {}",
+                        task.name,
+                        path.file_name().unwrap_or_default().to_string_lossy()
+                    );
+                    let mut mat = child(&path, true, task.owner)?;
+                    tasks.extend(attach(&mut mat, &path, Some(&task), &selected)?);
+                    mat
+                } else {
+                    super::effect::standard::material()?
+                };
+                group.push((material, selected));
+            }
+            pending.push((task.pass, group));
+        }
+        let main_groups = o.main_groups.as_deref();
+        if main_groups.is_some() {
+            ensure!(
+                fx.material && !fx.overlay,
+                "メイン画面の割り当てには材質用FXを選択してください / Main assignment needs a material effect"
+            );
+        }
+        for item in &o.assignments {
+            ensure!(
+                item.target == assignment::MAIN || offscreen.iter().any(|(name, _)| name == &item.target),
+                "オフスクリーンの描画先がありません / Unknown offscreen target: {}",
+                item.target
+            );
         }
         // TEXTUREVALUE is sampled at the start of a frame, independently of
         // any render target writes later in the technique, including clears.
@@ -711,21 +992,68 @@ impl Session {
                     height: src.height(),
                     depth_or_array_layers: 1,
                 };
-                let tex = asset::allocate(&device, &g::TextureDescriptor {
-                    label: Some(&key),
-                    size,
-                    mip_level_count: 1,
-                    sample_count: 1,
-                    dimension: g::TextureDimension::D2,
-                    format: src.format(),
-                    usage: g::TextureUsages::TEXTURE_BINDING | g::TextureUsages::COPY_DST,
-                    view_formats: &[],
-                })?;
+                let tex = asset::allocate(
+                    &device,
+                    &g::TextureDescriptor {
+                        label: Some(&key),
+                        size,
+                        mip_level_count: 1,
+                        sample_count: 1,
+                        dimension: g::TextureDimension::D2,
+                        format: src.format(),
+                        usage: g::TextureUsages::TEXTURE_BINDING | g::TextureUsages::COPY_DST,
+                        view_formats: &[],
+                    },
+                )?;
                 let view = tex.create_view(&Default::default());
                 snapshots.push((src, tex.clone()));
                 targets.insert(key, Target::plain(tex, view));
             }
         }
+        // A placed model with its own material FX shares the scene depth
+        // buffer and drawing order. Keep the other actors on their normal
+        // passes, including when the owner supplies a custom zplot.
+        let model_bound = main_groups.is_some()
+            || (fx.material && !fx.overlay && !o.model_owners.is_empty());
+        let assigned = |standard: &Effect,
+                        name: &str,
+                        targets: &HashMap<String, Target>,
+                        msaa: bool|
+         -> Result<Geometry> {
+            use assignment::Slots;
+            let mut owners = vec![Slots::None; world.actors.len()];
+            let mut rest = vec![Slots::None; world.actors.len()];
+            if let Some(groups) = main_groups {
+                for (selected, slots) in groups {
+                    if selected.is_some() {
+                        owners.clone_from(slots);
+                    } else {
+                        rest.clone_from(slots);
+                    }
+                }
+            } else {
+                rest.fill(Slots::All);
+                for &i in &o.model_owners {
+                    owners[i] = Slots::All;
+                    rest[i] = Slots::None;
+                }
+            }
+            Geometry::group(
+                &device,
+                &queue,
+                slang,
+                &[(fx, &owners), (standard, &rest)],
+                world,
+                &targets[name].tex,
+                name,
+                [1.; 4],
+                1.,
+                msaa,
+                None,
+                targets,
+                ramps,
+            )
+        };
         let needs_shadow = |mat: &Effect| mat.samplers.iter().any(|s| s.texture == SHADOW);
         let custom_depth = companion
             .as_ref()
@@ -739,20 +1067,23 @@ impl Session {
                 .any(|(_, group)| group.iter().any(|(m, _)| needs_shadow(m)))
         {
             let size = crate::render::SHADOW_SIZE;
-            let tex = asset::allocate(&device, &g::TextureDescriptor {
-                label: Some(SHADOW),
-                size: g::Extent3d {
-                    width: size,
-                    height: size,
-                    depth_or_array_layers: 1,
+            let tex = asset::allocate(
+                &device,
+                &g::TextureDescriptor {
+                    label: Some(SHADOW),
+                    size: g::Extent3d {
+                        width: size,
+                        height: size,
+                        depth_or_array_layers: 1,
+                    },
+                    mip_level_count: 1,
+                    sample_count: 1,
+                    dimension: g::TextureDimension::D2,
+                    format: shadow_format,
+                    usage: g::TextureUsages::TEXTURE_BINDING | g::TextureUsages::RENDER_ATTACHMENT,
+                    view_formats: &[],
                 },
-                mip_level_count: 1,
-                sample_count: 1,
-                dimension: g::TextureDimension::D2,
-                format: shadow_format,
-                usage: g::TextureUsages::TEXTURE_BINDING | g::TextureUsages::RENDER_ATTACHMENT,
-                view_formats: &[],
-            })?;
+            )?;
             let view = tex.create_view(&Default::default());
             targets.insert(SHADOW.to_string(), Target::plain(tex, view));
             let fallback;
@@ -762,19 +1093,23 @@ impl Session {
                 fallback = shadow_program(o)?;
                 &fallback
             };
-            objects.push(Geometry::new(
-                &device,
-                &queue,
-                slang,
-                plot,
-                world,
-                &targets[SHADOW].tex,
-                SHADOW,
-                [1.; 4],
-                &vec![assignment::Slots::All; world.actors.len()],
-                &targets,
-                ramps,
-            )?);
+            objects.push(if model_bound && custom_depth.is_some() {
+                assigned(&shadow_program(o)?, SHADOW, &targets, false)?
+            } else {
+                Geometry::new(
+                    &device,
+                    &queue,
+                    slang,
+                    plot,
+                    world,
+                    &targets[SHADOW].tex,
+                    SHADOW,
+                    [1.; 4],
+                    &vec![assignment::Slots::All; world.actors.len()],
+                    &targets,
+                    ramps,
+                )?
+            });
         }
         while !pending.is_empty() {
             let i = pending
@@ -836,6 +1171,17 @@ impl Session {
         };
         let mut main = if plan.finish_backdrop {
             Some(draw_over(&super::effect::standard::material()?, "")?)
+        } else if model_bound {
+            let mut g = assigned(
+                &super::effect::standard::material()?,
+                "",
+                &targets,
+                !plan.over_backdrop,
+            )?;
+            if plan.over_backdrop {
+                g.clear = None;
+            }
+            Some(g)
         } else if plan.over_backdrop {
             Some(draw_over(companion.as_ref().unwrap_or(fx), &fx.scene)?)
         } else if fx.material {
@@ -921,6 +1267,7 @@ impl Session {
             let pass = &screen[index];
             let surface = pass.validation("targets", pool.pass(fx, pass))?;
             let code = result?;
+            let feedback = Feedback::new(&device, &surface, &targets, fx, &code)?;
             let target = &targets[&pass.target].tex;
             let mut entries = vec![];
             let mut layout = vec![];
@@ -947,12 +1294,9 @@ impl Session {
             for (i, s) in fx.samplers.iter().enumerate() {
                 let b = 2 * i as u32 + 1;
                 if code.contains(&format!("@binding({b})")) {
-                    ensure!(
-                        s.load_only
-                            || (s.texture != pass.target && !pass.extra.contains(&s.texture)),
-                        "{} は同じ画像に対して読み書きしています",
-                        pass.name
-                    );
+                    if fx.shared.contains(&s.texture) {
+                        sampled.insert(s.texture.clone());
+                    }
                     let src = targets
                         .get(&s.source(&targets))
                         .with_context(|| format!("未定義のテクスチャ {}", s.texture))?;
@@ -968,7 +1312,7 @@ impl Session {
                                 .map_or(g::TextureViewDimension::D2, |m| m.view),
                             multisampled: false,
                         },
-                        g::BindingResource::TextureView(&src.sample),
+                        g::BindingResource::TextureView(feedback.view(src)),
                     );
                 }
                 if code.contains(&format!("@binding({})", b + 1)) {
@@ -1014,12 +1358,15 @@ impl Session {
                     Some(&pipeline_layout),
                     None,
                     &surface,
+                    None,
                 ),
             )?;
-            let verts = pass.validation("vertices", attachments::quad(&device, pass, target))?;
+            let verts = pass.validation("vertices", attachments::quad(&device, fx, pass, target))?;
             draws.insert(
                 index,
                 Draw {
+                    counter: Counter::new(pass),
+                    feedback,
                     surface,
                     pipeline,
                     bind,
@@ -1034,23 +1381,26 @@ impl Session {
             && (fx.steps.contains(&Step::External) || !fx.scene.is_empty() || plan.float_output)
         {
             let dst = &targets[&fx.scene].tex;
-            let texture = asset::allocate(&device, &g::TextureDescriptor {
-                label: Some("MME external input"),
-                size: g::Extent3d {
-                    width: o.w,
-                    height: o.h,
-                    depth_or_array_layers: 1,
+            let texture = asset::allocate(
+                &device,
+                &g::TextureDescriptor {
+                    label: Some("MME external input"),
+                    size: g::Extent3d {
+                        width: o.w,
+                        height: o.h,
+                        depth_or_array_layers: 1,
+                    },
+                    mip_level_count: 1,
+                    sample_count: 1,
+                    dimension: g::TextureDimension::D2,
+                    format: g::TextureFormat::Bgra8Unorm,
+                    usage: g::TextureUsages::RENDER_ATTACHMENT
+                        | g::TextureUsages::COPY_SRC
+                        | g::TextureUsages::COPY_DST
+                        | g::TextureUsages::TEXTURE_BINDING,
+                    view_formats: &[],
                 },
-                mip_level_count: 1,
-                sample_count: 1,
-                dimension: g::TextureDimension::D2,
-                format: g::TextureFormat::Bgra8Unorm,
-                usage: g::TextureUsages::RENDER_ATTACHMENT
-                    | g::TextureUsages::COPY_SRC
-                    | g::TextureUsages::COPY_DST
-                    | g::TextureUsages::TEXTURE_BINDING,
-                view_formats: &[],
-            })?;
+            )?;
             let view = texture.create_view(&Default::default());
             if texture.format() != dst.format() || texture.size() != dst.size() {
                 transfer = Some(super::mips::Chain::transfer(&device, &view, dst)?);
@@ -1059,6 +1409,25 @@ impl Session {
         } else {
             None
         };
+        for g in objects.iter().chain(&main).chain(meshes.values()) {
+            sampled.extend(g.sampled_shared.iter().cloned());
+        }
+        let mut unbound = BTreeSet::new();
+        let pending_reads = possible_missing
+            .into_iter()
+            .filter(|(id, _)| sampled.contains(id))
+            .filter_map(|(id, name)| match targets.get(&id) {
+                Some(target) => Some((name, target.tex.clone())),
+                None => {
+                    unbound.insert(name);
+                    None
+                }
+            })
+            .collect();
+        let child_outputs = child_writers
+            .iter()
+            .filter_map(|id| targets.get(id).map(|target| target.tex.clone()))
+            .collect();
         let current = o
             .controls
             .lock()
@@ -1079,12 +1448,17 @@ impl Session {
             shared_reads,
             shared_writes,
             unbound,
+            pending_reads,
+            child_outputs,
+            offscreen,
             read: Default::default(),
             draws,
             meshes,
             resets,
             input,
             float_viewport: Default::default(),
+            background: Default::default(),
+            background_pipeline: Default::default(),
             objects,
             movies,
             snapshots,
@@ -1106,24 +1480,49 @@ impl Session {
     pub(super) fn device(&self) -> &g::Device {
         &self.device
     }
+    pub(super) fn batches<'a>(&'a self, encoder: &'a mut g::CommandEncoder) -> PassEncoder<'a> {
+        PassEncoder::new(encoder, &self.device, &self.queue)
+    }
     pub(super) fn samples(&self, name: &str) -> Option<u32> {
         self.objects.iter().find_map(|obj| obj.samples_for(name))
     }
     pub(super) fn uses_mesh(&self) -> bool {
         self.main.is_some() || !self.objects.is_empty() || !self.meshes.is_empty()
     }
-    pub(super) fn can_capture(&self, shadow: bool) -> bool {
-        self.main.as_ref().is_some_and(|m| m.can_capture(shadow))
+    pub(super) fn capture_plan(&self, shadow: bool) -> Capture {
+        self.main.as_ref().map_or(Capture::None, |m| m.capture_plan(shadow))
+    }
+    pub(super) fn captures_materials(&self, poses: &[scene::Pose], data: &FrameData) -> bool {
+        self.main.as_ref().is_some_and(|g| g.captures_materials(poses, data))
     }
     pub(super) fn capture(
-        &self, gpu: &crate::render::Renderer, enc: &mut g::CommandEncoder,
-        target: &g::Texture, depth: &g::TextureView, scene: &crate::motion::Scene,
-        poses: &[crate::scene::Pose], data: &super::FrameData,
+        &self,
+        gpu: &crate::render::Renderer,
+        enc: &mut PassEncoder<'_>,
+        target: &g::Texture,
+        depth: &g::TextureView,
+        previous: &g::TextureView,
+        scene: &crate::motion::Scene,
+        poses: &[crate::scene::Pose],
+        data: &super::FrameData,
     ) -> Result<()> {
         let screen = Target::plain(target.clone(), target.create_view(&Default::default()));
         let targets = HashMap::from([(String::new(), screen)]);
         self.main.as_ref().context("MME capture")?.render(
-            &self.queue, enc, &targets, scene, poses, data, Some(depth), &[], gpu, None,
+            &self.queue,
+            enc,
+            &targets,
+            scene,
+            poses,
+            data,
+            Some(depth),
+            &[],
+            gpu,
+            None,
+            None,
+            None,
+            Phase::Visible,
+            Some(previous),
         )
     }
     pub(super) fn input(&self, name: &str) -> &Target {
@@ -1138,17 +1537,22 @@ impl Session {
             return Ok(&input.view);
         }
         if self.float_viewport.get().is_none() {
-            let tex = asset::allocate(&self.device, &g::TextureDescriptor {
-                label: Some("FX floating point viewport"),
-                size: input.tex.size(),
-                mip_level_count: 1,
-                sample_count: 1,
-                dimension: g::TextureDimension::D2,
-                format: g::TextureFormat::Rgba16Float,
-                usage: g::TextureUsages::RENDER_ATTACHMENT | g::TextureUsages::TEXTURE_BINDING,
-                view_formats: &[],
-            })?;
-            let _ = self.float_viewport.set(tex.create_view(&Default::default()));
+            let tex = asset::allocate(
+                &self.device,
+                &g::TextureDescriptor {
+                    label: Some("FX floating point viewport"),
+                    size: input.tex.size(),
+                    mip_level_count: 1,
+                    sample_count: 1,
+                    dimension: g::TextureDimension::D2,
+                    format: g::TextureFormat::Rgba16Float,
+                    usage: g::TextureUsages::RENDER_ATTACHMENT | g::TextureUsages::TEXTURE_BINDING,
+                    view_formats: &[],
+                },
+            )?;
+            let _ = self
+                .float_viewport
+                .set(tex.create_view(&Default::default()));
         }
         self.float_viewport.get().context("FX viewport")
     }
@@ -1156,9 +1560,63 @@ impl Session {
         &self.targets[name].view
     }
 
+    // The normal input already includes the model. Material FX replace
+    // that model, so they must start with a separate copy of the plate.
+    pub(super) fn background(
+        &self,
+        float: bool,
+        bgr: Option<&[u8]>,
+    ) -> Result<&g::TextureView> {
+        let slot = &self.background[usize::from(float)];
+        let size = self.targets[""].tex.size();
+        if slot.get().is_none() {
+            let tex = asset::allocate(
+                &self.device,
+                &g::TextureDescriptor {
+                    label: Some("MME background"),
+                    size,
+                    mip_level_count: 1,
+                    sample_count: 1,
+                    dimension: g::TextureDimension::D2,
+                    format: if float {
+                        g::TextureFormat::Rgba16Float
+                    } else {
+                        g::TextureFormat::Bgra8Unorm
+                    },
+                    usage: g::TextureUsages::RENDER_ATTACHMENT
+                        | g::TextureUsages::COPY_DST
+                        | g::TextureUsages::TEXTURE_BINDING,
+                    view_formats: &[],
+                },
+            )?;
+            let view = tex.create_view(&Default::default());
+            let _ = slot.set(Target::plain(tex, view));
+        }
+        let bg = slot.get().context("FX background")?;
+        if let Some(pixels) = bgr {
+            ensure!(
+                !float && pixels.len() == size.width as usize * size.height as usize * 3,
+                "FX background size or format"
+            );
+            let bytes = pixels.chunks_exact(3)
+                .flat_map(|p| [p[0], p[1], p[2], 255])
+                .collect::<Vec<_>>();
+            self.queue.write_texture(
+                bg.tex.as_image_copy(),
+                &bytes,
+                g::TexelCopyBufferLayout {
+                    bytes_per_row: Some(size.width * 4),
+                    ..Default::default()
+                },
+                size,
+            );
+        }
+        Ok(&bg.view)
+    }
+
     pub(super) fn encode(
         &self,
-        encoder: &mut g::CommandEncoder,
+        encoder: &mut PassEncoder<'_>,
         gpu: &Renderer,
         scene: &Scene,
         poses: &[scene::Pose],
@@ -1168,27 +1626,45 @@ impl Session {
         fx: &Effect,
         depth: Option<&g::TextureView>,
         float_scene: Option<&g::TextureView>,
+        plate: Option<&g::TextureView>,
+        monitor: Option<&MonitorView<'_>>,
         prefix: bool,
         plan: Plan,
+        phase: Phase,
     ) -> Result<()> {
         let post = fx.order == "postprocess";
-        if !post || prefix {
+        let backdrop = plate.map(|source| super::mips::Backdrop {
+            device: &self.device,
+            source,
+            pipeline: &self.background_pipeline,
+        });
+        if phase != Phase::Visible && (!post || prefix) {
             self.movies.update(&self.queue, data)?;
-            self.queue
-                .write_buffer(&self.uniforms, 0, bytemuck::cast_slice(&data[..fx.layout.rows]));
+            self.queue.write_buffer(
+                &self.uniforms,
+                0,
+                bytemuck::cast_slice(&data[..fx.layout.rows]),
+            );
             for (name, clear) in &self.clears {
                 let [r, g, b, a] = clear.map(f64::from);
-                let _pass = encoder.begin_render_pass(&g::RenderPassDescriptor {
-                    color_attachments: &[Some(g::RenderPassColorAttachment {
-                        view: &self.targets[name].view,
-                        resolve_target: None,
-                        ops: g::Operations {
-                            load: g::LoadOp::Clear(g::Color { r, g, b, a }),
-                            store: g::StoreOp::Store,
-                        },
-                    })],
-                    ..Default::default()
-                });
+                let mut pass = encoder
+                    .next_pass()
+                    .begin_render_pass(&g::RenderPassDescriptor {
+                        color_attachments: &[Some(g::RenderPassColorAttachment {
+                            view: &self.targets[name].view,
+                            resolve_target: None,
+                            ops: g::Operations {
+                                load: g::LoadOp::Clear(g::Color { r, g, b, a }),
+                                store: g::StoreOp::Store,
+                            },
+                        })],
+                        ..Default::default()
+                    });
+                if name.is_empty() && plan.clear_backdrop.is_some()
+                    && let Some(bg) = &backdrop
+                {
+                    bg.paint(&mut pass, self.targets[name].tex.format(), 1, None)?;
+                }
             }
             for (name, _) in &self.clears {
                 self.targets[name].update(encoder);
@@ -1205,11 +1681,15 @@ impl Session {
                     &self.current,
                     gpu,
                     None,
+                    None,
+                    None,
+                    Phase::Full,
+                    None,
                 )?;
             }
         }
-        let main = |enc: &mut g::CommandEncoder| -> Result<()> {
-            if self.main.is_none() || plan.over_backdrop || self.input.is_some() {
+        let main = |enc: &mut PassEncoder<'_>| -> Result<()> {
+            if phase != Phase::Inputs && (self.main.is_none() || plan.over_backdrop || self.input.is_some()) {
                 let dst = &self.targets[&fx.scene];
                 if let Some(blit) = &self.transfer {
                     if let Some(view) = float_scene {
@@ -1218,7 +1698,7 @@ impl Session {
                         blit.build(enc);
                     }
                 } else if let Some(src) = &self.input {
-                    enc.copy_texture_to_texture(
+                    enc.copies().copy_texture_to_texture(
                         src.tex.as_image_copy(),
                         dst.tex.as_image_copy(),
                         dst.tex.size(),
@@ -1237,6 +1717,10 @@ impl Session {
                     depth,
                     if fx.overlay { &[] } else { &self.current },
                     gpu,
+                    None,
+                    backdrop.as_ref().filter(|_| !plan.finish_backdrop && !plan.over_backdrop),
+                    monitor,
+                    phase,
                     None,
                 )?;
             }
@@ -1285,18 +1769,23 @@ impl Session {
                             if fx.overlay { &[] } else { &self.current },
                             gpu,
                             Some(&cursor),
+                            None,
+                            None,
+                            Phase::Full,
+                            None,
                         )?;
                     } else {
                         let draw = &self.draws[&n];
-                        cursor.write(&self.device, encoder, &self.uniforms, fx.layout);
+                        cursor.write(&self.device, encoder.copies(), &self.uniforms, fx.layout);
                         let pass = &fx.passes[n];
+                        draw.feedback.capture(encoder.copies());
                         let mut rp = draw.surface.begin(encoder, &self.targets, None, None, None);
                         rp.set_pipeline(&draw.pipeline);
                         rp.set_stencil_reference(pass.reference & draw.surface.layout.stencil);
                         rp.set_blend_constant(pass.blend_factor);
                         rp.set_bind_group(0, &draw.bind, &[]);
-                        rp.set_vertex_buffer(0, draw.verts.slice(..));
-                        rp.draw(0..4, 0..1);
+                        attachments::draw_quad(&mut rp, &draw.verts);
+                        draw.counter.record();
                         drop(rp);
                         draw.surface.finish(encoder, &self.targets);
                     }
@@ -1366,7 +1855,11 @@ impl Session {
         &self.targets[name].tex
     }
     pub(super) fn read_output(&self, src: &g::Texture) -> Result<Vec<u8>> {
-        let bytes = if src.format() == g::TextureFormat::Rgba16Float { 8 } else { 4 };
+        let bytes = if src.format() == g::TextureFormat::Rgba16Float {
+            8
+        } else {
+            4
+        };
         let n = src.width() as usize * src.height() as usize * bytes;
         self.read_into(
             src,
@@ -1385,16 +1878,22 @@ impl Session {
         let float = src.format() == g::TextureFormat::Rgba16Float;
         let row = src.width() * if float { 8 } else { 4 };
         ensure!(!opaque || !float, "Expected a display texture");
-        ensure!(pixels.len() == row as usize * src.height() as usize, "FX readback size");
+        ensure!(
+            pixels.len() == row as usize * src.height() as usize,
+            "FX readback size"
+        );
         let pitch = row.next_multiple_of(g::COPY_BYTES_PER_ROW_ALIGNMENT);
         let slot = &self.read[usize::from(float)];
         if slot.get().is_none() {
-            let buffer = asset::gpu_buffer(&self.device, &g::BufferDescriptor {
-                label: Some("FX readback"),
-                size: u64::from(pitch) * u64::from(src.height()),
-                usage: g::BufferUsages::MAP_READ | g::BufferUsages::COPY_DST,
-                mapped_at_creation: false,
-            })?;
+            let buffer = asset::gpu_buffer(
+                &self.device,
+                &g::BufferDescriptor {
+                    label: Some("FX readback"),
+                    size: u64::from(pitch) * u64::from(src.height()),
+                    usage: g::BufferUsages::MAP_READ | g::BufferUsages::COPY_DST,
+                    mapped_at_creation: false,
+                },
+            )?;
             let _ = slot.set(buffer);
         }
         let read = slot.get().context("FX readback")?;

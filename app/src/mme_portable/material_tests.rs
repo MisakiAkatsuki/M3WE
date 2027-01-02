@@ -7,6 +7,35 @@ use crate::render::{SurfaceOptions, ToonSource};
 use glam::{Vec3, Vec4};
 
 #[test]
+fn light_and_material_semantics_follow_the_draw_type() {
+    // Same inputs as the MMD 9.32 + MME 0.37 numeric color probes.
+    let mut u = [[0.; 4]; ROWS];
+    u[4] = [0.1, 0.55, 0.9, 1.];
+    u[21] = [0.1, 0.2, 0.8, 0.9];
+    u[22] = [0.6, 0.7, 0.8, 1.];
+    u[23] = [0.3, 0.4, 0.5, 10.];
+    bind_light(&mut u, true);
+    bind_material(&mut u, true, false);
+    assert_eq!(u[LAMP_DIFFUSE], [0., 0., 0., 1.]);
+    assert_eq!(u[LAMP_AMBIENT], u[4]);
+    assert_eq!(u[SURFACE_SPECULAR], [0.3, 0.4, 0.5, 0.]);
+    assert_eq!(u[SURFACE_EMISSION], [0.6, 0.7, 0.8, 0.]);
+    assert_eq!(u[SURFACE_POWER][0], 10.);
+    bind_light(&mut u, false);
+    bind_material(&mut u, false, false);
+    assert_eq!(u[LAMP_DIFFUSE], [1.; 4]);
+    assert!(Vec4::from(u[LAMP_AMBIENT]).abs_diff_eq(Vec4::new(-0.2, 0.25, 0.6, 1.), 1e-6));
+    assert!(Vec4::from(u[SURFACE_SPECULAR]).abs_diff_eq(Vec4::new(0.03, 0.04, 0.05, 1.), 1e-6));
+    assert_eq!(u[SURFACE_DIFFUSE], u[21]);
+    assert_eq!(u[SURFACE_EMISSION], [0.6, 0.7, 0.8, 1.]);
+    assert_eq!(u[SURFACE_POWER][0], 0.);
+    bind_material(&mut u, false, true);
+    assert_eq!(u[SURFACE_DIFFUSE], [0.5, 0.5, 0.5, 0.]);
+    assert_eq!(u[SURFACE_SPECULAR], [0.05, 0.05, 0.05, 0.]);
+    assert_eq!(u[SURFACE_POWER][0], 0.1);
+}
+
+#[test]
 #[ignore = "Set M3WE_MME_TEST_SCENE to the reference PMM"]
 fn pmmspec_material_scope() -> Result<()> {
     let path = std::env::var_os("M3WE_MME_TEST_SCENE").context("M3WE_MME_TEST_SCENE")?;

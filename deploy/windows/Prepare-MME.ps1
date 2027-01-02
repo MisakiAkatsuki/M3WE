@@ -1,6 +1,6 @@
-# Pin both build inputs. Only Slang and its notices belong in the installer.
+# The product needs only Slang and its notices.
 [CmdletBinding()]
-param([string]$VerifyDirectory)
+param([string]$VerifyDirectory,[switch]$WithD3D9Comparison)
 $ErrorActionPreference='Stop'
 $app=(Resolve-Path -LiteralPath "$PSScriptRoot/../../app").Path
 $stage=Join-Path $app 'target/mme'
@@ -64,7 +64,12 @@ if ($VerifyDirectory) {
     return
 }
 
-# Link the optional D3D9 renderer with the import library. No D3DX DLL is shipped.
+if (!$WithD3D9Comparison) {
+    [pscustomobject]@{Resources=$resources}
+    return
+}
+
+# Optional reference SDK for a local debug build. Never a packaging input.
 $sdk=Join-Path $stage 'd3dx9'
 $d3dx=Get-VerifiedArchive $env:M3WE_D3DX_ARCHIVE 'https://api.nuget.org/v3-flatcontainer/microsoft.dxsdk.d3dx/9.29.952.8/microsoft.dxsdk.d3dx.9.29.952.8.nupkg' 'ead0906ae8a26c18a7525da7490127a2110f7c58f18293738283e30e97c6ea4b'
 try {

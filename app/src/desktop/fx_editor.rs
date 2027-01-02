@@ -14,19 +14,8 @@ struct Settings {
     first: u32,
     last: u32,
     revision: String,
-    trusted: bool,
-    #[serde(default)]
-    link: bool,
 }
 type Source = (crate::motion::Scene, project::Settings);
-
-fn options(s: &Settings) -> Result<Vec<String>> {
-    ensure!(
-        s.trusted,
-        "信頼できるFXを選択してください / Select a trusted FX file"
-    );
-    s.fx.first.arguments()
-}
 
 fn slot(d: &Document) -> u32 {
     d.book.as_ref().map_or(1, |book| book.meta.active)
@@ -66,40 +55,37 @@ fn draw(
         if stop.load(Ordering::Relaxed) {
             bail!("中止しました / Stopped")
         }
+        if (out.is_some() || s.first != s.last)
+            && (n == s.first || n == s.last || update.elapsed() >= Duration::from_millis(140))
+        {
+            let _ = window.emit("fx-frame", n);
+            update = Instant::now();
+        }
         if let Some(path) = &out {
             if n == s.first {
                 std::fs::create_dir(path)?
             }
             crate::save_png(&path.join(format!("{n:04}.png")), bytes, w, h)?;
-            if n == s.first || n == s.last || update.elapsed() >= Duration::from_millis(140) {
-                let _ = window.emit("fx-frame", n);
-                update = Instant::now();
-            }
             result = json!({"folder":path,"written":n-s.first+1});
-        } else {
+        } else if n == s.last {
             let img = image::RgbaImage::from_raw(w, h, bytes).context("Invalid frame size")?;
             result = json!({"image":output::image_url(&img,w.max(h),false)?,"width":w,"height":h});
         }
         Ok(())
     };
-    #[cfg(windows)]
-    if s.fx.first.native && s.fx.after.is_empty() {
-        let targets = crate::mme_runtime::render(
-            source, &s.fx.first.file, s.first, s.last, &args, &mut consume,
-        )?;
-        result["targets"] = json!(targets);
-        return Ok(result);
-    }
-    let targets = crate::mme_portable::render(
+    let (targets, missing, warnings) = crate::mme_portable::render(
         source,
         &s.fx.first.file,
         s.first,
         s.last,
         &args,
         &s.fx.after,
+        out.is_some(),
         &mut consume,
     )?;
     result["targets"] = json!(targets);
+    result["missingControllers"] = json!(missing);
+    result["warnings"] = json!(warnings);
     Ok(result)
 }
 
@@ -115,13 +101,33 @@ struct Compiled {
 #[derive(Default)]
 pub(super) struct Effects(Vec<Compiled>);
 impl Effects {
+    fn manifest(&self, value: &Arc<crate::export::SceneFx>) -> Option<Arc<fx_output::Manifest>> {
+        self.0.iter().rev()
+            .find(|p| Arc::ptr_eq(value, &p.value))
+            .map(|p| p.live.manifest())
+    }
+
+    // Snapshot the actual applied stack, including parked scenes, before
+    // handing the file to the save thread. Never compile a path on save.
+    pub(super) fn save_links(&self, doc: &Document) -> fx_output::SceneLinks {
+        let mut links = fx_output::SceneLinks::default();
+        let mut remember = |id, d: &Document| {
+            if let Some(fx) = &d.committed_output().scene_fx {
+                links.insert(id, (fx.clone(), self.manifest(fx)));
+            }
+        };
+        remember(slot(doc), doc);
+        if let Some(book) = &doc.book {
+            for (&id, scene) in &book.parked {
+                remember(id, scene);
+            }
+        }
+        links
+    }
+
     pub(super) fn authorize(&self, job: &mut crate::export::Job) {
         fx_output::assign(job, |value| {
-            self.0
-                .iter()
-                .rev()
-                .find(|p| Arc::ptr_eq(value, &p.value))
-                .map_or(Access::Off, |p| Access::Approved(p.live.manifest()))
+            self.manifest(value).map_or(Access::Off, Access::Approved)
         });
     }
 
@@ -148,7 +154,6 @@ impl Effects {
 }
 
 pub(super) struct Ready {
-    link: bool,
     path: Option<PathBuf>,
     key: Identity,
     revision: String,
@@ -177,7 +182,6 @@ impl Editor {
 
     pub(super) fn accept_fx(&mut self, ready: Ready) {
         let Ready {
-            link,
             path,
             key,
             revision,
@@ -202,16 +206,7 @@ impl Editor {
             );
             if let Some(path) = path.as_deref() {
                 ensure!(d.path.as_deref() == Some(path), "Save location changed");
-                fx_output::link(
-                    path,
-                    slot(d),
-                    link.then(|| (value.as_ref(), live.manifest())),
-                )?;
-            } else {
-                ensure!(
-                    !link,
-                    "先に作品を保存してください / Save the project first."
-                );
+                fx_output::link(path, slot(d), Some((value.as_ref(), live.manifest())))?;
             }
             self.dm().set_scene_fx(Some(value));
             // Reapplying the same settings reloads a modified FX without an undo entry.
@@ -220,10 +215,11 @@ impl Editor {
             // Keep a trusted program for as long as an open scene or its
             // undo history references the exact same settings object.
             cache.retain(|p| !Arc::ptr_eq(&p.value, &value) && Arc::strong_count(&p.value) > 1);
+            let warnings = live.warnings();
             cache.push(Compiled { key, value, live });
             self.recompose = true;
             self.send_state();
-            Ok(Value::Bool(true))
+            Ok(json!({ "warnings": warnings }))
         })();
         let _ = reply.send(apply.map_err(|e| format!("{e:#}")));
     }
@@ -248,7 +244,7 @@ impl Editor {
                     "配布フォルダー"
                 })
                 .pick_folder(),
-            "material" => dialog.add_filter("FX", &["fx"]).pick_file(),
+            "material" => dialog.add_filter("FX", &["fx", "fxsub"]).pick_file(),
             "export" => dialog
                 .set_title(if en {
                     "Select a parent folder for the new PNG sequence"
@@ -300,6 +296,7 @@ impl Editor {
                 self.exporting.is_none() && self.fx_task.upgrade().is_none(),
                 "書き出し中です / Render in progress"
             );
+            #[cfg(m3we_ui_check)]
             if op == "link-status" {
                 let state = match (d.path.as_deref(), d.output.scene_fx.as_deref()) {
                     (Some(path), Some(fx))
@@ -341,14 +338,15 @@ impl Editor {
                 "未登録の編集をキーに登録するか取り消してください / Register or discard pending edits first"
             );
             ensure!(
-                s.first <= s.last && s.last <= d.scene.end && (op == "export" || s.first == s.last),
+                s.first <= s.last && s.last <= d.scene.end
+                    && (matches!(op,"export"|"preview") || s.first == s.last),
                 "Invalid frame range"
             );
             let args = if op == "original" {
                 s.fx.first.file.clear();
                 Vec::new()
             } else {
-                options(&s)?
+                s.fx.first.arguments()?
             };
             let path = if op == "export" {
                 let Some(dir) = self.fx_path("export")? else {
@@ -411,7 +409,6 @@ impl Editor {
                 }))
                 .unwrap_or_else(|_| Err(anyhow::anyhow!("FX compilation failed")));
                 let _ = tx.send(Mail::FxReady(Box::new(Ready {
-                    link: s.link,
                     path,
                     key,
                     revision: s.revision,

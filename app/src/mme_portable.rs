@@ -13,10 +13,13 @@ mod animation;
 mod asset;
 mod assignment;
 mod attachments;
+mod binary;
 mod channels;
 pub(crate) mod check;
 #[cfg(test)]
 mod command_tests;
+mod commands;
+pub(crate) use commands::PassEncoder;
 mod compiler;
 #[cfg(test)]
 mod control_tests;
@@ -29,6 +32,7 @@ mod integration_tests;
 mod iteration;
 mod mips;
 pub(crate) mod output;
+mod pages;
 mod playback;
 mod transient;
 mod viewer;
@@ -43,7 +47,7 @@ impl Cancellation {
         Self(Arc::downgrade(stop))
     }
 
-    fn check(&self) -> Result<()> {
+    pub(crate) fn check(&self) -> Result<()> {
         if self.0.upgrade().is_some_and(|s| s.load(std::sync::atomic::Ordering::Relaxed)) {
             bail!("中止しました / Stopped");
         }
@@ -56,10 +60,7 @@ impl Cancellation {
     }
 }
 
-#[cfg(windows)]
-pub(super) const USAGE: &str = "--mme-portable PROJECT FX NEW_DIR FIRST LAST [--root DIR] [--material FILE] [--scale N] [--opacity N] [--set NAME=VALUE]";
-#[cfg(target_os = "macos")]
-pub(super) const USAGE: &str = "--mme-render PROJECT FX NEW_DIR FIRST LAST [--root DIR] [--material FILE] [--scale N] [--opacity N] [--set NAME=VALUE]";
+pub(super) const USAGE: &str = "--mme-render PROJECT FX NEW_DIR FIRST LAST [--root DIR] [--material FILE] [--accessory FILE.x] [--scale N] [--opacity N] [--set NAME=VALUE] [--assign TARGET[SUBSETS]:MODEL:FX]... [--controller REFERENCE:SCENE_FILE]...";
 
 // A failed device validation invalidates a technique, not every material
 // in the file. Scope exclusions to one attempt and one occurrence of an FX.
@@ -75,20 +76,29 @@ struct Candidate {
 struct InvalidTechnique {
     candidate: std::sync::Arc<Candidate>,
     stage: &'static str,
+    // Keep the original pass diagnostic across candidate selection retries.
+    detail: Arc<str>,
 }
 impl std::fmt::Display for InvalidTechnique {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         write!(f, "Technique {} ({})", self.candidate.name, self.stage)
     }
 }
-type Skipped =
-    std::sync::Arc<std::sync::Mutex<std::collections::BTreeSet<(String, String, &'static str)>>>;
+#[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd, serde::Serialize)]
+pub(crate) struct Diagnostic {
+    layer: usize,
+    file: String,
+    name: String,
+    stage: &'static str,
+    reason: String,
+}
+type Skipped = Arc<std::sync::Mutex<std::collections::BTreeSet<Diagnostic>>>;
 // Share self-contained values and semantic annotations. A consumer always
 // binds its own uniform slots; generated code never crosses layer boundaries.
 #[derive(Clone)]
 enum Parameter {
     Literal(String),
-    Semantic(Vec<String>, usize),
+    Semantic(Vec<String>, usize, Arc<assignment::Controllers>),
 }
 type EffectValues = std::sync::Arc<std::sync::Mutex<HashMap<(String, String, String), Parameter>>>;
 #[derive(Clone)]
@@ -102,11 +112,18 @@ struct Options {
     values: EffectValues,
     file: PathBuf,
     owner: String,
+    // Only models already in this scene can own a neighbouring material FX.
+    model_owners: Vec<usize>,
+    main_groups: Option<Arc<geometry::Groups>>,
+    offscreen_owner: Option<usize>,
     offscreen: bool,
     // Main and child effects share a single frame buffer on this device.
     controls: std::sync::Arc<std::sync::Mutex<Vec<Control>>>,
     inputs: std::sync::Arc<std::sync::atomic::AtomicU8>,
     companion: Option<PathBuf>,
+    assignments: Vec<crate::export::FxAssignment>,
+    controllers: Arc<assignment::Controllers>,
+    screen_material: Option<Arc<crate::model::Material>>,
     root: PathBuf,
     scale: f32,
     opacity: f32,
@@ -115,7 +132,11 @@ struct Options {
     h: u32,
 }
 impl Options {
-    fn skip(&self, name: &str, stage: &'static str) {
+    fn owner_index(&self, scene: &crate::motion::Scene) -> Option<usize> {
+        self.model_owners.last().copied().or_else(|| control_target(scene, &self.owner, None))
+    }
+
+    fn skip(&self, name: &str, stage: &'static str, reason: &str) {
         let file = self
             .file
             .file_name()
@@ -125,7 +146,13 @@ impl Options {
         self.skipped
             .lock()
             .unwrap_or_else(|p| p.into_inner())
-            .insert((file, name.to_owned(), stage));
+            .insert(Diagnostic {
+                layer: self.layer + 1,
+                file,
+                name: name.to_owned(),
+                stage,
+                reason: reason.to_owned(),
+            });
     }
 }
 // The MME controller block may span all morph controls of a material set.
@@ -141,13 +168,56 @@ const STROKE: usize = CAMERA_PROJECTION_INVERSE + 4;
 const GROUND: usize = STROKE + 1;
 const FLAGS: usize = GROUND + 1;
 const INPUT: usize = FLAGS + 1;
-const ROWS: usize = INPUT + 5;
+const LAMP_DIFFUSE: usize = INPUT + 5;
+const LAMP_AMBIENT: usize = LAMP_DIFFUSE + 1;
+const SURFACE_DIFFUSE: usize = LAMP_AMBIENT + 1;
+const SURFACE_SPECULAR: usize = SURFACE_DIFFUSE + 1;
+const SURFACE_EMISSION: usize = SURFACE_SPECULAR + 1;
+const SURFACE_POWER: usize = SURFACE_EMISSION + 1;
+const ROWS: usize = SURFACE_POWER + 1;
 // The fixed camera/material data is followed by the controls used by this effect.
 type FrameData = [[f32; 4]];
+
+// MMD's toon and fixed-function accessory lighting have different splits.
+// A screen pass sees the light of the first drawing group, even when its
+// material comes from an accessory registered after the models.
+fn bind_light(u: &mut FrameData, model: bool) {
+    let rgb = Vec3::from_slice(&u[4]);
+    if model {
+        u[LAMP_DIFFUSE] = [0., 0., 0., 1.];
+        u[LAMP_AMBIENT] = u[4];
+    } else {
+        u[LAMP_DIFFUSE] = [1.; 4];
+        u[LAMP_AMBIENT] = (rgb - Vec3::splat(0.3)).extend(1.).to_array();
+    }
+}
+
+// Leave the raw material rows intact for the built-in shading paths. These
+// rows carry the D3D material values exposed to effect semantics in MME 0.37.
+fn bind_material(u: &mut FrameData, model: bool, implicit_x: bool) {
+    let spec = Vec3::from_slice(&u[23]);
+    let emission = Vec3::from_slice(&u[22]);
+    u[SURFACE_DIFFUSE] = u[21];
+    if model {
+        u[SURFACE_SPECULAR] = spec.extend(0.).to_array();
+        u[SURFACE_EMISSION] = emission.extend(0.).to_array();
+        u[SURFACE_POWER][0] = u[23][3];
+    } else if implicit_x {
+        u[SURFACE_DIFFUSE] = [0.5, 0.5, 0.5, 0.];
+        u[SURFACE_SPECULAR] = [0.05, 0.05, 0.05, 0.];
+        u[SURFACE_EMISSION] = [0.; 4];
+        u[SURFACE_POWER][0] = 0.1;
+    } else {
+        u[SURFACE_SPECULAR] = (spec * 0.1).extend(1.).to_array();
+        u[SURFACE_EMISSION] = emission.extend(1.).to_array();
+        u[SURFACE_POWER][0] = 0.;
+    }
+}
 
 #[derive(Clone, PartialEq)]
 struct Control {
     origin: Option<usize>,
+    offscreen_owner: Option<usize>,
     file: String,
     item: String,
     scalar: bool,
@@ -157,7 +227,7 @@ struct Control {
 }
 // REFERENCE 2.6. Earlier entries win in reverse drawing order.
 // With no earlier match the last object wins, including later objects.
-fn control_target(scene: &crate::motion::Scene, file: &str, owner: Option<usize>) -> Option<usize> {
+pub(super) fn control_target(scene: &crate::motion::Scene, file: &str, owner: Option<usize>) -> Option<usize> {
     let mut found = None;
     let mut visit = |i: usize| {
         if Some(i) == owner && found.is_some() {
@@ -187,6 +257,39 @@ fn control_target(scene: &crate::motion::Scene, file: &str, owner: Option<usize>
     }
     found
 }
+
+pub(super) fn owner_name(fx: &Path) -> Result<String> {
+    Ok(fx.with_extension("x")
+        .file_name()
+        .context("エフェクト名がありません")?
+        .to_string_lossy()
+        .into_owned())
+}
+
+// A material FX next to a loaded X belongs to that accessory. Do not
+// probe for an unreferenced X just because the FX has the same stem.
+pub(super) fn placed_accessory(
+    scene: &crate::motion::Scene,
+    fx: &Path,
+    explicit: Option<&Path>,
+    filename: &str,
+) -> Option<(usize, PathBuf)> {
+    scene.actors.iter().enumerate().find_map(|(index, actor)| {
+        let path = &actor.model.path;
+        if project::extension(path) != "x"
+            || !path.file_name()?.to_string_lossy().eq_ignore_ascii_case(filename)
+        {
+            return None;
+        }
+        let x = local(path).ok()?;
+        let matches = match explicit {
+            Some(file) => file == x,
+            None => x.parent() == fx.parent() && x.file_stem() == fx.file_stem(),
+        };
+        matches.then_some((index, x))
+    })
+}
+
 impl Control {
     fn register(self, o: &Options) -> Result<usize> {
         let mut list = o
@@ -214,7 +317,7 @@ impl Control {
             .and_then(|i| stack.programs().find(|p| p.layer == i))
             .map(|p| &p.opt)
             .unwrap_or(options);
-        let owner = control_target(scene, &options.owner, None);
+        let owner = self.offscreen_owner.or_else(|| options.owner_index(scene));
         let index = if self.owner {
             owner
         } else {
@@ -456,6 +559,7 @@ pub(super) fn run(args: &[String]) -> Result<()> {
         last,
         opts,
         &[],
+        true,
         |n, img, w, h| {
             if n == first {
                 std::fs::create_dir(output)?;
@@ -463,7 +567,11 @@ pub(super) fn run(args: &[String]) -> Result<()> {
             crate::save_png(&output.join(format!("{n:04}.png")), img, w, h)
         },
     )
-    .map(|_| ())
+    .map(|(_, _, warnings)| {
+        for d in warnings {
+            eprintln!("MME #{} {} / {} ({}): {}", d.layer, d.file, d.name, d.stage, d.reason);
+        }
+    })
 }
 
 #[derive(serde::Serialize)]
@@ -480,8 +588,9 @@ pub(crate) fn render(
     last: u32,
     opts: &[String],
     after: &[crate::export::FxLayer],
+    output_each_frame: bool,
     mut frame_ready: impl FnMut(u32, Vec<u8>, u32, u32) -> Result<()>,
-) -> Result<Vec<TargetNote>> {
+) -> Result<(Vec<TargetNote>, Vec<(usize, String)>, Vec<Diagnostic>)> {
     let (w, h) = (scene.width, scene.height);
     ensure!(
         w > 0 && h > 0 && first <= last && last <= scene.end,
@@ -506,7 +615,7 @@ pub(crate) fn render(
         w,
         h,
         device.clone(),
-        queue,
+        queue.clone(),
         &cfg.job.toon_source(),
         None,
         false,
@@ -521,13 +630,15 @@ pub(crate) fn render(
             .map(|p| p.effect.declared_passes)
             .sum::<usize>()
     );
+    let mut plate = (cfg.job.use_plate && live.needs_plate()).then(crate::export::Plate::default);
     for n in first..=last {
+        cfg.job.fx_cancel.check()?;
         let poses = cfg
             .cache
             .pose(&scene, n as f32, 0, &cfg.job.physics, true, true);
         let mut cam = scene::view_with_pose(&scene, n as f32, &poses);
         cam.aspect = w as f32 / h as f32;
-        renderer.scene_clear = Some(live.opaque_clear(&scene, &poses, &cam, n as f32));
+        renderer.scene_clear = Some(live.opaque_clear(&renderer, &scene, &poses, &cam, n as f32)?);
         renderer.style.transparent = !renderer.scene_clear.as_ref().unwrap().floating;
         let needs_color = !first_program.redraws_scene();
         let mut pixels =
@@ -545,10 +656,20 @@ pub(crate) fn render(
             );
         }
         let mut encoder = device.create_command_encoder(&Default::default());
+        let background = if let Some(plate) = &mut plate {
+            let bgr = plate.background(&cfg.job, n as f32, w, h, [w as f32, h as f32])?;
+            Some(live.background(false, Some(bgr))?)
+        } else {
+            None
+        };
+        let frame = renderer.scene_clear.take().context("MME scene input")?;
         live.encode(
             &mut renderer,
+            &frame.overlays,
             &mut encoder,
             float_scene.as_ref(),
+            background,
+            false,
             &scene,
             &poses,
             &cam,
@@ -556,23 +677,35 @@ pub(crate) fn render(
             (w, h),
             n as f32,
         )?;
-        let img = live.last().render.read_pixels(encoder, pixels)?;
-        frame_ready(n, img, w, h)?;
+        if output_each_frame || n == last {
+            let img = live.last().render.read_pixels(encoder, pixels)?;
+            frame_ready(n, img, w, h)?;
+        } else {
+            // History lives in the session's render targets. Submitting the
+            // passes is enough, and the UI still gets progress and can stop.
+            queue.submit([encoder.finish()]);
+            frame_ready(n, Vec::new(), w, h)?;
+        }
     }
-    Ok(live
+    let targets = live
         .programs()
         .flat_map(|p| {
-            p.effect
-                .scenes
+            p.render
+                .offscreen
                 .iter()
-                .filter(|target| !target.description.is_empty())
-                .map(move |target| TargetNote {
+                .map(move |(name, target)| TargetNote {
                     layer: p.layer,
-                    name: target.target.clone(),
+                    name: name.clone(),
                     description: target.description.clone(),
                 })
+                .chain((p.effect.material && !p.effect.overlay).then(|| TargetNote {
+                    layer: p.layer,
+                    name: assignment::MAIN.into(),
+                    description: String::new(),
+                }))
         })
-        .collect())
+        .collect();
+    Ok((targets, live.missing_controllers(&scene).into_iter().collect(), live.warnings()))
 }
 
 struct Accessory {
@@ -635,7 +768,7 @@ fn define(
 ) -> Result<Definition> {
     cancel.check()?;
     let mut fx = local(Path::new(effect))?;
-    let accessory = (project::extension(&fx) == "x").then(|| fx.clone());
+    let mut accessory = (project::extension(&fx) == "x").then(|| fx.clone());
     if accessory.is_some() {
         fx = local(&fx.with_extension("fx"))?
     }
@@ -653,14 +786,15 @@ fn define(
         offscreen: false,
         controls: Default::default(),
         inputs: Default::default(),
-        owner: fx
-            .with_extension("x")
-            .file_name()
-            .context("エフェクト名がありません")?
-            .to_string_lossy()
-            .into_owned(),
+        owner: owner_name(&fx)?,
+        model_owners: Vec::new(),
+        main_groups: None,
+        offscreen_owner: None,
         file: fx.clone(),
         companion: None,
+        assignments: Vec::new(),
+        controllers: Default::default(),
+        screen_material: None,
         root: fx
             .parent()
             .context("FX のフォルダーを確認してください")?
@@ -676,6 +810,14 @@ fn define(
         match key.as_str() {
             "--root" => opt.root = local(Path::new(v))?,
             "--material" => opt.companion = Some(local(Path::new(v))?),
+            "--assign" => opt.assignments.push(assignment::parse_mapping(v)?),
+            "--controller" => assignment::map_controller(Arc::make_mut(&mut opt.controllers), v)?,
+            "--accessory" => {
+                let x = local(Path::new(v))?;
+                ensure!(project::extension(&x) == "x" && x.is_file(), "X ファイルを指定してください");
+                opt.owner = x.file_name().context("アクセサリ名がありません")?.to_string_lossy().into_owned();
+                accessory = Some(x);
+            }
             "--scale" => opt.scale = v.parse()?,
             "--opacity" => opt.opacity = v.parse()?,
             "--set" => {
@@ -697,6 +839,7 @@ fn define(
     }
     ensure!(
         fx.starts_with(&opt.root)
+            && accessory.as_ref().is_none_or(|x| x.starts_with(&opt.root))
             && opt
                 .companion
                 .as_ref()
@@ -709,29 +852,60 @@ fn define(
     );
     opt.w = w;
     opt.h = h;
+    // Pair by resolved directory AND stem, not just the basename. Never
+    // open an unselected PMD/PMX from the directory of a trusted FX.
+    let placed = placed_accessory(scene, &fx, accessory.as_deref(), &opt.owner);
+    if accessory.is_none() && placed.is_none() {
+        for (index, actor) in scene.actors.iter().enumerate() {
+            let path = &actor.model.path;
+            if matches!(project::extension(path).as_str(), "pmd" | "pmx")
+                && path.file_stem().is_some_and(|s| fx.file_stem().is_some_and(|t| s.eq_ignore_ascii_case(t)))
+                && let Ok(model) = local(path)
+                && model.parent() == fx.parent()
+                && model.file_stem().is_some_and(|s| fx.file_stem().is_some_and(|t| s.eq_ignore_ascii_case(t)))
+            {
+                opt.model_owners.push(index);
+            }
+        }
+        if let Some(&i) = opt.model_owners.last() {
+            opt.owner = scene.actors[i].model.path.file_name().unwrap_or_default().to_string_lossy().into_owned();
+        }
+    }
     let mut compiler = compiler::Slang::new(expected)?;
+    compiler.modules = shared.modules.clone();
     compiler.cancel = cancel.clone();
+    // An explicit material binding owns its render targets even when the
+    // model and FX live in different directories or have different names.
+    // Resolve once, before child effects capture their (OffscreenOwner).
+    if opt.assignments.iter().any(|a| a.target == assignment::MAIN) {
+        let groups = geometry::resolve(
+            &fx, "", scene, None, &opt.root, &compiler, assignment::MAIN, &opt.assignments,
+        )?;
+        opt.model_owners.clear();
+        for (_, slots) in groups.iter().filter(|(file, _)| file.is_some()) {
+            opt.model_owners.extend(geometry::owners(scene, slots));
+        }
+        if let Some(&i) = opt.model_owners.last() {
+            opt.owner = scene.actors[i].model.path.file_name().unwrap_or_default().to_string_lossy().into_owned();
+        }
+        opt.main_groups = Some(Arc::new(groups));
+    }
     let text = compiler.preprocess(&fx, &opt.root)?;
     let mut effect = effect::Effect::parse(&text, &opt)?;
-    // A material FX next to its loaded X belongs to that accessory. A
-    // bare FX without a scene owner still targets the scene. Never probe
-    // or open an unreferenced X just because the FX has the same stem.
-    let owner = effect.material.then(|| {
-        scene.actors.iter().find_map(|actor| {
-            let path = &actor.model.path;
-            if project::extension(path) != "x" || !path.file_name()?.to_string_lossy()
-                .eq_ignore_ascii_case(&opt.owner)
-            {
-                return None;
-            }
-            let x = local(path).ok()?;
-            let matches = match &accessory {
-                Some(explicit) => explicit == &x,
-                None => x.parent() == fx.parent() && x.file_stem() == fx.file_stem(),
-            };
-            matches.then(|| (path.clone(), x))
-        })
-    }).flatten();
+    // A screen shader may still read the owning X material. Use the
+    // exact bytes covered by its trust record. A bare FX without an
+    // accessory uses a white, fully opaque virtual owner.
+    if !effect.material && let Some(x) = accessory.as_ref()
+        && effect.semantics.iter().any(|s| matches!(s.as_str(),
+            "DIFFUSE" | "SPECULAR" | "SPECULARPOWER" | "EMISSIVE" | "AMBIENT" | "EDGECOLOR"))
+    {
+        let bytes = fs::read(x)?;
+        compiler.identify(x, &bytes)?;
+        opt.screen_material = Some(Arc::new(crate::model::x_surface(
+            &bytes, x.parent().context("X ファイルのフォルダーを確認してください")?,
+        ).with_context(|| format!("エフェクトの材質 {}", x.display()))?));
+    }
+    let owner = if effect.material { placed } else { None };
     let accessory = accessory.or_else(|| owner.as_ref().map(|(_, x)| x.clone()));
     let external = if let Some(x) = accessory.filter(|_| effect.material) {
         ensure!(
@@ -747,7 +921,7 @@ fn define(
         effect.background = [1.; 4];
         Some(Accessory {
             geometry: project::open(&x)?.0,
-            owner: owner.map(|(path, _)| path),
+            owner: owner.map(|(i, _)| scene.actors[i].model.path.clone()),
             fallback: [scene::Pose {
                 x_transform: Some((Vec3::ZERO, Quat::IDENTITY, 10. * opt.scale)),
                 opacity: opt.opacity,
@@ -777,7 +951,7 @@ fn prepare(
     shared: &playback::Shared,
 ) -> Result<Program> {
     let Definition {
-        effect,
+        mut effect,
         opt,
         compiler,
         external,
@@ -785,6 +959,7 @@ fn prepare(
         plan,
         ..
     } = def;
+    effect.page_buffers(device.limits().max_texture_dimension_2d);
     let fx = &opt.file;
     let geometry = external.as_ref().map(|v| &v.geometry).unwrap_or(scene);
     // Generated WGSL can contain deeply nested expressions. Give the
@@ -825,20 +1000,35 @@ pub(crate) struct Live(Arc<Program>, Vec<Arc<Program>>, viewer::Viewer);
 // Screen captures run during the stage pass, before ScriptExternal returns
 // to the post-processing chain. Reuse the compiled accessory and its controls,
 // but project it through the capture camera, including the monitor's aspect.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Capture {
+    None,
+    Direct,
+    Prepared,
+}
 pub(crate) struct MonitorDraw {
     program: Arc<Program>,
     pub owner: Option<usize>,
-    pub supported: bool,
+    capture: Capture,
     data: Vec<[f32; 4]>,
 }
+struct MonitorView<'a> {
+    camera: scene::Camera,
+    aspect: f32,
+    data: Vec<[f32; 4]>,
+    overlays: &'a [MonitorDraw],
+}
 impl MonitorDraw {
+    pub fn supported(&self) -> bool {
+        self.capture != Capture::None
+    }
     pub fn floating(&self) -> bool {
         self.program.plan.float_output
     }
     pub fn draw(
-        &self, gpu: &Renderer, encoder: &mut wgpu::CommandEncoder,
+        &self, gpu: &Renderer, encoder: &mut PassEncoder<'_>,
         target: &wgpu::Texture, depth: &wgpu::TextureView, poses: &[scene::Pose],
-        camera: &scene::Camera, aspect: f32,
+        camera: &scene::Camera, aspect: f32, previous: &wgpu::TextureView,
     ) -> Result<()> {
         let p = &self.program;
         let Some(x) = p.external.as_ref() else { return Ok(()) };
@@ -848,16 +1038,46 @@ impl MonitorDraw {
         data[0][2..].copy_from_slice(&self.data[0][2..]);
         data.resize(self.data.len(), [0.; 4]);
         data[INPUT..].copy_from_slice(&self.data[INPUT..]);
-        p.render.capture(gpu, encoder, target, depth, &x.geometry, pose, &data)
+        p.render.capture(gpu, encoder, target, depth, previous, &x.geometry, pose, &data)
     }
 }
 
 impl Live {
+    pub(crate) fn warnings(&self) -> Vec<Diagnostic> {
+        let mut warnings = Vec::new();
+        for p in self.programs() {
+            warnings.extend(p.opt.skipped.lock().unwrap_or_else(|e| e.into_inner()).iter().cloned());
+            for input in &p.render.unbound {
+                warnings.push(Diagnostic {
+                    layer: p.layer + 1,
+                    file: p.opt.file.file_name().unwrap_or_default().to_string_lossy().into_owned(),
+                    name: input.clone(),
+                    stage: "shared",
+                    reason: "共有テクスチャの参照先がありません / Shared texture not bound".into(),
+                });
+            }
+        }
+        warnings
+    }
     fn layers(&self) -> impl Iterator<Item = &Arc<Program>> {
         std::iter::once(&self.0).chain(&self.1)
     }
     fn programs(&self) -> impl Iterator<Item = &Program> {
         self.layers().map(AsRef::as_ref)
+    }
+    fn missing_controllers(&self, scene: &crate::motion::Scene) -> std::collections::BTreeSet<(usize, String)> {
+        let mut missing = std::collections::BTreeSet::new();
+        for p in self.programs() {
+            for c in &p.controls {
+                if !c.owner && !c.file.is_empty()
+                    && control_target(scene, &c.file, None).is_none()
+                    && !self.programs().any(|other| other.opt.owner.eq_ignore_ascii_case(&c.file))
+                {
+                    missing.insert((c.origin.unwrap_or(p.layer), c.file.clone()));
+                }
+            }
+        }
+        missing
     }
     fn last(&self) -> &Program {
         self.1.last().unwrap_or(&self.0)
@@ -904,6 +1124,7 @@ impl Live {
         cancel: &Cancellation,
     ) -> Result<Self> {
         let mut excluded = Vec::new();
+        let modules = compiler::Modules::default();
         loop {
             cancel.check()?;
             let attempt = Self::compile_candidates(
@@ -920,6 +1141,7 @@ impl Live {
                 float_output,
                 cancel,
                 &excluded,
+                &modules,
             );
             cancel.check()?;
             let Err(error) = attempt else {
@@ -951,9 +1173,11 @@ impl Live {
         float_output: bool,
         cancel: &Cancellation,
         excluded: &[InvalidTechnique],
+        modules: &compiler::Modules,
     ) -> Result<Self> {
         validate_size(&device, w, h)?;
         let mut shared = playback::Shared::default();
+        shared.modules = modules.clone();
         let mut defs = vec![define(
             scene,
             0,
@@ -1038,11 +1262,12 @@ impl Live {
             let layer = d.layer;
             prepare(scene, d, device.clone(), queue.clone(), ramps, &shared)
                 .with_context(|| format!("FX {}", layer + 1))
-        });
-        let mut first = programs.next().unwrap()?;
+        }).collect::<Result<Vec<_>>>()?;
+        playback::resolve_child_inputs(&mut programs);
+        let mut programs = programs.into_iter();
+        let mut first = programs.next().unwrap();
         let mut rest = Vec::new();
-        for program in programs {
-            let p = program?;
+        for p in programs {
             if p.redraws_scene() {
                 ensure!(
                     std::iter::once(&first)
@@ -1087,10 +1312,33 @@ impl Live {
         data[0][2] = time / 30.;
         self.viewer_frame(&mut data);
         if !effect.material {
-            let transform = control_target(scene, &opt.owner, None)
-                .and_then(|i| poses.get(i)?.x_transform)
+            let owner = opt.owner_index(scene);
+            let pose = owner.and_then(|i| poses.get(i));
+            let transform = pose.and_then(|pose| pose.x_transform)
                 .unwrap_or((Vec3::ZERO, Quat::IDENTITY, 10. * opt.scale));
             set_world(&mut data, Some(transform));
+            let surface = pose.and_then(|p| p.materials.first())
+                .or_else(|| owner.and_then(|i| scene.actors.get(i)?.model.materials.first()))
+                .or(opt.screen_material.as_deref());
+            data[21] = [1.; 4];
+            if let Some(m) = surface {
+                data[21] = m.diffuse.to_array();
+                data[22] = m.ambient.extend(1.).to_array();
+                data[23] = m.specular.extend(m.power).to_array();
+                data[24] = m.edge_color.to_array();
+            }
+            data[21][3] *= pose.map_or(opt.opacity, |p| p.opacity);
+            let first = scene.draw_order.iter().find_map(|&i| scene.actors.get(i))
+                .or_else(|| scene.actors.first());
+            bind_light(&mut data, first.is_some_and(|actor| actor.accessory.is_empty()));
+            bind_material(
+                &mut data,
+                owner.is_some_and(|i| scene.actors[i].accessory.is_empty()),
+                surface.is_some_and(|m| m.implicit_x),
+            );
+            for slot in [25, 56, 58] {
+                data[slot] = [1.; 4];
+            }
         }
         data.resize(ROWS + controls.len() * 4, [0.; 4]);
         for (control, dst) in controls.iter().zip(data[ROWS..].chunks_exact_mut(4)) {
@@ -1123,11 +1371,12 @@ impl Live {
     }
     pub(crate) fn opaque_clear(
         &self,
+        gpu: &Renderer,
         scene: &crate::motion::Scene,
         poses: &[scene::Pose],
         cam: &scene::Camera,
         time: f32,
-    ) -> crate::render::SceneInput {
+    ) -> Result<crate::render::SceneInput> {
         let [r, g, b, _] = self
             .scene_clear(scene, poses, cam, time)
             .unwrap_or([1.; 4])
@@ -1140,23 +1389,53 @@ impl Live {
             .unwrap_or(&self.0);
         let fmt = source.render.texture(&source.effect.scene).format();
         use wgpu::TextureFormat as F;
-        crate::render::SceneInput {
+        let mut overlays = Vec::new();
+        for p in self.layers() {
+            let Some(x) = p.external.as_ref() else { continue };
+            let owner = scene.actors.iter().zip(poses).position(|(actor, pose)| {
+                pose.x_transform.is_some() && x.owner.as_ref() == Some(&actor.model.path)
+            });
+            let data = self.frame_data(p, scene, poses, cam, time);
+            let pose = owner.map_or(&x.fallback[0], |i| &poses[i]);
+            let mut capture = p.render.capture_plan(geometry::self_shadow(pose, &data));
+            if capture == Capture::Prepared && (gpu.fx_capture_layers().is_none()
+                || self.programs().any(|other| !std::ptr::eq(other, p.as_ref())
+                    && (!other.render.shared_writes.is_disjoint(&p.render.shared_reads)
+                        || !other.render.shared_reads.is_disjoint(&p.render.shared_writes)
+                        || !other.render.shared_writes.is_disjoint(&p.render.shared_writes))))
+            {
+                capture = Capture::None;
+            }
+            overlays.push(MonitorDraw { program: p.clone(), owner, capture, data });
+        }
+        // Resolve the scene-dependent inputs before the renderer visits the
+        // inner screen. Keep this decision local to this frame, including
+        // when a preview is cancelled or the same FX is used by an export.
+        if overlays.iter().any(|d| d.capture == Capture::Prepared) {
+            let (device, queue) = gpu.fx_context();
+            let mut encoder = device.create_command_encoder(&Default::default());
+            for p in self.programs() {
+                p.render.begin_frame(&mut encoder);
+            }
+            let mut passes = PassEncoder::new(&mut encoder, &device, &queue);
+            for draw in overlays.iter().filter(|d| d.capture == Capture::Prepared) {
+                let p = &draw.program;
+                let x = p.external.as_ref().context("MME overlay")?;
+                let pose = draw.owner.map_or(&x.fallback[0], |i| &poses[i]);
+                p.render.encode(&mut passes, gpu, &x.geometry, std::slice::from_ref(pose),
+                    scene, poses, &draw.data, &p.effect, None, None, None, None,
+                    false, p.plan, geometry::Phase::Inputs)?;
+            }
+            queue.submit([encoder.finish()]);
+        }
+        Ok(crate::render::SceneInput {
             clear: wgpu::Color { r, g, b, a: 1. },
-            overlays: self.layers().filter_map(|p| {
-                let x = p.external.as_ref()?;
-                let owner = scene.actors.iter().zip(poses).position(|(actor, pose)| {
-                    pose.x_transform.is_some() && x.owner.as_ref() == Some(&actor.model.path)
-                });
-                let data = self.frame_data(p, scene, poses, cam, time);
-                let pose = owner.map_or(&x.fallback[0], |i| &poses[i]);
-                let supported = p.render.can_capture(geometry::self_shadow(pose, &data));
-                Some(MonitorDraw { program: p.clone(), owner, supported, data })
-            }).collect(),
+            overlays,
             display_msaa: fmt == F::Bgra8Unorm,
             floating: !self.0.redraws_scene() && self.0.render.accepts_float() &&
                 self.0.effect.textures.get(&self.0.effect.scene)
                     .map_or(self.0.plan.float_output, |t| t.color.floating()),
-        }
+        })
     }
     pub fn source(&self, float: bool) -> Result<Option<&wgpu::TextureView>> {
         (!self.0.redraws_scene()).then(|| self.0.render.viewport(&self.0.effect.scene, float)).transpose()
@@ -1164,11 +1443,24 @@ impl Live {
     pub fn uses_mesh(&self) -> bool {
         self.programs().any(|p| p.render.uses_mesh())
     }
+    pub(crate) fn needs_plate(&self) -> bool {
+        self.programs().any(Program::redraws_scene)
+    }
+    pub(crate) fn background(
+        &self,
+        float: bool,
+        bgr: Option<&[u8]>,
+    ) -> Result<&wgpu::TextureView> {
+        self.0.render.background(float, bgr)
+    }
     pub fn encode(
         &self,
         gpu: &mut Renderer,
+        overlays: &[MonitorDraw],
         encoder: &mut wgpu::CommandEncoder,
         float_scene: Option<&wgpu::TextureView>,
+        background: Option<&wgpu::TextureView>,
+        transparent: bool,
         scene: &crate::motion::Scene,
         poses: &[scene::Pose],
         cam: &scene::Camera,
@@ -1182,9 +1474,34 @@ impl Live {
         } else {
             None
         };
-        for p in self.programs() {
-            p.render.begin_frame(encoder);
+        if !overlays.iter().any(|d| d.capture == Capture::Prepared) {
+            for p in self.programs() {
+                p.render.begin_frame(encoder);
+            }
         }
+        // When ScriptExternal redirects the scene, the outer screen still
+        // starts with the host clear. A blend must not read the prior frame
+        // or the clear colour of that separate, named render target.
+        let outer = self.last();
+        if outer.effect.order == "postprocess"
+            && !outer.effect.scene.is_empty()
+            && outer.effect.passes.iter().any(|p| p.target.is_empty() && p.blend.is_some())
+        {
+            let clear = if transparent { wgpu::Color::TRANSPARENT } else { wgpu::Color::WHITE };
+            let _pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("MME back buffer"),
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    view: outer.render.target(""),
+                    resolve_target: None,
+                    ops: wgpu::Operations {
+                        load: wgpu::LoadOp::Clear(clear),
+                        store: wgpu::StoreOp::Store,
+                    },
+                })],
+                ..Default::default()
+            });
+        }
+        let encoder = &mut self.0.render.batches(encoder);
         let mut frames = Vec::with_capacity(1 + self.1.len());
         for p in self.programs() {
             let external = &p.external;
@@ -1240,13 +1557,28 @@ impl Live {
                         color.format() == dst.format() && color.size() == dst.size(),
                         "FX の画像形式が異なります / Incompatible effect layers"
                     );
-                    encoder.copy_texture_to_texture(
+                    encoder.copies().copy_texture_to_texture(
                         color.as_image_copy(),
                         dst.as_image_copy(),
                         dst.size(),
                     );
                 }
             }
+            let monitor = if !prefix && !effect.overlay && render.captures_materials(draw_poses, data)
+                && gpu.fx_capture_layers().is_some()
+            {
+                let camera = scene::Camera {
+                    fov: cam.output_fov,
+                    preview_half_height: None,
+                    ..*cam
+                };
+                let aspect = if gpu.style.screen_mode == 2 { 4. / 3. } else { cam.aspect.max(0.001) };
+                let mut m = constants(&camera, opt, 0, aspect);
+                m[0][2..].copy_from_slice(&data[0][2..]);
+                m.resize(data.len(), [0.; 4]);
+                m[INPUT..].copy_from_slice(&data[INPUT..]);
+                Some(MonitorView { camera, aspect, data: m, overlays })
+            } else { None };
             render.encode(
                 encoder,
                 gpu,
@@ -1258,8 +1590,17 @@ impl Live {
                 effect,
                 if effect.overlay { depth.as_ref() } else { None },
                 source,
+                background.filter(|_| p.redraws_scene()),
+                monitor.as_ref(),
                 prefix,
                 *plan,
+                if overlays.iter().any(|draw| draw.capture == Capture::Prepared
+                    && std::ptr::eq(draw.program.as_ref(), *p))
+                {
+                    geometry::Phase::Visible
+                } else {
+                    geometry::Phase::Full
+                },
             )?;
             if prefix {
                 continue;

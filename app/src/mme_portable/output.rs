@@ -22,7 +22,7 @@ fn key(path: &Path) -> Result<String> {
     let bytes = digest(path.as_os_str().as_encoded_bytes())?;
     Ok(bytes.iter().map(|b| format!("{b:02x}")).collect())
 }
-#[derive(Default, Debug, Clone, Serialize, Deserialize)]
+#[derive(Default, Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) struct Manifest(BTreeMap<String, Digest>);
 
 impl Manifest {
@@ -67,7 +67,7 @@ pub(crate) enum Access {
     Approved(Arc<Manifest>),
 }
 
-#[derive(Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 struct Entry {
     settings: Digest,
     files: Arc<Manifest>,
@@ -114,15 +114,80 @@ pub(crate) fn link(
     } else if entries.remove(&id).is_none() {
         return Ok(());
     }
+    write_records(&file, &entries)
+}
+fn write_records(file: &Path, entries: &Entries) -> Result<()> {
     let folder = file.parent().context("FX permissions")?;
     fs::create_dir_all(folder)?;
     let mut temp = tempfile::NamedTempFile::new_in(folder)?;
-    let bytes = serde_json::to_vec(&entries)?;
+    let bytes = serde_json::to_vec(entries)?;
     temp.write_all(&bytes)?;
     temp.as_file().sync_all()?;
     temp.persist(file)?;
     Ok(())
 }
+pub(crate) type SceneLinks = BTreeMap<u32, (Arc<SceneFx>, Option<Arc<Manifest>>)>;
+
+// Never create a grant from settings read from a project. A local receipt may
+// survive a save at the original location only if its scene and stack match.
+fn saved_entries(links: SceneLinks, existing: &Entries) -> Result<Entries> {
+    let mut next = Entries::new();
+    for (id, (fx, permission)) in links {
+        let settings = digest(&serde_json::to_vec(&fx)?)?;
+        if let Some(files) = permission {
+            ensure!(!files.0.is_empty(), "Empty FX manifest");
+            next.insert(id, Entry { settings, files });
+        } else if let Some(prior) = existing.get(&id)
+            && prior.settings == settings
+        {
+            next.insert(id, prior.clone());
+        }
+    }
+    Ok(next)
+}
+
+pub(crate) fn sync_saved(project: &Path, links: SceneLinks) -> Result<()> {
+    let file = receipt(project)?;
+    let existing = records(&file)?;
+    if links.is_empty() && existing.is_empty() {
+        return Ok(());
+    }
+    let next = saved_entries(links, &existing)?;
+    if next != existing {
+        write_records(&file, &next)?;
+    }
+    Ok(())
+}
+#[test]
+fn applied_stack_follows_saved_scenes_only() -> Result<()> {
+    let effect = |file: &str| -> Result<Arc<SceneFx>> {
+        Ok(Arc::new(serde_json::from_value(serde_json::json!({
+            "file":file,"root":"","material":"","params":"","scale":1.0,"opacity":1.0
+        }))?))
+    };
+    let fx = effect("layer.fx")?;
+    let mut manifest = Manifest::default();
+    manifest.record(Path::new("layer.fx"), b"source", None)?;
+    let used = Some(Arc::new(manifest));
+    // Freshly saved project and Save As, including a parked scene. A
+    // reference restored from disk without an applied program stays inert.
+    let inputs = SceneLinks::from([
+        (1, (fx.clone(), used.clone())),
+        (3, (fx.clone(), used.clone())),
+        (9, (fx.clone(), None)),
+    ]);
+    let first = saved_entries(inputs.clone(), &Entries::new())?;
+    assert_eq!(first.keys().copied().collect::<Vec<_>>(), [1, 3]);
+    assert!(saved_entries(inputs, &first)? == first);
+    let saved = SceneLinks::from([(1, (fx.clone(), None)), (3, (effect("new.fx")?, None))]);
+    let reopened = saved_entries(saved.clone(), &first)?;
+    assert_eq!(reopened.keys().copied().collect::<Vec<_>>(), [1]);
+    assert!(saved_entries(saved, &Entries::new())?.is_empty());
+    assert!(saved_entries(SceneLinks::new(), &first)?.is_empty());
+    assert!(saved_entries(SceneLinks::from([(1, (fx, Some(Arc::default())))]), &first).is_err());
+    Ok(())
+}
+
 pub(crate) fn stamp(project: &Path) -> Result<(std::time::SystemTime, u64)> {
     let p = receipt(project)?;
     match p.metadata() {
@@ -131,6 +196,7 @@ pub(crate) fn stamp(project: &Path) -> Result<(std::time::SystemTime, u64)> {
         Err(e) => Err(e.into()),
     }
 }
+#[cfg(m3we_ui_check)]
 pub(crate) fn is_linked(project: &Path, id: u32, settings: &SceneFx) -> Result<bool> {
     let saved = records(&receipt(project)?)?;
     let sha = digest(&serde_json::to_vec(settings)?)?;
@@ -175,6 +241,14 @@ impl crate::export::FxLayer {
         if !self.material.is_empty() {
             crate::project::local(Path::new(&self.material), false)?;
             args.extend(["--material".into(), self.material.clone()]);
+        }
+        for binding in &self.assignments {
+            // Keep paths, Unicode names and delimiters intact between the
+            // editor, project file, export, CLI and the AE worker.
+            args.extend(["--assign".into(), serde_json::to_string(binding)?]);
+        }
+        for (source, target) in &self.controllers {
+            args.extend(["--controller".into(), serde_json::to_string(&[source, target])?]);
         }
         for kv in self.params.split_whitespace() {
             let (name, value) = kv.split_once('=').context("Name=0.5")?;
@@ -255,27 +329,75 @@ impl Live {
     }
 }
 impl Output {
+    pub(crate) fn manifest(&self) -> Arc<Manifest> {
+        self.live.manifest()
+    }
+    pub(crate) fn begin_sample(&self) {
+        for p in self.live.programs() {
+            for counter in p.render.counters() {
+                counter.begin();
+            }
+        }
+    }
+    pub(crate) fn end_sample(&self, scene: &Scene) -> serde_json::Value {
+        let mut commands = BTreeMap::new();
+        let missing: std::collections::BTreeSet<_> = self.live.missing_controllers(scene)
+            .into_iter().map(|(_, name)| name).collect();
+        let (mut custom, mut standard) = (0usize, 0usize);
+        for p in self.live.programs() {
+            for counter in p.render.counters() {
+                let n = counter.end();
+                if n == 0 { continue; }
+                let candidate = counter.candidate.as_deref();
+                if candidate.is_some() { custom += n; } else { standard += n; }
+                let key = (
+                    p.layer + 1,
+                    candidate.and_then(|c| c.file.file_name()).map(|f| f.to_string_lossy().into_owned()),
+                    candidate.map(|c| c.name.clone()),
+                    candidate.is_some_and(|c| c.offscreen),
+                    &counter.pass, &counter.target,
+                );
+                *commands.entry(key).or_insert(0usize) += n;
+            }
+        }
+        let draws: Vec<_> = commands.into_iter().map(|((layer,file,technique,offscreen,pass,target),calls)|
+            serde_json::json!({"layer":layer,"file":file,"standard":technique.is_none(),"technique":technique,
+                "offscreen":offscreen,"pass":pass,"target":target,"calls":calls})).collect();
+        serde_json::json!({
+            "effectDraws":custom,"standardDraws":standard,"draws":draws,"missingControllers":missing,
+            "status": if custom > 0 {"drawn"} else if standard > 0 {"standard-only"} else {"no-draws"}
+        })
+    }
+    pub(crate) fn warnings(&self) -> Vec<Diagnostic> {
+        self.live.warnings()
+    }
     pub(crate) fn opaque_clear(
         &self,
+        gpu: &Renderer,
         scene: &Scene,
         poses: &[scene::Pose],
         cam: &scene::Camera,
         time: f32,
-    ) -> crate::render::SceneInput {
-        self.live.opaque_clear(scene, poses, cam, time)
+    ) -> Result<crate::render::SceneInput> {
+        self.live.opaque_clear(gpu, scene, poses, cam, time)
     }
     pub(crate) fn trace(&self) -> serde_json::Value {
         serde_json::Value::Array(self.live.programs().enumerate().map(|(index,p)|{
             serde_json::json!({
                 "index":p.layer+1,"executionIndex":index+1,"kind":if p.effect.overlay {"accessory"}else if p.effect.material {"material"}else{"screen"},
+                "modelOwners":p.opt.model_owners,
                 "standardRoles":p.effect.defaults.keys().collect::<Vec<_>>(),
-                "skippedTechniques":p.opt.skipped.lock().unwrap_or_else(|v|v.into_inner()).iter().map(|(file,name,stage)|serde_json::json!({"file":file,"name":name,"stage":stage})).collect::<Vec<_>>(),
+                "skippedTechniques":&*p.opt.skipped.lock().unwrap_or_else(|v|v.into_inner()),
                 "emptyTechniques":p.effect.variants.iter().filter(|v|v.range.is_empty()).map(|v|if v.role.is_empty() {"object"}else{v.role.as_str()}).collect::<Vec<_>>(),
-                "offscreenTargets":p.effect.scenes.iter().map(|s| serde_json::json!({"name":s.target,"description":s.description,"defaultEffect":s.rules,"antiAlias":s.antialias,"samples":p.render.samples(&s.target),"clearDepth":s.clear_depth})).collect::<Vec<_>>(),
+                "offscreenTargets":p.render.offscreen.iter().map(|(name,s)| serde_json::json!({"name":name,"description":s.description,"defaultEffect":s.rules,"antiAlias":s.antialias,"samples":p.render.samples(&s.target),"clearDepth":s.clear_depth})).collect::<Vec<_>>(),
                 "passCount":p.effect.declared_passes,"passes":p.effect.passes.iter().take(p.effect.declared_passes).map(|v|v.name.as_str()).collect::<Vec<_>>(),
-                "offscreenCount":p.effect.scenes.len(),"textures":p.effect.textures.len(),
+                "offscreenCount":p.render.offscreen.len(),"textures":p.effect.textures.len(),
                 "renderTargets":p.effect.textures.iter().map(|(name,t)|serde_json::json!({
                     "name":name, "width":t.w, "height":t.h,
+                    "storageSize":(!p.render.storage.idle.contains(name)).then(||{
+                        let tex=p.render.texture(name);
+                        [tex.width(),tex.height()]
+                    }),
                     "format":t.color.name,"requested":format!("{:?}",t.color.gpu),
                     "actual":(!p.render.storage.idle.contains(name)).then(||format!("{:?}",p.render.texture(name).format())),
                     "allocated":!p.render.storage.idle.contains(name),
@@ -284,6 +406,7 @@ impl Output {
                 })).collect::<Vec<_>>(),
                 "depthTargets":p.effect.depths.iter().map(|(name,(w,h,format))|serde_json::json!({
                     "name":name, "width":w, "height":h, "format":format!("{:?}",format.gpu(p.render.device())),
+                    "storageSize":p.effect.physical_depth(*w,*h),
                     "requested":format.name,"stencilBits":format.stencil.count_ones()
                 })).collect::<Vec<_>>(),
                 "imageTextures":p.effect.maps.iter().map(|(name,map)|serde_json::json!({
@@ -292,7 +415,8 @@ impl Output {
                 })).collect::<Vec<_>>(),
                 "externalClear":p.effect.explicit_clear.then_some(p.effect.background),
                 "scriptClass":p.effect.class,"scriptOrder":p.effect.order,
-                "semantics":p.effect.semantics,"animatedTextures":p.effect.animations.len(),
+                "semantics":p.effect.semantics,"unboundSemantics":p.effect.unbound_semantics,
+                "animatedTextures":p.effect.animations.len(),
                 "materialRoles":p.effect.variants.iter().map(|v|if v.role.is_empty() {"object"}else{v.role.as_str()}).collect::<std::collections::BTreeSet<_>>(),
                 "materialRedraw":p.redraws_scene(),
                 "sharedInputs":p.render.shared_reads,"sharedOutputs":p.render.shared_writes,
@@ -348,14 +472,19 @@ impl Output {
             PixelLayout::Premultiplied
         }
     }
+    pub(crate) fn needs_plate(&self) -> bool {
+        self.live.needs_plate()
+    }
     pub(crate) fn apply(
         &self,
         gpu: &mut Renderer,
+        overlays: &[MonitorDraw],
         scene: &Scene,
         poses: &[scene::Pose],
         cam: &scene::Camera,
         time: f32,
         input: Image,
+        background: Option<&[u8]>,
         layout: crate::export::PixelLayout,
     ) -> Result<Image> {
         let run = &self.live.0;
@@ -389,8 +518,12 @@ impl Output {
                 );
             }
         }
-        self.live
-            .encode(gpu, &mut encoder, float_scene.as_ref(), scene, poses, &cam, &cam, (w, h), time)?;
+        let plate = background
+            .map(|bgr| self.live.background(false, Some(bgr)))
+            .transpose()?;
+        self.live.encode(
+            gpu, overlays, &mut encoder, float_scene.as_ref(), plate, self.alpha, scene, poses, &cam, &cam, (w, h), time,
+        )?;
         queue.submit([encoder.finish()]);
         let result = gpu.link_image(self.live.last().render.texture("").clone());
         result.fx_result(&input, self.alpha, self.live.last().effect.overlay, layout)

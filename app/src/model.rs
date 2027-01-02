@@ -594,6 +594,9 @@ pub enum Skin {
 #[derive(Clone, Debug)]
 pub struct Material {
     pub name: String,
+    /// No MeshMaterialList entry was supplied. The editor's fallback
+    /// surface and the material reported by the X loader to an FX differ.
+    pub(crate) implicit_x: bool,
     pub(crate) unresolved: Option<std::sync::Arc<images::Missing>>,
     pub edge_color: Vec4,
     pub edge_size: f32,
@@ -628,6 +631,7 @@ impl Default for Material {
         Self {
             name: String::new(),
             unresolved: None,
+            implicit_x: false,
             edge_color: Vec4::W,
             edge_size: 1.,
             tint: Vec4::ONE,
@@ -972,7 +976,7 @@ pub fn load(path: &Path) -> Result<Model> {
     } else if bytes.starts_with(b"xof ") {
         read_x(&bytes, root, &mut model).context("X ファイルの読み込み")?;
     } else {
-        bail!("PMD、PMX、または非圧縮の X ファイルを選択してください");
+        bail!("PMD、PMX、または X ファイルを選択してください");
     }
     validate(&mut model)?;
     model.root_sections = model.compute_root_sections();
@@ -2157,25 +2161,77 @@ mod metadata_tests {
         Ok(())
     }
 }
+// In a compressed X file the overall size includes the 16-byte X header.
+// MSZIP starts a fresh DEFLATE stream at each CK marker, but back-references
+// may still reach into the preceding 32 KiB. Keep that history in the output.
+fn expand_x(data: &[u8]) -> Result<Vec<u8>> {
+    use miniz_oxide::inflate::{
+        TINFLStatus,
+        core::{DecompressorOxide, decompress, inflate_flags::TINFL_FLAG_USING_NON_WRAPPING_OUTPUT_BUF},
+    };
+    let mut input = Binary { rest: data, utf8: false };
+    let total = input.u32()?.checked_sub(16).context("圧縮 X の全体サイズが不正です")? as usize;
+    let mut out = Vec::new();
+    let mut decoder = DecompressorOxide::new();
+    while !input.rest.is_empty() {
+        let size = input.u16()? as usize;
+        let packed = input.u16()? as usize;
+        let block = input.take(packed)?;
+        let deflate = block.strip_prefix(b"CK").context("圧縮 X の MSZIP ヘッダーが不正です")?;
+        let start = out.len();
+        ensure!(
+            size <= 32 * 1024 && size <= total - start,
+            "圧縮 X のブロックサイズが不正です（位置 {start}）"
+        );
+        // Don't reserve the file's untrusted declared length up front.
+        out.try_reserve(size).context("圧縮 X の展開用メモリを確保できません")?;
+        out.resize(start + size, 0);
+        decoder.init();
+        let (state, used, written) = decompress(
+            &mut decoder, deflate, &mut out, start, TINFL_FLAG_USING_NON_WRAPPING_OUTPUT_BUF,
+        );
+        ensure!(
+            state == TINFLStatus::Done && used == deflate.len() && written == size,
+            "圧縮 X の MSZIP データを展開できません（位置 {start}）"
+        );
+    }
+    ensure!(out.len() == total, "圧縮 X の展開サイズが一致しません");
+    Ok(out)
+}
+
+#[cfg(feature = "mme-runtime")]
+pub(crate) fn x_surface(bytes: &[u8], root: &Path) -> Result<Material> {
+    let mut model = Model::default();
+    read_x(bytes, root, &mut model)?;
+    model.materials.into_iter().next().context("X ファイルに材質がありません")
+}
+
 fn read_x(bytes: &[u8], root: &Path, model: &mut Model) -> Result<()> {
     ensure!(
         bytes.len() >= 16 && bytes.starts_with(b"xof ") && matches!(&bytes[12..16], b"0032" | b"0064"),
         "X ファイルのヘッダーが不正です"
     );
-    let data = &bytes[16..];
+    let format = &bytes[8..12];
+    let expanded;
+    let data = if matches!(format, b"tzip" | b"bzip") {
+        expanded = expand_x(&bytes[16..])?;
+        expanded.as_slice()
+    } else {
+        &bytes[16..]
+    };
     let decoded;
-    let input = match &bytes[8..12] {
-        b"txt " => {
+    let input = match format {
+        b"txt " | b"tzip" => {
             decoded = x_string(data);
             XInput::Text(&decoded)
         }
-        b"bin " => XInput::Binary {
+        b"bin " | b"bzip" => XInput::Binary {
             reader: Binary { rest: data, utf8: false },
             wide: &bytes[12..16] == b"0064",
             remaining: 0,
             floats: false,
         },
-        _ => bail!("X ファイルは非圧縮のテキスト形式またはバイナリ形式を選択してください"),
+        _ => bail!("X ファイルの形式を確認してください（txt、bin、tzip、bzip に対応）"),
     };
     let mut parser = XParser {
         input,
@@ -2485,6 +2541,7 @@ impl<'a> XParser<'a> {
     fn fallback() -> Material {
         Material {
             name: "標準".into(),
+            implicit_x: true,
             diffuse: Vec4::ONE,
             double_sided: true,
             ..Material::default()
@@ -2671,6 +2728,44 @@ mod x_tests {
         Ok(m)
     }
 
+    fn compressed(bytes: &[u8]) -> Result<Vec<u8>> {
+        use std::io::Write;
+        let mut x = bytes[..16].to_vec();
+        x[9..12].copy_from_slice(b"zip");
+        x.extend((bytes.len() as u32).to_le_bytes());
+        let mut stream = flate2::write::DeflateEncoder::new(Vec::new(), Default::default());
+        stream.write_all(&bytes[16..])?;
+        let deflate = stream.finish()?;
+        x.extend(((bytes.len() - 16) as u16).to_le_bytes());
+        x.extend(((deflate.len() + 2) as u16).to_le_bytes());
+        x.extend(b"CK");
+        x.extend(deflate);
+        Ok(x)
+    }
+
+    #[test]
+    fn x_compressed_text_preserves_history_and_checks_boundaries() -> Result<()> {
+        let text = b"xof 0303txt 0032\nMesh {3;0;0;0;,1;0;0;,0;1;0;;1;3;0,1,2;;}";
+        let mut x = compressed(text)?;
+        assert_eq!(parse(&x)?.indices, parse(text)?.indices);
+        assert!(parse(&x[..x.len() - 1]).is_err());
+        x[24] = b'X';
+        assert!(parse(&x).is_err());
+        x[24] = b'C';
+        x[16] += 1;
+        assert!(parse(&x).is_err());
+        x[20] += 1;
+        assert!(parse(&x).is_err());
+
+        // The second CK block copies six bytes from the first. Its stream
+        // cannot be decoded independently or with a fresh zeroed dictionary.
+        let mut blocks = compressed(b"xof 0303txt 00321;2;3;,")?;
+        blocks[16..20].copy_from_slice(&30u32.to_le_bytes());
+        blocks.extend(b"\x07\0\x06\0CK\x33\x84\x50\0");
+        assert_eq!(expand_x(&blocks[16..])?, b"1;2;3;,1;2;3;,");
+        Ok(())
+    }
+
     #[test]
     fn x_binary_float_and_double_match_text_mesh() -> Result<()> {
         fn name(out: &mut Vec<u8>, value: &str) {
@@ -2697,6 +2792,12 @@ mod x_tests {
             }
             data.extend(11u16.to_le_bytes());
             let mesh = parse(&data)?;
+            let packed = parse(&compressed(&data)?)?;
+            assert_eq!(packed.indices, mesh.indices);
+            assert_eq!(packed.vertices.len(), mesh.vertices.len());
+            for (a, b) in packed.vertices.iter().zip(&mesh.vertices) {
+                assert_eq!((a.pos, a.normal), (b.pos, b.normal));
+            }
             assert_eq!(mesh.indices, text.indices);
             assert_eq!(mesh.vertices.len(), 3);
             for (v, expected) in mesh.vertices.iter().zip(&text.vertices) {

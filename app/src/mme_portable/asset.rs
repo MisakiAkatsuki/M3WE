@@ -59,7 +59,10 @@ pub(super) fn dimensions(t: Tokens, o: &Options, volume: bool) -> Result<[Option
         Ok(v as u32)
     };
     if let Some(a) = dims.or(ratio) {
-        let v = numbers(a)?;
+        let mut v = numbers(a)?;
+        if ratio.is_some() && v.len() == 1 {
+            v.push(v[0]);
+        }
         ensure!(
             v.len() == 2 || volume && dims.is_some() && v.len() == 3,
             "Dimensions または ViewportRatio の要素数を確認してください"

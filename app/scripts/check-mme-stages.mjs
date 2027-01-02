@@ -79,6 +79,37 @@ for (const kind of ["ss","all","both","fragment","vertex"]){
     const r=check(kind,shader(kind,fixture(kind)));
     if(r.programs[0].skippedTechniques.length)skipped[kind]=r.programs[0].skippedTechniques;
 }
+// Check the camera and depth passes together on a scene with an X stage.
+// Back-facing stage surfaces must not shadow the whole set when the default
+// zplot is synthesized. Compare against the same light projected by an FX.
+const surface = 'technique Main <string MMDPass="object";> { pass MainPass {} }';
+const zplot = `
+float4x4 vp : WORLDVIEWPROJECTION < string Object = "Light"; >;
+float4 paint : DIFFUSE;
+texture base : MATERIALTEXTURE;
+sampler image = sampler_state { Texture = <base>; MinFilter = Linear; };
+struct DepthOut { float4 clip : POSITION; float2 uv : TEXCOORD0; float2 depth : TEXCOORD1; };
+DepthOut VS(float4 p:POSITION, float2 uv:TEXCOORD0) {
+    DepthOut v; v.clip=mul(p,vp); v.uv=uv; v.depth=v.clip.zw; return v;
+}
+float4 PS(DepthOut v):COLOR0 {
+    clip(tex2D(image,v.uv).a*paint.a-0.01);
+    return float4(v.depth.x/v.depth.y,0,0,1);
+}
+technique Plot <string MMDPass="zplot";> { pass Depth {
+    AlphaBlendEnable=false;
+    VertexShader=compile vs_3_0 VS();
+    PixelShader=compile ps_3_0 PS();
+} }`;
+for (const [name,src] of [
+    ["defaultDepth",surface],
+    ["explicitDepth",surface+'technique Lit <string MMDPass="object_ss";> { pass LitPass {} }'+zplot]
+]) {
+    const r=check(name,shader(name,src));
+    assert.deepEqual(r.programs[0].skippedTechniques,[]);
+}
+assert.notEqual(results.defaultDepth,solid([255,255,255]));
+assert.equal(results.defaultDepth,results.explicitDepth);
 console.log(JSON.stringify({dims,results,skipped}));
 assert.deepEqual(skipped,{});
 assert.notEqual(results.all,solid([255,255,255]));

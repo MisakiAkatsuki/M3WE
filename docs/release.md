@@ -52,7 +52,7 @@ node deploy/inventory.mjs
 
 ### MME と Slang の同梱
 
-Windows の配布ビルドは `mme-runtime` を有効にします。`Prepare-MME.ps1` が [Slang 2026.24.2](https://github.com/shader-slang/slang/releases/tag/v2026.24.2) と [Microsoft.DXSDK.D3DX 9.29.952.8](https://www.nuget.org/packages/Microsoft.DXSDK.D3DX/9.29.952.8) を取得し、SHA-256 を照合します。既にある ZIP と NuGet パッケージを使う場合は、ビルド前にそれぞれ `M3WE_SLANG_ARCHIVE` と `M3WE_D3DX_ARCHIVE` に絶対パスを設定します。D3DX はビルド用のヘッダーとインポートライブラリだけを使います。
+Windows の配布ビルドは `mme-runtime` を有効にします。`Prepare-MME.ps1` が [Slang 2026.24.2](https://github.com/shader-slang/slang/releases/tag/v2026.24.2) を取得し、SHA-256 を照合します。既存の ZIP を使う場合は、ビルド前に `M3WE_SLANG_ARCHIVE` に絶対パスを設定します。配布用のビルドに Direct3D 9 の比較機能や D3DX SDK は不要です。`check-payload.mjs` は比較用コマンドや D3DX の読込先を含む本体を拒否します。
 
 - Windows の本体と同じ場所に `slangc.exe`、`slang-compiler.dll`、`slang-glsl-module.dll` があり、`Slang/` にライセンスと通知が入っていることを確認します。`./deploy/windows/Prepare-MME.ps1 -VerifyDirectory <展開先>` で全ファイルを公式 ZIP と照合できます。
 - Mac は [macOS の手順](macos.md) で Slang を準備します。更新用の書庫に本体・Finder 拡張・コンパイラー・通知がそろっていることも確認します。

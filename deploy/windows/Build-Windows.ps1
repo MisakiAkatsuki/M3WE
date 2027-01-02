@@ -23,11 +23,7 @@ try {
     Invoke-Checked node @('../deploy/notices.mjs','--check')
     & "$PSScriptRoot/Build-Rust.ps1" -Product Explorer
     $mme=& "$PSScriptRoot/Prepare-MME.ps1"
-    $priorSdk=$env:M3WE_D3DX9
-    try {
-        $env:M3WE_D3DX9=$mme.Sdk
-        & "$PSScriptRoot/Build-Rust.ps1" -Product M3WE
-    } finally { $env:M3WE_D3DX9=$priorSdk }
+    & "$PSScriptRoot/Build-Rust.ps1" -Product M3WE
     $argsList=@($cli,'bundle','--ci','--bundles','nsis','--features','mme-runtime')
     # Use a distinct filename on upgrades while the previous short-lived
     # Explorer host can still have the old module mapped.
